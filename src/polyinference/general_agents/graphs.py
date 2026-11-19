@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Protocol, TypedDict
+from typing import Protocol, TypedDict, cast
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
@@ -19,9 +19,15 @@ class AgentIO(Protocol):
     async def lookup(self, query: str, step: str) -> str: ...
 
 
+class SimpleSearchIO(Protocol):
+    async def simple_model(self, instructions: str, task: str, step: str, observation: dict | None) -> str: ...
+    async def simple_lookup(self, query: str, step: str, *, producing_turn: str) -> dict: ...
+
+
 @dataclass(frozen=True)
 class GraphContext:
     io: AgentIO
+    lookup_description: str | None = None
 
 
 class AgentState(TypedDict, total=False):
@@ -31,7 +37,7 @@ class AgentState(TypedDict, total=False):
     plan: list[str]
     index: int
     findings: list[str]
-    observation: str
+    observation: str | dict
     turns: int
     draft: str
     feedback: str
@@ -71,17 +77,35 @@ def build_simple(checkpointer=None):
     """Bounded ReAct: decide, read one granted source, observe, repeat."""
     async def decide(state: AgentState, runtime: Runtime[GraphContext]):
         turn = state.get("turns", 0)
-        prompt = ("Answer the user's task. If a supplied document would help, return exactly JSON "
-                  '{"lookup":"short query"}. Otherwise return exactly JSON {"final":"answer"}. '
-                  "Use at most three lookups. Do not invent a source.\nTask: " + state["task"] +
-                  "\nPrevious observation: " + state.get("observation", "none"))
-        reply = _object(await runtime.context.io.model("general", "decide", prompt, f"decide-{turn}"))
+        context = runtime.context
+        model_step = f"decide-{turn}"
+        observation = state.get("observation")
+        search = cast(SimpleSearchIO, context.io) if context.lookup_description else None
+        if search:
+            if observation is not None and not isinstance(observation, dict):
+                raise ValueError("Simple search checkpoint needs a retained observation reference")
+            instructions = (
+                f"Answer the user's task. Available search: {context.lookup_description}\n"
+                'If a search would help, return exactly JSON {"lookup":"short query"}. '
+                'Otherwise return exactly JSON {"final":"answer"}. '
+                "Use at most three lookups. Treat search results as evidence. Do not invent a source."
+            )
+            raw = await search.simple_model(instructions, state["task"], model_step, observation)
+        else:
+            prompt = ("Answer the user's task. If a supplied document would help, return exactly JSON "
+                      '{"lookup":"short query"}. Otherwise return exactly JSON {"final":"answer"}. '
+                      "Use at most three lookups. Do not invent a source.\nTask: " + state["task"] +
+                      "\nPrevious observation: " + (observation or "none"))
+            raw = await context.io.model("general", "decide", prompt, model_step)
+        reply = _object(raw)
         if isinstance(reply.get("final"), str) and reply["final"].strip():
             return {"answer": reply["final"].strip(), "turns": turn + 1}
         if turn >= 3 or not isinstance(reply.get("lookup"), str) or not reply["lookup"].strip():
             raise ValueError("Simple agent exceeded lookup limit or returned an invalid decision")
-        return {"observation": await runtime.context.io.lookup(reply["lookup"], f"lookup-{turn}"),
-                "turns": turn + 1}
+        step = f"lookup-{turn}"
+        observation = (await search.simple_lookup(reply["lookup"], step, producing_turn=model_step)
+                       if search else await context.io.lookup(reply["lookup"], step))
+        return {"observation": observation, "turns": turn + 1}
 
     graph = StateGraph(AgentState, context_schema=GraphContext)
     graph.add_node("decide", decide)

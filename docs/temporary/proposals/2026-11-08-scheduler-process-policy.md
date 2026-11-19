@@ -132,6 +132,17 @@ the parent job's slot. Unknown execution retains all applicable OS holds.
 
 ### 2.6 Events, persistence and explanations
 
+For MCP, consume revisioned OS wait observations. A process waiting for an
+endpoint slot or reply has no runnable model continuation. Let other ready
+processes compete for admission. Preserve each waiter's eligibility decision
+and original deadline. A result-ready event triggers a fresh policy pass.
+Keep a deferred process deferred until policy issues a valid run decision.
+For a pending preemption, count only acknowledged releases. A tool receipt
+can arrive before a durable executor checkpoint, and an unknown write can
+still hold the endpoint or mutation permit. The scheduler never polls a
+tool server, resends a call or cancels it to improve ranking. Test a late
+reply under deferral and a racing preemption at the kernel dispatch fence.
+
 Run a policy pass on process registration/readiness, OS service/blocker changes,
 preemption acknowledgement, authorized preference edits or expiry. A short timer,
 initially one second, may refresh aging and recover missed notifications. Wait on

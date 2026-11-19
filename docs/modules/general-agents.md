@@ -5,6 +5,14 @@ import. The adapter uses the shipped OS. Invoke them with `polyinference
 run-agent`, `polyinference run-agents` for a concurrent batch, or from the
 local chat workspace (`docs/guides/ui.md`).
 
+Simple supports a trusted `simple_search_tool` selection on CLI and batch
+launches. Its model finishes a decision before the adapter calls search.
+The invocation pins the search alias, task classification and egress grants.
+Each lookup keeps its receipt and labelled excerpt in the checkpoint. Every
+subsequent model decision rechecks those references and the model's data
+policy. A derived query inherits the effective inputs' maximum classification.
+See the sample launch in `docs/modules/mcp.md`.
+
 | File | Responsibility |
 | --- | --- |
 | [graphs.py](../../src/polyinference/general_agents/graphs.py) | Four public `StateGraph` designs and their `AgentIO` context protocol. |

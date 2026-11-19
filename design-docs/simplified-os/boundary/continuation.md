@@ -20,6 +20,11 @@ is defined below under bounded inference retries. Unsupported
 synchronous/native recovery fails without asserting termination. No generic OS
 Git, task selection, canonical-memory or acceptance policy is introduced.
 
+For MCP, explicit preparation reports the unresolved owner, stage and pool.
+It can attempt one pinned status exchange if the status pool has capacity.
+The broker applies adapter-verified evidence to the original exchange.
+Settled receipt replay uses local records. See `docs/modules/mcp.md`.
+
 ProjectAgent.resume in agent/resume.py chooses checkpoint/model recovery, internal
 senior review or accepted-output delivery for the run. All stopped workers and
 retained source remain represented. Instructions have an atomic application receipt;

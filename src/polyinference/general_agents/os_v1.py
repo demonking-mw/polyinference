@@ -27,6 +27,7 @@ from ..contracts import (
     ProgramRef,
     ScheduleContract,
 )
+from ..mcp_contracts import Classification, ToolEgress, ToolName, classification_max
 from ..primitives import canonical, digest, now, operation_fingerprint
 from ..runtime.kernel import KernelRuntime
 from .graphs import BUILDERS, MAX_PLAN_ITEM_CHARS, GraphContext
@@ -81,7 +82,8 @@ class V1AgentIO:
     """One durable, role-pinned OS process and one journaled effect per graph action."""
 
     def __init__(self, runtime: KernelRuntime, variant: str, task: str, documents: dict[str, str],
-                 *, simulated_local=False, invocation_id=None, general_role="general"):
+                 *, simulated_local=False, invocation_id=None, general_role="general",
+                 simple_search_tool=None, task_classification="project", tool_egress=None):
         self.runtime, self.variant, self.task, self.documents = runtime, variant, task, documents
         self.simulated_local = simulated_local
         self.general_role = general_role
@@ -89,6 +91,21 @@ class V1AgentIO:
         self.process_prefix = f"ga-{invocation_id}.{variant}" if invocation_id else f"ga-{variant}"
         self.thread_id = f"general-agents-invocation/{invocation_id}" if invocation_id else f"general-agents-{variant}"
         self.lookup_capability = f"sources.lookup.{invocation_id}" if invocation_id else "sources.lookup"
+        self.invocation_id = invocation_id or "single-" + variant
+        self.simple_search_tool = simple_search_tool
+        self.task_classification = task_classification
+        self.tool_egress = tool_egress or {}
+        if self.tool_egress.keys() - ({simple_search_tool} if simple_search_tool else set()):
+            raise ValueError("Tool egress exceeds the Simple invocation's tool selection")
+        if simple_search_tool:
+            if variant != "simple" or not runtime.mcp or not runtime.mcp.has(simple_search_tool):
+                raise ValueError("Simple search requires a configured outbound MCP alias")
+            definition = runtime.mcp.config.tools[simple_search_tool]
+            if definition.effect_class != "read":
+                raise ValueError("Simple search requires a read capability")
+            self.lookup_description = definition.description or f"Search via {simple_search_tool}."
+        else:
+            self.lookup_description = None
         source = Path(__file__).with_name("graphs.py").read_bytes()
         adapter = Path(__file__).read_bytes()
         fingerprint = digest(source + adapter + variant.encode())
@@ -99,7 +116,12 @@ class V1AgentIO:
         if pinned_program and pinned_program[1] != self.program.model_dump(mode="json"):
             raise ValueError("Saved agent program changed; use the original source or fresh state")
         runtime.records.put_once(self.prefix + "/program", self.program.model_dump(mode="json"))
-        self.run_input = digest(canonical({"variant": variant, "task": task, "documents": documents}))
+        input_spec = {"variant": variant, "task": task, "documents": documents}
+        if simple_search_tool or task_classification != "project":
+            input_spec.update(simple_search_tool=simple_search_tool, task_classification=task_classification,
+                              tool_egress={name: ToolEgress.model_validate(grant).model_dump(mode="json")
+                                           for name, grant in self.tool_egress.items()})
+        self.run_input = digest(canonical(input_spec))
         pinned = runtime.records.get(self.prefix + "/input")
         if pinned and pinned[1]["digest"] != self.run_input:
             raise ValueError("Saved agent input changed; use a fresh state directory")
@@ -146,7 +168,7 @@ class V1AgentIO:
             data_policy=policy,
             requirements=[], prerequisites=[], resource_hints=[], conflict_keys=[], locality_refs=[])
 
-    async def _effect(self, role: str, step: str, payload_factory, *, capability=False):
+    def _ensure_process(self, role, step, *, capability=None, input_refs=()):
         process_id = f"{self.process_prefix}-{'tool' if capability else role}-{step}"
         if len(process_id) > 256 or not re.fullmatch(r"[A-Za-z0-9_.-]+", process_id):
             raise ValueError("Invalid graph step identity")
@@ -154,20 +176,30 @@ class V1AgentIO:
         scope = self._scope(process_id)
         process = self.runtime.records.get("process/" + process_id)
         if not process:
-            input_ref = self.runtime.artifacts.put(canonical({"task": self.task, "step": step}), scope)
+            refs = list(input_refs) or [self.runtime.artifacts.put(canonical({"task": self.task, "step": step}), scope,
+                                                                  classification=self.task_classification)]
             spec = ProcessSpec(record_id="process-spec/" + process_id, revision=1, scope=scope,
                 created_at=now(), process_id=process_id, parent_process_id=None, program=self.program,
-                entry_point=step, role=role, input_refs=[input_ref], task_spec_ref=None, attempt_id=None,
+                entry_point=step, role=role, input_refs=refs,
+                task_spec_ref=None, attempt_id=None,
                 workspace_id=None, grant_ref="grant/run", budget_account_ref="budget/run",
                 limits=self.runtime.config.limits, schedule=self._schedule(role, binding),
-                output_schema_ref="general-agents/text/1", resume_strategy="portable_context")
+                output_schema_ref="general-agents/text/1", resume_strategy="portable_context",
+                extensions={"mcp/invocation": self.invocation_id} if self.simple_search_tool else {})
             self.runtime.processes.register(spec, binding,
-                capabilities=[self.lookup_capability] if capability else [])
+                capabilities=[capability] if capability else [])
             process = self.runtime.records.get("process/" + process_id)
+        return scope, process
+
+    async def _effect(self, role: str, step: str, payload_factory, *, capability=None, input_refs=()):
+        scope, process = self._ensure_process(role, step, capability=capability, input_refs=input_refs)
+        process_id = scope.process_id
         request_key = self.prefix + "/request/" + process_id
         retained = self.runtime.records.get(request_key)
         if retained:
             request = OperationRequest.model_validate(retained[1])
+            if (capability or self.simple_search_tool) and request.payload != payload_factory(scope):
+                raise ValueError("Graph step reused with changed tool or model input")
         else:
             payload = payload_factory(scope)
             started = datetime.fromisoformat(process[1]["started_at"].replace("Z", "+00:00"))
@@ -202,6 +234,12 @@ class V1AgentIO:
         return json.loads(self.runtime.artifacts.read(result.output_refs[0]))
 
     async def model(self, role: str, phase: str, prompt: str, step: str) -> str:
+        return await self._model(role, phase, prompt, step)
+
+    async def simple_model(self, instructions, task, step, observation):
+        return await self._model("general", "decide", task, step, instructions=instructions, observation=observation)
+
+    async def _model(self, role, phase, prompt, step, *, instructions=None, observation=None):
         if role == "general":
             role = self.general_role
         if role not in self.runtime.config.role_bindings:
@@ -210,18 +248,28 @@ class V1AgentIO:
         native = endpoint.protocol == "codex_app_server"
 
         def payload(scope):
-            instruction_text = (
-                b"Follow the application prompt. Return the requested text or JSON in the response schema."
-                if native else b"Follow the application prompt. Return only the requested text or JSON."
-            )
+            instruction_text = ("Follow the application prompt. Return the requested text or JSON in the response schema."
+                                if native else "Follow the application prompt. Return only the requested text or JSON.")
+            if instructions:
+                instruction_text += "\n" + instructions
             instruction = self.runtime.artifacts.put(
-                instruction_text + b" Do not call native tools.",
-                scope, "text/plain")
-            task = self.runtime.artifacts.put(prompt.encode(), scope, "text/plain")
+                (instruction_text + " Do not call native tools.").encode(),
+                scope, "text/plain", classification="public" if instructions else "project")
+            task_label = self.task_classification if instructions else classification_max(self.task_classification, "project")
+            task = self.runtime.artifacts.put(prompt.encode(), scope, "text/plain", classification=task_label)
             parts = [ContextPart(part_id="instruction", content=instruction, part_kind="instruction",
                                  trust="application", source_ref="general-agents/prompt/1", required=True),
                      ContextPart(part_id="task", content=task, part_kind="data", trust="user",
                                  source_ref=self.prefix + "/input", required=True)]
+            if observation is not None:
+                ref, argument = self.runtime.tool_service.resolve_observation(observation, self.invocation_id)
+                parts.extend([
+                    ContextPart(part_id="lookup-call", content=argument, part_kind="tool_call", trust="model",
+                                source_ref=ref.receipt_ref, call_id=ref.operation_id, required=True),
+                    ContextPart(part_id="lookup-result", content=ref.excerpt_ref, part_kind="tool_result",
+                                trust="external_tool", source_ref=ref.receipt_ref, call_id=ref.operation_id,
+                                derived_from=[ref.full_ref.artifact_id], required=True),
+                ])
             context = ContextView(view_id=digest(canonical([p.model_dump(mode="json") for p in parts])),
                 digest=digest(canonical([p.content.digest for p in parts])), parts=parts,
                 memory_snapshot_refs=[], tool_catalog_digest=digest(b"no-native-tools"),
@@ -235,7 +283,11 @@ class V1AgentIO:
                 capability_requirements=[], temperature=None if endpoint.protocol == "anthropic" else 0,
                 session_ref=None)
 
-        output = await self._effect(role, step, payload)
+        refs = ()
+        if instructions:
+            scope = self._scope(f"{self.process_prefix}-{role}-{step}")
+            refs = [part.content for part in payload(scope).context.parts]
+        output = await self._effect(role, step, payload, input_refs=refs)
         return CodexText.model_validate_json(output["text"]).text if native else output["text"]
 
     async def lookup(self, query: str, step: str) -> str:
@@ -246,8 +298,41 @@ class V1AgentIO:
                 model_call_id=None, workspace_id=None, expected_code=None, effect_class="read",
                 reconciliation_strategy_ref="journal/1")
 
-        output = await self._effect("local", step, payload, capability=True)
+        output = await self._effect("local", step, payload, capability=self.lookup_capability)
         return json.dumps(output, ensure_ascii=False)
+
+    async def simple_lookup(self, query, step, *, producing_turn):
+        runtime = self.runtime
+        caller = f"{self.process_prefix}-{self.general_role}-{producing_turn}"
+        row = runtime.records.get(self.prefix + "/request/" + caller)
+        if not row:
+            raise ValueError("Simple lookup has no producing model turn")
+        intent = OperationRequest.model_validate(row[1])
+        effect = runtime.records.get("effect/" + intent.operation_id)
+        if not effect or effect[1]["state"] != "succeeded":
+            raise ValueError("Simple lookup requires a completed tool-free model turn")
+        inputs = [part.content for part in intent.payload.context.parts]
+        label = classification_max(*(ref.classification for ref in inputs))
+        scope, process = self._ensure_process("local", step, capability=self.simple_search_tool, input_refs=inputs)
+        tools = runtime.bind_tools(scope.process_id, self.invocation_id, tool_egress=self.tool_egress, classification=label)
+
+        async def perform():
+            result = await tools.call(self.simple_search_tool, {"query": query}, step=step)
+            result.raise_for_failure()
+            return result
+
+        state = process[1]["state"]
+        if state == "completed":
+            result = await perform()
+        elif state == "paused":
+            stopped = await tools.status(step)
+            if stopped is None:
+                raise ValueError("Paused Simple lookup is waiting for operator recovery")
+            stopped.raise_for_failure()
+            result = await perform()  # Settled receipt replay uses the original process.
+        else:
+            result = await runtime.processes.start(scope.process_id, perform)
+        return result.as_observation_ref().model_dump(mode="json")
 
 
 def validate_v1_input(variant: str, task: str, documents: dict[str, str] | None) -> dict[str, str]:
@@ -302,26 +387,35 @@ async def _invoke(io: V1AgentIO) -> dict:
         result = saved.values
     else:
         initial = None if saved.values else {"task": io.task, "documents": io.documents}
-        result = await graph.ainvoke(initial, thread, context=GraphContext(io))
+        result = await graph.ainvoke(initial, thread, context=GraphContext(io, io.lookup_description))
     key = io.prefix + "/result/" + io.variant
     retained = runtime.records.get(key)
     if retained:
         return retained[1]
-    answer_ref = runtime.artifacts.put(result["answer"].encode(), runtime.scope, "text/plain")
+    final_label = io.task_classification
+    if io.simple_search_tool and result.get("observation"):
+        observation, _ = runtime.tool_service.resolve_observation(result["observation"], io.invocation_id)
+        final_label = classification_max(final_label, observation.classification)
+    elif not io.simple_search_tool:
+        final_label = classification_max(final_label, "project")
+    answer_ref = runtime.artifacts.put(result["answer"].encode(), runtime.scope, "text/plain", classification=final_label)
     output = {"variant": io.variant, "answer": result["answer"], "artifact": answer_ref.model_dump(mode="json")}
     runtime.records.put_once(key, output)
     return output
 
 
 async def run_v1(variant: str, config: RuntimeConfig, task: str,
-                 documents: dict[str, str] | None = None, *, simulated_local=False) -> dict:
+                 documents: dict[str, str] | None = None, *, simulated_local=False,
+                 simple_search_tool=None, task_classification="project", tool_egress=None) -> dict:
     """Run or replay one graph with a pinned input and V1 effect journal."""
     documents = validate_v1_input(variant, task, documents)
     _validate_bindings(variant, config, simulated_local)
     runtime = KernelRuntime(config)
     try:
         await runtime.open()
-        return await _invoke(V1AgentIO(runtime, variant, task, documents, simulated_local=simulated_local))
+        return await _invoke(V1AgentIO(runtime, variant, task, documents, simulated_local=simulated_local,
+                                      simple_search_tool=simple_search_tool,
+                                      task_classification=task_classification, tool_egress=tool_egress))
     finally:
         await runtime.close()
 
@@ -333,6 +427,9 @@ class BatchInvocation(BaseModel):
     task: StrictStr
     documents: dict[StrictStr, StrictStr] = Field(default_factory=dict)
     binding: Literal["cloud", "local"] | None = None
+    simple_search_tool: ToolName | None = Field(default=None, exclude_if=lambda value: value is None)
+    task_classification: Classification = Field(default="project", exclude_if=lambda value: value == "project")
+    tool_egress: dict[ToolName, ToolEgress] = Field(default_factory=dict, exclude_if=lambda value: not value)
 
 
 async def run_v1_batch(
@@ -364,6 +461,8 @@ async def run_v1_batch(
             return {"id": item.id, "status": "completed", **await _invoke(io)}
         except Exception as exc:
             return {"id": item.id, "status": "failed", "variant": item.design, "error": str(exc)}
+        finally:
+            await io.runtime.close_mcp_invocation(item.id)
 
     runtime = KernelRuntime(effective)
     try:
@@ -378,7 +477,9 @@ async def run_v1_batch(
         runtime.records.put_once("general-agents/batch", manifest)
         drivers = [
             V1AgentIO(runtime, item.design, item.task, item.documents,
-                      simulated_local=simulated_local, invocation_id=item.id, general_role=role)
+                      simulated_local=simulated_local, invocation_id=item.id, general_role=role,
+                      simple_search_tool=item.simple_search_tool, task_classification=item.task_classification,
+                      tool_egress=item.tool_egress)
             for item, role in zip(invocations, selected_roles)
         ]
         return await asyncio.gather(*(run(item, io) for item, io in zip(invocations, drivers)))

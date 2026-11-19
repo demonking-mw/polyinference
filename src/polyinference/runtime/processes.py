@@ -7,6 +7,7 @@ import uuid
 
 from ..os_config import BOUNDS
 from ..primitives import now
+from .lifecycle import pending_mcp_controls, settled
 
 
 def request_resume(records, process_id=None, text=None, *, request_id=None):
@@ -176,7 +177,7 @@ class Processes:
         unsettled = [body for _, _, body in self.records.scan("effect/")
                      if body["request"]["scope"].get("process_id") == process_id
                      and body["state"] in {"prepared", "submitting", "active", "uncertain"}]
-        if unsettled and state != "paused":
+        if state != "paused" and (unsettled or pending_mcp_controls(self.records, process_id)):
             raise ValueError("Process has unsettled effects")
         if state == "completed" and any(
             body.get("process_id") == process_id for _, _, body in self.records.scan("permit/")
@@ -223,10 +224,11 @@ class Processes:
         if driver and not driver.done() and not self.records.get("process-parked/" + process_id):
             raise ValueError("Active driver must settle or be explicitly fenced before hibernation")
         if any(row["request"]["scope"].get("process_id") == process_id
-               and (not row.get("result") or row["result"]["execution_termination"] != "confirmed_stopped"
-                    or row["result"]["effects"] == "unknown")
+               and not settled(row)
                for _, _, row in self.records.scan("effect/")):
             raise ValueError("Hibernation requires settled effects")
+        if pending_mcp_controls(self.records, process_id):
+            raise ValueError("Hibernation requires settled MCP control exchanges")
         if any(row.get("process_id") == process_id for _, _, row in self.records.scan("permit/")):
             raise ValueError("Hibernation requires released resource permits")
         if any(row.get("process_id") == process_id and row.get("state") in {"waiting", "held"}

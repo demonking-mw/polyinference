@@ -27,6 +27,12 @@ Reserved for future modules: `#8E7047` (bronze) and `#7EAB29` (lime).
 | General agents | `path:"docs/modules/general-agents.md"` |
 | Default cloud model | `path:"docs/guides/cloud-codex-default.md"` |
 | Scheduler designs and audit | `path:"docs/temporary/" file:scheduler` |
+| MCP module and setup | `path:"docs/modules/mcp.md"` |
+| MCP design and acceptance | `path:"design-docs/simplified-os/boundary/mcp.md"` |
+| MCP tester instructions | `path:"docs/temporary/investigations/" file:mcp-tester-handoff` |
+| MCP handoff review | `path:"docs/temporary/investigations/" file:mcp-handoff-review` |
+| MCP design and first-release questions | `path:"docs/temporary/proposals/" file:mcp` |
+| Built-in web search brief | `path:"docs/temporary/proposals/" file:mcp-default-web-search` |
 | Workspace UI design | `path:"docs/temporary/proposals/" file:chat-workspace` |
 | Run reports | `path:"docs/temporary/investigations/" file:(run OR minecraft OR workspace-research)` |
 

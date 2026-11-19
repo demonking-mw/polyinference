@@ -4,6 +4,8 @@ These dated reports preserve observations, hypotheses and limits. They do not
 authorize a live run or Resume. Keep supporting data with its report, and keep
 accepted behavior and current settings in the maintained guides.
 
+- [Verify PolyInference MCP on feature/mcp](2026-11-18-mcp-tester-handoff.md)
+
 - [Run analysis: 8e83ed155ae2](2026-10-19-run-8e83ed155ae2.md)
 - [Empty model response in run d434799ad8e4](2026-10-19-run-d434799ad8e4.md)
 - [Build outputs and native harness boundary â€” 19 October 2026](2026-10-19-workspace-output-and-native-boundary.md)

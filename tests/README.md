@@ -24,6 +24,9 @@ need separately stated checks. Update affected docs and FIXES.md with every fix.
 | [test_inference_simulation.py](test_inference_simulation.py) | Opt-in/normal parity, TPS sharing, faults/cooldowns, usage, durable replay, cancellation/deadlines and real coding runs. |
 | [test_incident_fixes.py](test_incident_fixes.py) | Incident-derived lifecycle, provider and recovery regressions. |
 | [test_inference_lifecycle.py](test_inference_lifecycle.py) | Split UTF-8/SSE terminals, heartbeat/idle/total deadlines, native/caller quotas, shared adaptation allowance, physical holds, late-result fencing, generic probes and real loopback streaming. |
+| [test_mcp_base_install.py](test_mcp_base_install.py) | Optional SDK loading and configuration errors in a base environment. |
+| [test_mcp_everything.py](test_mcp_everything.py) | Pinned independent Echo peer over stdio and loopback HTTP through the real broker. |
+| [test_mcp_transport.py](test_mcp_transport.py) | MCP grants, labelled checkpoint replay, endpoint and conflict holds, recovery, deferral, cancellation and one-slot inference progress. |
 | [test_model_retries.py](test_model_retries.py) | Durable bounded retries, accounting and recovery composition. |
 | [test_model_fallback.py](test_model_fallback.py) | Availability routing/window/restart, trusted native continuation, callback replay and original resource guards. |
 | [test_four_repairs.py](test_four_repairs.py) | Corrected error lifecycle/replay, independent context units/counters/priorities, focused diagnosis authority/search novelty and actual linked source recovery. |
@@ -58,6 +61,13 @@ documentation tooling (`docs/modules/documentation.md`).
 Run only appropriate checks, record actual results/limits, and keep historical
 results separate. Follow documentation maintenance (`docs/maintenance.md`)
 before finishing, including affected guide/settings/navigation updates.
+
+The MCP CI job installs the Python and Node locks under
+`tests/fixtures/mcp-everything/` and requires both Echo transports.
+[mcp_support.py](mcp_support.py) builds the fixture's process specs and
+process-bound grants using the public runtime API.
+For local installation and independent qualification see
+`docs/temporary/investigations/2026-11-18-mcp-tester-handoff.md`.
 
 ## Integrated reliability coverage
 

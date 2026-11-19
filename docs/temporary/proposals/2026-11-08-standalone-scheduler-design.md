@@ -3,6 +3,13 @@
 Research and design report · 8 November 2026 · authority corrected 9 November 2026
 · **Standalone scheduler proposed**
 
+The 18 November MCP integration uses process eligibility at two boundaries,
+tool dispatch and continuation delivery. The kernel collects a reply even
+while a process is deferred. The scheduler observes queue, reply, settlement
+and checkpoint state and may subsequently admit that same process. Part 1
+defines the OS transitions and Part 2 defines the scheduler response.
+The implementation contract is `design-docs/simplified-os/boundary/mcp.md`.
+
 **V1 authority rule:** the standalone scheduler controls only whether an individual
 OS process may run, must wait, or must be preempted from the running set. **The OS
 distributes resources.** It selects authorized execution destinations, allocates

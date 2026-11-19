@@ -30,6 +30,14 @@ any saved commit as final success.
 | `polyinference ui --sim-inference` | Reveal per-run normal/buggy/slow-buggy controls. TPS, batch, bug rate and optional seed are selected before Start. Details (`docs/guides/sim-inference.md`). |
 
 Run `polyinference --help` or `polyinference COMMAND --help` for argument syntax.
+
+With an installed MCP extra and a configured read alias, select Simple's
+search with `run-agent CONFIG simple TASK --simple-search-tool web.search
+--task-classification public --tool-egress GRANTS.json`. The grant file maps
+each approved alias to its server, principal and classification ceiling.
+Use the task's actual classification. Batch entries also accept these fields
+as `simple_search_tool`, `task_classification` and `tool_egress`. See the
+ready-to-adapt launch in `docs/modules/mcp.md`.
 `ui --state` imports an existing run for inspection; **Start run** still creates a
 new run rather than resuming that imported run. To continue it explicitly, select
 the run, optionally add instructions and click Resume. Supply its matching

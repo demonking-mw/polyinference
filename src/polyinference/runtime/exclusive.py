@@ -45,6 +45,8 @@ class Exclusive:
         )
 
     async def acquire(self, key, process_id):
+        if key.startswith("mcp-external/"):
+            raise ValueError("MCP conflict permits are owned by durable tool dispatch")
         held = self.records.get(self._key(key))
         if held and held[1].get("process_id") == process_id:
             permit = held[1]["permit"]
@@ -131,6 +133,8 @@ class Exclusive:
         ]
         if len(matches) != 1:
             raise RuntimeError("Cannot release unowned permit")
+        if matches[0][0].startswith("permit/mcp-external/"):
+            raise ValueError("MCP conflict permits require verified effect settlement")
         if self.depth.get(permit, 1) > 1:
             self.depth[permit] -= 1
             return

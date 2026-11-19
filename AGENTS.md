@@ -58,10 +58,10 @@ scheduling. The proposed scheduler only requests run, wait or preemption for
 individual processes. Preserve original authority and evidence. This is
 repository guidance; it installs no runtime hook or automation.
 
-## Retained checklist refreshed 2026-11-16
+## Retained checklist refreshed 2026-11-18
 
-Source: docs/project-memory.md at feature/simple-agents HEAD 3d39890.
-Review date: 2026-11-16.
+Source revision is `66a9bd33` on `feature/mcp` from `docs/project-memory.md`.
+Reviewed on 2026-11-18.
 
 ### Project knowledge to retain
 

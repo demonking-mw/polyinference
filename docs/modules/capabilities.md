@@ -12,6 +12,10 @@ Explicit typed descriptors connect trusted host handlers to process-granted oper
 Trusted bootstrap registers a handler, input type, effect class and workspace
 requirement. Direct calls carry the installed schema digest. Native callbacks
 use the same grants and journaled subordinate effects.
+The optional process-bound MCP projection uses those same direct capability
+grants and workspace preconditions. Remote aliases pin JSON Schema and use
+the broker's queue and egress checks. They require a separate, completed
+model turn before outbound dispatch. See `docs/modules/mcp.md`.
 
 ## Principles to preserve
 

@@ -126,6 +126,7 @@ Counts and capacities are positive unless stated otherwise.
 | Field | Default | Meaning / units |
 | --- | --- | --- |
 | repository | required | Workspace root; an artifact agent need not invoke repository operations. |
+| mcp | omitted | Optional `servers`, `tools` and `fixture_loopback` for process-bound tools. Install the `mcp` extra. Profile and grant fields are in `docs/modules/mcp.md`. |
 | tuning | Canonical OSTuning defaults | Journal/paging/buffers/timing/tool/workspace controls; resolved and pinned. See central tuning (`docs/guides/os-tuning.md`). |
 | state_directory | .polyinference | Durable records, artifacts, checkpoints and workspaces. |
 | allowed_write_paths | [] | Exact repository-relative source grants, using POSIX paths. |

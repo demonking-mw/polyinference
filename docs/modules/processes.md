@@ -21,6 +21,10 @@ Applications supply ProcessSpec and an async continuation; the OS does not
 decompose objectives. Resident worker capacity and model endpoint admission are
 independent. Control/management treatment is explicit rather than inferred from roles.
 
+MCP tool waits retain process residency. A known-unsent terminal result
+counts as settled for parking and hibernation. Unresolved MCP controls,
+possible tool sends and attached conflict permits retain their holds.
+
 Resume text/request-ID bounds share canonical definitions with CLI/UI control
 validation. See central OS configuration (`docs/guides/os-tuning.md`); process state
 transitions and resource ownership are unchanged.

@@ -5,6 +5,11 @@ later with `venv`/`pip`, Git and Bash. Native Windows does not run the POSIX
 runtime. In WSL, install and run the tools inside Linux; keep source and state
 on the Linux filesystem and enter Linux paths in the UI.
 
+For agent MCP tools, install the optional `mcp` extra in your runtime
+environment. The independent Echo test fixture also needs Node 24.
+Setup and smoke-test commands are in the MCP module (`docs/modules/mcp.md`)
+and tester instructions (`docs/temporary/investigations/2026-11-18-mcp-tester-handoff.md`).
+
 For the bundled cloud senior preset, install and sign in to Codex on the
 same host. For the bundled Haiku worker preset, configure Anthropic credentials.
 A real local server can replace the stand-in. Install the target project's own

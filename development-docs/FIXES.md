@@ -255,6 +255,16 @@ not cover the later provider's enclosing-repository trigger.
 | [FIX-0209](#fix-0209) | 2026-11-18 | Bound Research plan validation and correction |
 | [FIX-0210](#fix-0210) | 2026-11-18 | Return evidence around matching terms |
 | [FIX-0211](#fix-0211) | 2026-11-18 | Identify where agent graphs spend cloud turns |
+| [FIX-0212](#fix-0212) | 2026-11-18 | Define the questions for an OS syscall surface over MCP |
+| [FIX-0213](#fix-0213) | 2026-11-18 | Specify agent-initiated MCP and scheduler integration |
+| [FIX-0214](#fix-0214) | 2026-11-18 | Return the MCP design for four contract decisions |
+| [FIX-0215](#fix-0215) | 2026-11-18 | Resolve MCP write identity, classification, session ownership and last-slot recovery |
+| [FIX-0216](#fix-0216) | 2026-11-18 | Approve the revised MCP design for engineering |
+| [FIX-0217](#fix-0217) | 2026-11-18 | Identify upstream reuse for the MCP implementation |
+| [FIX-0218](#fix-0218) | 2026-11-18 | Select verified upstream components for MCP |
+| [FIX-0219](#fix-0219) | 2026-11-18 | Specify how to integrate and qualify the selected MCP dependencies |
+| [FIX-0220](#fix-0220) | 2026-11-18 | Implement process-bound MCP tools and durable outbound dispatch |
+| [FIX-0221](#fix-0221) | 2026-11-18 | Specify the key-free built-in web search default |
 
 
 ## Entry template
@@ -10478,3 +10488,390 @@ latency including queueing, and fallback rate on matched prompts and corpora.
 Cascades have research support, but the prior ledger prompts and lookup journals
 do not establish equivalence for general tasks.
 [FrugalGPT](https://arxiv.org/abs/2305.05176)
+
+<a id="fix-0212"></a>
+
+## FIX-0212 — 2026-11-18 — Define the questions for an OS syscall surface over MCP
+
+Status: investigation and design review. No implementation changed.
+Related: [FIX-0032](#fix-0032), [FIX-0117](#fix-0117),
+[FIX-0135](#fix-0135), [FIX-0183](#fix-0183), [FIX-0189](#fix-0189),
+[FIX-0190](#fix-0190) and [FIX-0208](#fix-0208).
+
+### Trigger and owning cause
+
+The requested MCP syscall surface brings existing OS services such as files and
+shell to MCP callers. The previous proposal primarily addresses the OS as a
+client of external tool servers. The OS integration design owns the choice of
+direction, launch operations, identity mapping and reuse of existing grants.
+
+### Findings and proposed scope
+
+At `66a9bd33`, the source still places direct capability execution outside
+inference admission and awaits native broker callbacks inside the admitted job.
+Existing fenced parking and settled hibernation can release process residency
+with confirmed settlement. The public start path rejects paused processes.
+Scheduler-driven preemption, same-process readmission and provider suspension
+remain design work. The CLI batch shares one kernel and provides no evidence
+about MCP endpoint capacity.
+
+Recorded eleven owner questions, seven proposed capability families and the
+scheduler reading route in
+`docs/temporary/proposals/2026-11-18-mcp-os-syscall-review.md`. The first batch
+includes existing file and shell handlers through their existing authority.
+The batch and the inbound-first launch order are recommendations for review.
+
+### Design principle
+
+Keep capability authorization and effect settlement in the OS. A deterministic
+syscall can validate, wait and deliver with no model operation. The scheduler
+can request eligibility changes for individual processes using OS observations.
+Provider evidence establishes provider release. Preserve original grants,
+accounts, deadlines and durable effects across waits, reconnects and recovery.
+
+### Verification and limits
+
+Reviewed the current kernel, process lifecycle, native callback, tool contract
+and adjacent module guides. Read the relevant fix entries and scanned archival
+history for related decisions. The full archival prose was not reread. Refreshed
+the retained project checklist in `AGENTS.md` from `docs/project-memory.md`
+and read it back. No runtime tests or live MCP/provider calls were made.
+Ran `python3 scripts/project_docs.py` and its `--check` mode in WSL. Both
+verified 413 files, 209 notes and 208 tree links. The Windows attempt could
+not read the WSL working directory through Git. In WSL,
+`python3 scripts/obsidian_graph.py --check` verified 209 notes and 10 groups,
+and `git diff --check` passed.
+The proposal tree, graph search, reading map and existing runtime backlog
+now expose the new review. The current module, runtime boundary, scheduler
+contract, setup, usage and configuration guides describe existing behavior and
+need no edits for this open review.
+
+<a id="fix-0213"></a>
+
+## FIX-0213 — 2026-11-18 — Specify agent-initiated MCP and scheduler integration
+
+Status: implementation design. No runtime implementation changed.
+Corrects launch direction in [FIX-0212](#fix-0212). Builds on
+[FIX-0190](#fix-0190), [FIX-0183](#fix-0183), [FIX-0189](#fix-0189)
+and [FIX-0208](#fix-0208).
+
+### Trigger and owning gap
+
+An agent author needs to call external tools from a PolyInference process.
+The earlier inbound-first recommendation and open questions left the first
+release, caller interface and scheduler integration unspecified.
+
+### Decision and design principle
+
+Specified the scoped agent SDK, built-in projection, outbound MCP tools
+profile, journaling, resource admission, egress, recovery and acceptance in
+`design-docs/simplified-os/boundary/mcp.md`. Simple gains a selectable search
+implementation at its lookup boundary. A travel application supplies domain
+tools and interpretation. The OS executes granted calls and resolves effects.
+Updated all three scheduler proposal parts to fence tool dispatch and
+continuation delivery on eligibility while keeping physical settlement with
+the kernel. The implementation can ship without a scheduler. Historical
+proposal decisions are explicitly superseded where their scope differs.
+
+### Verification and limits
+
+Traced the Simple graph, V1 adapter, capability registry, kernel and process
+contracts. Reviewed relevant fixes, the travel reference and the selected
+wire specification. The complete archival prose was not reread. Reused the
+retained checklist in AGENTS.md for the same checkout and review date.
+WSL documentation generation and check passed for 414 files, 210 notes and
+209 links. The graph check passed for 10 groups, all 26 project documentation
+regressions passed and the diff whitespace check passed. These verify
+documentation structure. Wire behavior, provider
+execution, crash recovery and scheduling scenarios are implementation
+acceptance criteria. The shipped module, setup, usage, settings and onboarding
+guides describe current behavior and needed no changes.
+
+<a id="fix-0214"></a>
+
+## FIX-0214 — 2026-11-18 — Return the MCP design for four contract decisions
+
+Status: design handoff review. No implementation changed. Revisits
+[FIX-0213](#fix-0213) following [FIX-0190](#fix-0190).
+
+### Trigger and owning cause
+
+Engineering handoff required a decision on the working-tree build specification.
+The proposal defines per-process authority and tool dispatch precisely, but
+some guarantees span fresh journals, graph checkpoints, server sessions and
+maintenance traffic. An implementation choice at each boundary affects
+observable behavior or another invocation's authority.
+
+### Findings and design principle
+
+Returned the proposal to its designer. Specify externally unique write identity,
+retained Simple observation provenance and classification, isolation of session
+state, and durable admission/release for discovery and reconciliation. Preserve
+the outbound-first release, existing built-in grants, dispatch-intent fence and
+process-only scheduler boundary. Evidence and expected fixture outcomes are in
+`docs/temporary/investigations/2026-11-18-mcp-handoff-review.md`.
+The identity and data-label examples describe consequences of applying today's
+primitives to the target. Cross-invocation exposure and stalled recovery are
+conditional scenarios for the designer to resolve.
+
+### Checks and limits
+
+Traced Simple, process data policy, storage, kernel dispatch and Resume against
+the active design, its predecessors and the pinned MCP transport. A local check
+confirmed identical keys for the proposed name triple across two journal
+scenarios and the default project label on freshly stored text. Saved the
+retained checklist in `AGENTS.md` and verified it against project memory.
+Documentation generation and check verified 415 files, 211 notes and 210 tree
+links. The graph check verified 10 groups, all 26 tests in
+`tests/test_project_docs.py` passed, and the whitespace check passed.
+The build spec links the review and the runtime backlog records the handoff
+gate. The module, setup, usage, configuration, onboarding and scheduler guides
+describe existing behavior or retained decisions. Their contracts needed no
+edit. No runtime implementation or live interoperability test was performed.
+
+<a id="fix-0215"></a>
+
+## FIX-0215 — 2026-11-18 — Resolve four MCP handoff contracts
+
+Status: specification revision. No runtime implementation changed. Resolves
+the findings of [FIX-0214](#fix-0214) in the design from [FIX-0213](#fix-0213).
+
+### Trigger and owning cause
+
+The proposed write key could collide across independent journals. Simple's
+string observation lost its trusted provenance and label. Session lifetime
+and discovery/probe ownership were specified at incompatible scopes.
+
+### Change and design principle
+
+The kernel persists a fresh journal namespace and provider write key. The
+adapter carries scoped labelled artifacts through Simple's next decision.
+Each invocation owns its sessions while the physical pool counts all owners.
+Discovery and probes claim durable slots. At capacity one, only verified
+evidence or an independently admissible status exchange can settle a lost
+call. The implementation guide defines release fixtures for each case and
+the HTTP expiry/stream behavior. FIX-0214 remains the historical assessment.
+
+### Verification and limits
+
+Traced the current graph, model adapter, artifact writer and data policy.
+Reviewed the pinned transport and relevant ledger entries. Shipped module,
+setup, usage, configuration and scheduler guides needed no edits because
+their contracts are unchanged. No new note, graph route or memory rule
+was introduced. The fixtures specify expected future runtime behavior.
+WSL documentation generation and check verified 415 files, 211 notes and
+210 links. Graph validation verified 10 groups, the 26 project documentation
+tests passed, and Git's diff whitespace check passed. The retained checklist
+in `AGENTS.md` matched `docs/project-memory.md` on readback. No runtime
+fixture or live MCP call ran for this design revision.
+
+<a id="fix-0216"></a>
+
+## FIX-0216 — 2026-11-18 — Approve the revised MCP design for engineering
+
+Status: independent design review. No implementation changed. Reassesses
+[FIX-0214](#fix-0214) after [FIX-0215](#fix-0215).
+
+The four earlier findings required the designer to define observable outcomes
+across journal, checkpoint, session and capacity boundaries. The revised build
+specification assigns each decision an owner and a fixture. Approve SWE handoff.
+Keep the separate provider key across restarts, verify labels on checkpoint
+replay, partition sessions while sharing physical capacity, and preserve
+uncertain control holds until matching evidence permits release. The second
+review in `docs/temporary/investigations/2026-11-18-mcp-handoff-review.md`
+records an additional backend isolation qualification case.
+
+Compared the revised specification and fixture table to the original handoff
+criteria and the existing context, policy and storage contracts. The existing
+unknown-external-effect regression and all 26 project documentation tests
+passed. The proposed MCP fixtures remain engineering acceptance work. No live
+transport or provider was exercised. The runtime backlog and build guide already
+request implementation. Module, setup, usage, configuration and scheduler
+guides needed no edits because the shipped interfaces and ownership are unchanged.
+
+<a id="fix-0217"></a>
+
+## FIX-0217 — 2026-11-18 — Identify upstream reuse for the MCP implementation
+
+Status: reviewer recommendation following [FIX-0216](#fix-0216).
+No implementation changed.
+
+The build specification assigns wire I/O and interoperability fixtures to the
+project. The user asked how to reduce that maintenance cost. Reviewed the
+official Python SDK's tagged metadata, session and HTTP transport, the
+conformance runner and the Everything reference server. The SDK can issue
+schema refresh and reconnect traffic internally. Recommend qualifying a
+pinned subset, with independent protocol checks and a two-transport smoke
+test. Keep durable dispatch, authority and evidence with the kernel.
+The proposed bounded evaluation and source links are in
+`docs/temporary/investigations/2026-11-18-mcp-handoff-review.md`.
+
+Compared published sources against the approved profile and dependency pins.
+Package resolution, interoperability, time savings and crash behavior were
+not measured. The build guide and backlog remain approved pending the
+designer's adoption decision. Existing module, setup, usage, configuration,
+navigation and scheduler guides already describe their respective contracts.
+Documentation generation and check verified 415 files, 211 notes and 210
+tree links. The graph check verified 10 groups and the whitespace check
+passed. The retained checklist in `AGENTS.md` matched project memory.
+
+<a id="fix-0218"></a>
+
+## FIX-0218 — 2026-11-18 — Select verified upstream components for MCP
+
+Status: design revision and dependency evaluation. No runtime implementation
+changed. Resolves the recommendation in [FIX-0217](#fix-0217) and preserves
+the engineering handoff in [FIX-0216](#fix-0216).
+
+### Trigger and owning cause
+
+The implementation guide assigned protocol records and first-party happy-path
+peers to engineering despite independently maintained implementations. Some
+upstream convenience clients also generate traffic outside OS dispatch.
+
+### Decision and design principle
+
+Select optional MCP Python SDK 1.30.0 public message models and the Everything
+2.3.1 independent Echo fixture. Keep kernel-owned sends, bounds, grants,
+accounting and uncertainty tests. Defer the conformance runner at the reviewed
+commit given its limited incremental coverage, launch permissions and advisory
+matches in its locked dependencies. The guide records pins, sources, stars,
+upgrade checks and the runtime/test split.
+
+### Verification and limits
+
+Inspected the three pinned source trees, GitHub metadata and published
+advisories. Queried OSV for the resolved packages and the conformance lock.
+On WSL Python 3.10.12, resolved the 60 wheels, verified the SDK wheel against
+PyPI, installed the set offline in a temporary environment, passed pip check
+and exercised typed initialize/call/result models. On Node 24.22.1 the
+published Everything server returned the expected Echo text over stdio and
+loopback HTTP with a small review client. npm audit reported zero fixture
+findings. These are upstream probes. PolyInference adapter interoperability,
+runtime fault cases and the conformance scenario were not executed.
+The build specification, recommendation disposition and runtime backlog
+changed. Setup, module, configuration, scheduler, navigation and onboarding
+contracts needed no changes for this design-only selection.
+Documentation generation and check verified 415 files, 211 notes and 210
+links. The graph check verified 10 groups, all 26 documentation regressions
+passed and Git's whitespace check passed. The retained checklist matched
+`docs/project-memory.md` on readback in `AGENTS.md`. The review used the
+related ledger entries without rereading every archival entry in full.
+
+<a id="fix-0219"></a>
+
+## FIX-0219 — 2026-11-18 — Specify how to integrate and qualify the selected MCP dependencies
+
+Status: design handoff clarification. No runtime implementation changed.
+Extends [FIX-0218](#fix-0218).
+
+### Trigger and owning cause
+
+The package selections and review probes left engineering to choose where
+to load the SDK, how to match typed replies, and how to prove that the
+production broker exercises the independently implemented Echo server.
+
+### Decision and design principle
+
+The build specification now fixes the optional extra, import boundary,
+method/type mapping, encode/decode order and transport ownership. It gives
+the fixture manifest and schema, child launch arguments, receipt assertions,
+lock locations, CI commands and base-install test. Keep third-party models
+passive so the OS controls when a send can occur. Measure replay at the
+transport write boundary as well as in the journal.
+
+### Verification and limits
+
+Executed the documented encoder against the pinned Python 3.10 SDK install,
+decoded a matching synthetic reply, and checked every method table symbol.
+Checked the installed fixture's launch modes, host/port handling and Echo
+argument description. Actual adapter I/O and the proposed CI jobs depend
+on runtime implementation. The earlier two-transport upstream smoke is
+recorded in FIX-0218. Setup, usage, configuration, module, scheduler, backlog
+and navigation guides still describe the same contracts. The retained
+checklist matched the project rules in `AGENTS.md` on readback.
+Documentation generation and check verified 415 files, 211 notes and 210
+tree links. The graph check verified 10 groups, all 26 documentation tests
+passed, and Git's tracked-diff whitespace check passed.
+
+<a id="fix-0220"></a>
+
+## FIX-0220 — 2026-11-18 — Implement process-bound MCP tools and durable outbound dispatch
+
+Status: standalone implementation and local engineering verification.
+Implements the design in [FIX-0213](#fix-0213), the recovery decisions in
+[FIX-0215](#fix-0215), and the dependency integration in [FIX-0219](#fix-0219).
+Independent and deployment verification remain open.
+
+### Trigger and owning cause
+
+Agents could use registered host capabilities but had no process-bound
+MCP client or OS-owned admission and recovery path for external tools.
+Simple's string lookup could not carry trusted provenance or classification
+from a remote tool to the next model input.
+
+### Implementation
+
+Added the optional SDK and an in-process projection of local capabilities.
+The broker validates schemas and egress, assigns invocation-owned sessions
+to shared physical endpoint pools, and journals each possible tool or
+control send. The tool and conflict holds release with the applicable
+terminal evidence. Writes get a stable provider key from a persisted
+journal namespace. Explicit Resume can use one pinned status exchange,
+and a lost exchange remains held. Simple can select a search alias and carries
+the labelled observation and paired call through the graph checkpoint.
+
+### Design principle
+
+The kernel owns grants, packet admission, receipts and physical settlement.
+Waiting for a tool leaves inference capacity available. Process eligibility
+gates new dispatch and delivery. The application owns tool choice, provider
+proof interpretation and search semantics. The managed scheduler remains a
+separate service with its own continuation qualification.
+
+### Verification and limits
+
+Used the pinned Python SDK and Everything fixture. Both Echo transports
+passed against the production broker on WSL Python 3.10 and Node 24.22.1.
+The scripted loopback model exercised installed CLI single and batch Simple
+search and completed batch replay. Controlled tests cover independent write
+identities, lost discovery and checkout replies, same-pool and independent
+status, cancellation, classification and a model turn during a tool wait.
+Deployment endpoints, real coordinator kill cases and full scheduler
+readmission remain for the independent tester. The dated tester instructions
+record the installed environment and additional qualification.
+
+The WSL runtime and adjacent regression run passed 175 tests. The final
+39-test MCP and lifecycle run checked the fixture write boundary against its
+committed fingerprint and verified that unresolved discovery blocks finish.
+The separate base install and 26 documentation regressions
+passed. Python wheel hashes, the package environment, Ruff, settings export,
+documentation generation/check, graph and whitespace checks passed.
+The doc tree contains 433 files and 213 notes with 212 parent links. The
+retained checklist in `AGENTS.md` matched `docs/project-memory.md`.
+UI and provider guides keep their existing launch and inference contracts.
+The settings reference, kernel and module guides, setup, CLI, design,
+tracker, generated tree and Obsidian reading routes cover the MCP addition.
+
+<a id="fix-0221"></a>
+
+## FIX-0221 — 2026-11-18 — Specify the key-free built-in web search default
+
+Status: implementation brief. No runtime implementation changed.
+Builds on [FIX-0220](#fix-0220).
+
+Search requires an operator-configured alias today. Anonymous Exa can supply
+results, but its Draft 7 schema and required objective differ from Simple’s
+query-only lookup and the broker’s existing validator. The brief in
+`docs/temporary/proposals/2026-11-18-mcp-default-web-search.md` assigns those
+wire adaptations to a pinned built-in profile. Keep the agent-facing search
+contract stable. Keep egress, dispatch, certainty and evidence with the OS.
+
+A public anonymous Exa probe confirmed text records with a title, URL and
+highlights. The preceding three-query provider comparison motivated the
+choice. The proposed adapter and launch behavior were not exercised.
+The task tracker and documentation navigation expose the design. Setup,
+CLI and module guides continue to describe the shipped implementation.
+Documentation generation and check verified 434 files, 214 notes and 213
+parent links. Graph validation, all 26 documentation tests and the tracked
+diff whitespace check passed.

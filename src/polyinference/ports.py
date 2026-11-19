@@ -6,6 +6,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from typing import Any, Protocol
 
 from .contracts import ArtifactRef, OperationRequest, OperationResult, ProcessSpec, Scope
+from .mcp_contracts import Classification, ToolEgress, ToolObservation
 
 
 class WriteScopeError(ValueError):
@@ -29,7 +30,8 @@ class RecordPorts(Protocol):
 
 
 class ArtifactPorts(Protocol):
-    def put(self, data: bytes, scope: Scope, media_type: str = "application/json") -> ArtifactRef: ...
+    def put(self, data: bytes, scope: Scope, media_type: str = "application/json", *,
+            classification: Classification = "project") -> ArtifactRef: ...
     def read(self, ref: ArtifactRef) -> bytes: ...
 
 
@@ -88,6 +90,22 @@ class ProcessPorts(Protocol):
 
 class ToolPorts(Protocol):
     def register_check(self, check: Any) -> Any: ...
+
+
+class BoundToolPorts(Protocol):
+    async def list(self) -> list[dict]: ...
+    async def call(self, name: str, arguments: dict, *, step: str) -> ToolObservation: ...
+    async def status(self, step: str) -> ToolObservation | None: ...
+    async def wait(self, step: str) -> ToolObservation | None: ...
+    async def cancel(self, step: str) -> ToolObservation | None: ...
+
+
+class MCPToolPorts(Protocol):
+    """Optional bootstrap port negotiated as runtime/mcp-tools version 1."""
+
+    def bind_tools(self, process_id: str, invocation_id: str, *,
+                   tool_egress: dict[str, ToolEgress] | None = None, classification: Classification = "restricted",
+                   workspace_id: str | None = None) -> BoundToolPorts: ...
 
 
 class OutputPorts(Protocol):

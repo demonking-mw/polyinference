@@ -27,6 +27,8 @@ async def prepare(runtime, request_ref):
         if any(not task.done() for task in runtime.inflight.values()):
             raise RuntimeError("Could not resume while previous work is still running.")
         await runtime.reconcile_known()
+        if runtime.mcp:
+            await runtime.mcp.resume(request_ref)
         for operation_id in runtime.uncertain(include_isolated=True):
             retained = records.get("effect/" + operation_id)[1]
             if "request" not in retained:

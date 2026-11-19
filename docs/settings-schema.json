@@ -519,6 +519,7 @@
         "title": "InferenceSafety",
         "type": "object"
       },
+      "JsonValue": {},
       "Limits": {
         "additionalProperties": false,
         "properties": {
@@ -620,6 +621,227 @@
           }
         },
         "title": "LocalTokenLimits",
+        "type": "object"
+      },
+      "MCPConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "fixture_loopback": {
+            "default": false,
+            "title": "Fixture Loopback",
+            "type": "boolean"
+          },
+          "servers": {
+            "patternProperties": {
+              "^[A-Za-z0-9_.-]{1,64}$": {
+                "$ref": "#/$defs/MCPServer"
+              }
+            },
+            "title": "Servers",
+            "type": "object"
+          },
+          "tools": {
+            "patternProperties": {
+              "^[A-Za-z0-9_.-]{1,64}$": {
+                "$ref": "#/$defs/MCPTool"
+              }
+            },
+            "title": "Tools",
+            "type": "object"
+          }
+        },
+        "title": "MCPConfig",
+        "type": "object"
+      },
+      "MCPServer": {
+        "additionalProperties": false,
+        "properties": {
+          "argv": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 128,
+            "title": "Argv",
+            "type": "array"
+          },
+          "bearer_env": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Bearer Env"
+          },
+          "capacity": {
+            "default": 1,
+            "maximum": 32,
+            "minimum": 1,
+            "title": "Capacity",
+            "type": "integer"
+          },
+          "env_from": {
+            "patternProperties": {
+              "^[A-Za-z_][A-Za-z0-9_]*$": {
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                "type": "string"
+              }
+            },
+            "title": "Env From",
+            "type": "object"
+          },
+          "pool": {
+            "pattern": "^[A-Za-z0-9_.-]{1,64}$",
+            "title": "Pool",
+            "type": "string"
+          },
+          "principal": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Principal",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/StatusEndpoint"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "transport": {
+            "enum": [
+              "stdio",
+              "http"
+            ],
+            "title": "Transport",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Url"
+          }
+        },
+        "required": [
+          "transport",
+          "pool",
+          "principal"
+        ],
+        "title": "MCPServer",
+        "type": "object"
+      },
+      "MCPTool": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "default": "",
+            "maxLength": 2048,
+            "title": "Description",
+            "type": "string"
+          },
+          "effect_class": {
+            "enum": [
+              "read",
+              "external_write"
+            ],
+            "title": "Effect Class",
+            "type": "string"
+          },
+          "idempotency_field": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Idempotency Field"
+          },
+          "input_schema": {
+            "additionalProperties": {
+              "$ref": "#/$defs/JsonValue"
+            },
+            "title": "Input Schema",
+            "type": "object"
+          },
+          "max_classification": {
+            "enum": [
+              "public",
+              "project",
+              "restricted"
+            ],
+            "title": "Max Classification",
+            "type": "string"
+          },
+          "output_schema": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/$defs/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Output Schema"
+          },
+          "remote": {
+            "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+            "title": "Remote",
+            "type": "string"
+          },
+          "result_classification": {
+            "default": "public",
+            "enum": [
+              "public",
+              "project",
+              "restricted"
+            ],
+            "title": "Result Classification",
+            "type": "string"
+          },
+          "server": {
+            "pattern": "^[A-Za-z0-9_.-]{1,64}$",
+            "title": "Server",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "server",
+          "remote",
+          "version",
+          "effect_class",
+          "max_classification",
+          "input_schema"
+        ],
+        "title": "MCPTool",
         "type": "object"
       },
       "OSTuning": {
@@ -1226,6 +1448,53 @@
         ],
         "title": "RetryModel",
         "type": "object"
+      },
+      "StatusEndpoint": {
+        "additionalProperties": false,
+        "properties": {
+          "bearer_env": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Bearer Env"
+          },
+          "capacity": {
+            "default": 1,
+            "maximum": 32,
+            "minimum": 1,
+            "title": "Capacity",
+            "type": "integer"
+          },
+          "pool": {
+            "pattern": "^[A-Za-z0-9_.-]{1,64}$",
+            "title": "Pool",
+            "type": "string"
+          },
+          "principal": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Principal",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "pool",
+          "principal"
+        ],
+        "title": "StatusEndpoint",
+        "type": "object"
       }
     },
     "additionalProperties": false,
@@ -1521,6 +1790,17 @@
         "exclusiveMinimum": 0,
         "title": "Max Workspace Total Bytes",
         "type": "integer"
+      },
+      "mcp": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/MCPConfig"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
       },
       "model_call_retries": {
         "default": 1,
@@ -2082,6 +2362,7 @@
         "title": "InferenceSafety",
         "type": "object"
       },
+      "JsonValue": {},
       "Limits": {
         "additionalProperties": false,
         "properties": {
@@ -2183,6 +2464,227 @@
           }
         },
         "title": "LocalTokenLimits",
+        "type": "object"
+      },
+      "MCPConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "fixture_loopback": {
+            "default": false,
+            "title": "Fixture Loopback",
+            "type": "boolean"
+          },
+          "servers": {
+            "patternProperties": {
+              "^[A-Za-z0-9_.-]{1,64}$": {
+                "$ref": "#/$defs/MCPServer"
+              }
+            },
+            "title": "Servers",
+            "type": "object"
+          },
+          "tools": {
+            "patternProperties": {
+              "^[A-Za-z0-9_.-]{1,64}$": {
+                "$ref": "#/$defs/MCPTool"
+              }
+            },
+            "title": "Tools",
+            "type": "object"
+          }
+        },
+        "title": "MCPConfig",
+        "type": "object"
+      },
+      "MCPServer": {
+        "additionalProperties": false,
+        "properties": {
+          "argv": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 128,
+            "title": "Argv",
+            "type": "array"
+          },
+          "bearer_env": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Bearer Env"
+          },
+          "capacity": {
+            "default": 1,
+            "maximum": 32,
+            "minimum": 1,
+            "title": "Capacity",
+            "type": "integer"
+          },
+          "env_from": {
+            "patternProperties": {
+              "^[A-Za-z_][A-Za-z0-9_]*$": {
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                "type": "string"
+              }
+            },
+            "title": "Env From",
+            "type": "object"
+          },
+          "pool": {
+            "pattern": "^[A-Za-z0-9_.-]{1,64}$",
+            "title": "Pool",
+            "type": "string"
+          },
+          "principal": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Principal",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/StatusEndpoint"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "transport": {
+            "enum": [
+              "stdio",
+              "http"
+            ],
+            "title": "Transport",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Url"
+          }
+        },
+        "required": [
+          "transport",
+          "pool",
+          "principal"
+        ],
+        "title": "MCPServer",
+        "type": "object"
+      },
+      "MCPTool": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "default": "",
+            "maxLength": 2048,
+            "title": "Description",
+            "type": "string"
+          },
+          "effect_class": {
+            "enum": [
+              "read",
+              "external_write"
+            ],
+            "title": "Effect Class",
+            "type": "string"
+          },
+          "idempotency_field": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Idempotency Field"
+          },
+          "input_schema": {
+            "additionalProperties": {
+              "$ref": "#/$defs/JsonValue"
+            },
+            "title": "Input Schema",
+            "type": "object"
+          },
+          "max_classification": {
+            "enum": [
+              "public",
+              "project",
+              "restricted"
+            ],
+            "title": "Max Classification",
+            "type": "string"
+          },
+          "output_schema": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/$defs/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Output Schema"
+          },
+          "remote": {
+            "pattern": "^[A-Za-z0-9_.-]{1,128}$",
+            "title": "Remote",
+            "type": "string"
+          },
+          "result_classification": {
+            "default": "public",
+            "enum": [
+              "public",
+              "project",
+              "restricted"
+            ],
+            "title": "Result Classification",
+            "type": "string"
+          },
+          "server": {
+            "pattern": "^[A-Za-z0-9_.-]{1,64}$",
+            "title": "Server",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "server",
+          "remote",
+          "version",
+          "effect_class",
+          "max_classification",
+          "input_schema"
+        ],
+        "title": "MCPTool",
         "type": "object"
       },
       "OSTuning": {
@@ -2758,6 +3260,53 @@
         ],
         "title": "RetryModel",
         "type": "object"
+      },
+      "StatusEndpoint": {
+        "additionalProperties": false,
+        "properties": {
+          "bearer_env": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Bearer Env"
+          },
+          "capacity": {
+            "default": 1,
+            "maximum": 32,
+            "minimum": 1,
+            "title": "Capacity",
+            "type": "integer"
+          },
+          "pool": {
+            "pattern": "^[A-Za-z0-9_.-]{1,64}$",
+            "title": "Pool",
+            "type": "string"
+          },
+          "principal": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Principal",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "pool",
+          "principal"
+        ],
+        "title": "StatusEndpoint",
+        "type": "object"
       }
     },
     "additionalProperties": false,
@@ -2916,6 +3465,17 @@
         "exclusiveMinimum": 0,
         "title": "Max Workspace Total Bytes",
         "type": "integer"
+      },
+      "mcp": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/MCPConfig"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
       },
       "model_call_retries": {
         "default": 1,

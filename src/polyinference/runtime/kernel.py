@@ -26,6 +26,7 @@ from ..contracts import (
     Scope,
     UsageMeasure,
 )
+from ..mcp_contracts import MCP_FEATURE
 from ..os_config import KERNEL_VERSION
 from ..primitives import canonical, digest, now, operation_fingerprint
 from .capabilities import Capabilities
@@ -66,6 +67,10 @@ class UncertainEffect(RuntimeError):
 
 
 class ProcessCancelled(RuntimeError):
+    pass
+
+
+class MCPReconciliationRequired(RuntimeError):
     pass
 
 
@@ -136,6 +141,10 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
         self.agent_protocols = {}
         self.contexts = ContextService(self)
         self.capabilities = Capabilities(self.records)
+        self.mcp = self.tool_service = None
+        self._mcp_write_adapters = {}
+        self._mcp_control_verifiers = {}
+        self._mcp_reconcilers = {}
         self.publication_policies = {}
         self.stack = AsyncExitStack()
         self.closing = False
@@ -156,7 +165,52 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
             self.tools.register_check(check)
 
     def register_capability(self, name, handler, **options):
+        if self.mcp and self.mcp.has(name):
+            raise ValueError("Capability is owned by the MCP catalog: " + name)
         return self.capabilities.register(name, handler, **options)
+
+    def bind_tools(self, process_id, invocation_id, *, tool_egress=None, classification="restricted", workspace_id=None):
+        from .tool_client import BoundTools
+
+        if not self.tool_service:
+            raise ValueError("Enable the MCP configuration block before binding tools")
+        return BoundTools(self.tool_service, process_id, invocation_id, tool_egress=tool_egress,
+                          classification=classification, workspace_id=workspace_id)
+
+    def bind_mcp_tools(self, process_id, invocation_id, **options):
+        from .tool_client import InProcessTools
+
+        return InProcessTools(self.bind_tools(process_id, invocation_id, **options))
+
+    def register_mcp_write(self, alias, *, program, verify_completion, verify_evidence=None):
+        from ..contracts import ProgramRef
+
+        if hasattr(self, "checkpointer") or alias in self._mcp_write_adapters:
+            raise ValueError("Install each MCP write verifier once before opening the kernel")
+        if not callable(verify_completion) or (verify_evidence is not None and not callable(verify_evidence)):
+            raise ValueError("MCP verifiers must be callable")
+        self._mcp_write_adapters[alias] = (ProgramRef.model_validate(program), verify_completion, verify_evidence)
+
+    def register_mcp_control_verifier(self, server, *, pin, verify):
+        if hasattr(self, "checkpointer") or server in self._mcp_control_verifiers or not pin or not callable(verify):
+            raise ValueError("Install each pinned MCP control verifier once before opening the kernel")
+        self._mcp_control_verifiers[server] = (pin, verify)
+
+    def register_mcp_reconciler(self, alias, *, program, verify):
+        from ..contracts import ProgramRef
+
+        if hasattr(self, "checkpointer") or alias in self._mcp_reconcilers or not callable(verify):
+            raise ValueError("Install each MCP reconciler once before opening the kernel")
+        self._mcp_reconcilers[alias] = (ProgramRef.model_validate(program), verify)
+
+    def reconcile_mcp(self, owner_ref, evidence):
+        if not self.mcp:
+            raise ValueError("MCP is disabled")
+        return self.mcp.reconcile(owner_ref, evidence)
+
+    async def close_mcp_invocation(self, invocation_id):
+        if self.mcp:
+            await self.mcp.close_invocation(invocation_id)
 
     def install_workspaces(self, provider):
         """Trusted application bootstrap may supply an optional file-resource provider."""
@@ -248,6 +302,8 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                 "user-messages",
             )
         }
+        if self.mcp:
+            supported.add(MCP_FEATURE)
         for requirement in requirements:
             if getattr(requirement, "necessity", "required") == "required" and (
                 requirement.feature_id not in supported or requirement.version != "1"
@@ -255,6 +311,16 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                 raise ValueError("Unsupported required runtime feature: " + requirement.feature_id)
 
     async def open(self):
+        if self.config.mcp is not None:
+            try:
+                from .mcp import MCPBroker
+                from .tool_client import ToolService
+            except ModuleNotFoundError as exc:
+                if exc.name in {"mcp", "jsonschema"}:
+                    raise RuntimeError("MCP requires python -m pip install -e '.[mcp]'") from None
+                raise RuntimeError("The installed MCP extra has a missing dependency") from exc
+            except ImportError as exc:
+                raise RuntimeError("The installed MCP extra is incompatible") from exc
         connection = await self.stack.enter_async_context(aiosqlite.connect(
             str(self.config.state_path / "checkpoints.sqlite"), timeout=self.config.tuning.sqlite_timeout_seconds))
         self.checkpointer = AsyncSqliteSaver(connection)
@@ -268,6 +334,10 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
             raise RuntimeError("Runtime authority/residency changed: use original source or fresh state")
         self.records.put_once("runtime/kernel", {"version": KERNEL_VERSION})
         self.records.put_once("runtime/os-tuning", self.config.tuning.model_dump(mode="json"))
+        if self.config.mcp is not None:
+            self.tool_service = ToolService(self)
+            self.mcp = MCPBroker(self, UncertainEffect)
+            self.register_progress_source("mcp", self.mcp.observations)
         from ..contracts import ProcessSpec
 
         for _, _, process in self.records.scan("process/"):
@@ -326,6 +396,8 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
 
             request = OperationRequest.model_validate(body["request"])
             payload = request.payload
+            if self.mcp and isinstance(payload, CapabilityCall) and self.mcp.has(payload.capability_id):
+                continue
             attempts = self.records.scan("inference-attempt/" + request.operation_id + "/")
             if attempts and all((value.get("result") and value["result"]["execution_termination"] == "confirmed_stopped" and value["result"]["effects"] != "unknown") or (value["state"] == "prepared" and value["request"]["operation_id"] != request.operation_id) for _, _, value in attempts):
                 self.records.compare_and_publish({key: rev}, {key: {**body, "state": "prepared", "result": None}})
@@ -360,6 +432,16 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                         output = {"message_ref": message_ref}
             if output is None:
                 continue
+            raw = canonical(output)
+            classification, extensions, immutable = "project", {}, {}
+            if self.tool_service and isinstance(payload, CapabilityCall) and self.tool_service.request_binding(request):
+                classification = payload.arguments.classification
+            full = self.artifacts.put(raw, request.scope, classification=classification)
+            outputs = [full]
+            if self.tool_service and request.extensions.get("mcp/invocation"):
+                observation, immutable = self.tool_service.retain_observation(request, full, raw.decode())
+                extensions["mcp/observation"] = observation.model_dump(mode="json")
+                outputs.append(observation.excerpt_ref)
             result = OperationResult(
                 record_id="result/" + request.operation_id,
                 revision=1,
@@ -368,7 +450,7 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                 operation_id=request.operation_id,
                 logical_step_id=request.logical_step_id,
                 state="succeeded",
-                output_refs=[self.artifacts.put(canonical(output), request.scope)],
+                output_refs=outputs,
                 paired_call_id=None,
                 binding_ref=None,
                 binding_generation=0,
@@ -380,6 +462,7 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                 finished_at=now(),
                 error=None,
                 continuation_ref=None,
+                extensions=extensions,
             )
             self.records.compare_and_publish(
                 {key: rev},
@@ -391,6 +474,7 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                         "reconciliation": "durable_host_receipt",
                     }
                 },
+                immutable,
             )
 
     async def close(self):
@@ -398,6 +482,8 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
             return
         self.closing = True
         await self.processes.close()
+        if self.mcp:
+            await self.mcp.drain()
         await self.model_retries.close()
         tasks = list(self.inflight.values())
         for task in tasks:
@@ -417,6 +503,9 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
     def uncertain(self, *, include_isolated=False):
         return [key[7:] for key, _, body in self.records.scan("effect/")
                 if body["state"] == "uncertain" and (include_isolated or not body.get("isolated_generation"))]
+
+    def dispatch_blocked(self):
+        return bool(self.uncertain() or (self.mcp and self.mcp.control_holds()))
 
     def _isolate_generation(self, request, exc, started, prepared):
         """Quarantine one undelivered raw generation, retaining all physical holds."""
@@ -472,6 +561,10 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
         saved = self.records.get(key)
         expected_digest = operation_fingerprint(request)
         self.negotiate(request.required_features)
+        remote = self.mcp and isinstance(request.payload, CapabilityCall) and self.mcp.has(request.payload.capability_id)
+        if remote or request.extensions.get("mcp/invocation"):
+            if not self.tool_service or not self.tool_service.request_binding(request):
+                raise ValueError("MCP calls require a process-bound tool client")
         if isinstance(request.payload, (ModelQuery, AgentJob)):
             self.model_retries.policy(request)
             if request.extensions.get("runtime/inference-root") and not (
@@ -495,7 +588,7 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                 raise UncertainEffect(request.operation_id)
         if self.closing:
             raise RuntimeError("Kernel is closing")
-        if self.uncertain():
+        if self.dispatch_blocked():
             raise UncertainEffect("Reconcile uncertain effects before dispatch")
         process = self.records.get("process/" + request.scope.process_id)
         if not process:
@@ -582,6 +675,12 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                     raise ValueError("Subordinate tool exceeds its parent capability grant")
         if isinstance(request.payload, (ModelQuery, AgentJob)) and request.payload.role != process[1]["role"]:
             raise ValueError("Model role differs from authenticated process binding")
+        if self.mcp and isinstance(request.payload, AgentJob) and any(
+            self.mcp.has(name) for name in request.payload.allowed_capabilities
+        ):
+            raise ValueError("Outbound MCP tools require a completed model turn")
+        if self.tool_service and isinstance(request.payload, (ModelQuery, AgentJob)):
+            self.tool_service.context_authority(request)
         for _, _, body in self.records.scan("effect/"):
             if (
                 not request.causal_parent_ref
@@ -595,9 +694,11 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
         body = {"fingerprint": expected_digest, "state": "prepared", "request": request.model_dump(mode="json"), "result": None}
         if saved:
             self._update(key, body)
+        elif remote:
+            self.mcp.prepare(request, key, body)
         else:
             self.prepare_effect(request, key, body)
-        task = asyncio.create_task(self._dispatch(request, key))
+        task = asyncio.create_task(self.mcp.dispatch(request) if remote else self._dispatch(request, key))
         self.inflight[request.operation_id] = task
         try:
             return await asyncio.shield(task)
@@ -729,7 +830,10 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
         saved = self.records.get(key)[1]
         dispatched = False
         extensions = {}
+        immutable = {}
+        bound_tool = self.tool_service and isinstance(payload, CapabilityCall) and self.tool_service.request_binding(request)
         try:
+            self._check_mcp_settlement()
             model_deadline = (self.model_retries.deadline(request)
                               if isinstance(payload, (ModelQuery, AgentJob)) else request.deadline)
             if model_deadline <= now():
@@ -829,6 +933,7 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                     max(0, (model_deadline - now()).total_seconds()),
                     process_id=request.scope.process_id,
                 ):
+                    self._check_mcp_settlement()
                     if model_deadline <= now():
                         raise EndpointError("Deadline expired before provider submission")
                     counter = "budget/model-calls/" + self.account(request.scope.process_id)
@@ -1062,7 +1167,12 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                 ]
                 outputs = [self.artifacts.put(canonical(result), request.scope)]
             elif isinstance(payload, CapabilityCall):
+                if bound_tool and self.mcp._cancelled(request.operation_id, request.scope.process_id):
+                    raise ProcessCancelled("Tool cancelled before dispatch")
                 capability, arguments = await self._authorize_capability(request)
+                self._check_mcp_settlement()
+                if bound_tool and self.mcp._cancelled(request.operation_id, request.scope.process_id):
+                    raise ProcessCancelled("Tool cancelled while checking its grant")
                 self._update(key, {**saved, "state": "submitting"})
                 dispatched = True
                 if payload.workspace_id:
@@ -1071,7 +1181,17 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                         raise ValueError("Workspace belongs to another process")
                 try:
                     result = await capability.handler(request, arguments)
-                    outputs = [self.artifacts.put(canonical(result), request.scope)]
+                    raw = canonical(result)
+                    if bound_tool:
+                        classification = payload.arguments.classification
+                        full = self.artifacts.put(raw, request.scope, classification=classification)
+                        observation, immutable = self.tool_service.retain_observation(
+                            request, full, result if isinstance(result, str) else raw.decode())
+                        extensions["mcp/observation"] = observation.model_dump(mode="json")
+                        outputs = [observation.full_ref, observation.excerpt_ref]
+                        effects = "none" if capability.effect_class == "read" else "known"
+                    else:
+                        outputs = [self.artifacts.put(raw, request.scope)]
                 except Exception as exc:
                     if capability.effect_class == "external_write":
                         raise UnknownExecution("External capability did not establish its effects") from exc
@@ -1149,6 +1269,10 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
             if getattr(exc, "native_diagnostics", None):
                 extensions["polyinference/native-diagnostics"] = exc.native_diagnostics
             state, termination = "failed", "confirmed_stopped"
+            if bound_tool and not dispatched:
+                state, termination, effects = "denied", "not_started", "none"
+            if isinstance(exc, MCPReconciliationRequired):
+                state, termination, effects = "denied", "not_started", "none"
             if isinstance(exc, ProcessCancelled):
                 state, termination = "cancelled", "not_started"
             error = ErrorDetail(
@@ -1196,11 +1320,15 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
             error=error,
             continuation_ref=None,
         )
-        self._update(
-            key, {**self.records.get(key)[1], "state": state, "result": result.model_dump(mode="json")}
-        )
+        revision, retained = self.records.get(key)
+        self.records.compare_and_publish({key: revision},
+            {key: {**retained, "state": state, "result": result.model_dump(mode="json")}}, immutable)
         self._effect_status(request, False)
         return result
+
+    def _check_mcp_settlement(self):
+        if self.mcp and self.mcp.blocks_dispatch():
+            raise MCPReconciliationRequired("Resolve the retained MCP exchange before new dispatch")
 
     def _model_failure_key(self, request):
         endpoint = getattr(self.config, self.config.role_bindings[request.payload.role])
@@ -1274,7 +1402,7 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                                           "wait": None, "pending_operations": []})
         return await self.execute(request)
 
-    async def _authorize_capability(self, request):
+    async def _authorize_capability(self, request, *, host_arguments=None):
         payload = request.payload
         capability = self.capabilities.get(payload.capability_id)
         process = self.records.get("process/" + request.scope.process_id)[1]
@@ -1285,6 +1413,10 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
         if payload.schema_digest != capability.schema_digest:
             raise ValueError("Capability argument schema differs from its registered ABI")
         arguments = json.loads(self.artifacts.read(payload.arguments))
+        if host_arguments:
+            if not isinstance(arguments, dict) or arguments.keys() & host_arguments.keys():
+                raise ValueError("Capability arguments include a host-owned field")
+            arguments = {**arguments, **host_arguments}
         if capability.workspace:
             if not payload.workspace_id:
                 raise ValueError("Capability requires a workspace")
@@ -1403,7 +1535,7 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
         self.records.compare_and_publish(expected, updates, arguments["immutable"])
 
     def diagnostics(self):
-        return {
+        data = {
             "kernel": KERNEL_VERSION,
             "admission": {name: value.snapshot() for name, value in self.admission.items()},
             "processes": [value for _, _, value in self.records.scan("process-status/")],
@@ -1412,6 +1544,9 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
             "budgets": {key: value for key, _, value in self.records.scan("budget/")},
             "spend": {key: value for key, _, value in self.records.scan("spend/")},
         }
+        if self.mcp:
+            data["mcp"] = self.mcp.observations()
+        return data
 
     async def prepare_resume(self, request_ref):
         from .resume import prepare
@@ -1474,6 +1609,8 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
         Caller must establish provider AND host effects have stopped. A reconciled
         effect is failed. Any later recovery is a separate, explicitly linked intent.
         """
+        if self.mcp and self.records.get("mcp/call/" + operation_id):
+            raise ValueError("MCP settlement requires evidence verified by the pinned adapter")
         if any(not task.done() for task in self.inflight.values()):
             raise ValueError("Reconcile only with dispatch stopped")
         key = "effect/" + operation_id

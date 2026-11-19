@@ -16,6 +16,7 @@
 		{"id":"guide","type":"text","x":1044,"y":212,"width":320,"height":120,"color":"#C59122","text":"## [[docs/obsidian-graph.md|Graph guide]]\n\nColor legend, searches and upkeep"},
 		{"id":"os-0","type":"text","x":18,"y":505,"width":304,"height":58,"color":"#478BD0","text":"## [[docs/modules/runtime.md|Runtime modules]]"},
 		{"id":"os-1","type":"text","x":18,"y":574,"width":304,"height":58,"color":"#478BD0","text":"## [[design-docs/simplified-os/RUNTIME_BOUNDARY.md|Agent / OS boundary]]"},
+		{"id":"os-2","type":"text","x":18,"y":643,"width":304,"height":88,"color":"#478BD0","text":"## [[docs/modules/mcp.md|MCP tools]]\n\n[[design-docs/simplified-os/boundary/mcp.md|Design and acceptance]]"},
 		{"id":"agent-0","type":"text","x":378,"y":505,"width":304,"height":58,"color":"#4EAD54","text":"## [[docs/modules/agent.md|Agent modules]]"},
 		{"id":"agent-1","type":"text","x":378,"y":574,"width":304,"height":58,"color":"#4EAD54","text":"## [[docs/modules/agent-workers.md|Worker and senior graphs]]"},
 		{"id":"inference-0","type":"text","x":738,"y":505,"width":304,"height":58,"color":"#269C89","text":"## [[docs/modules/inference.md|Inference module]]"},
@@ -28,9 +29,10 @@
 		{"id":"operations-2","type":"text","x":18,"y":978,"width":304,"height":58,"color":"#CB7040","text":"## [[docs/guides/run-results.md|Find results or recover]]"},
 		{"id":"verification-0","type":"text","x":378,"y":840,"width":304,"height":58,"color":"#BA5990","text":"## [[docs/testing.md|Checks and verification]]"},
 		{"id":"verification-1","type":"text","x":378,"y":909,"width":304,"height":58,"color":"#BA5990","text":"## [[docs/guides/qualification.md|Qualification]]"},
+		{"id":"verification-2","type":"text","x":378,"y":978,"width":304,"height":58,"color":"#BA5990","text":"## [[docs/temporary/investigations/2026-11-18-mcp-tester-handoff.md|MCP tester instructions]]"},
 		{"id":"records-0","type":"text","x":738,"y":840,"width":304,"height":58,"color":"#7A8798","text":"## [[development-docs/current-iter-issues.md|Current work]]"},
 		{"id":"records-1","type":"text","x":738,"y":909,"width":304,"height":58,"color":"#7A8798","text":"## [[development-docs/FIXES.md|Fix history]]"},
-		{"id":"records-2","type":"text","x":738,"y":978,"width":304,"height":58,"color":"#7A8798","text":"## [[docs/temporary/README.md|Temporary notes]]"},
+		{"id":"records-2","type":"text","x":738,"y":978,"width":304,"height":88,"color":"#7A8798","text":"## [[docs/temporary/README.md|Temporary notes]]\n\n[[docs/temporary/proposals/2026-11-18-mcp-default-web-search.md|Built-in web search brief]]"},
 		{"id":"general-0","type":"text","x":1098,"y":840,"width":304,"height":58,"color":"#5163C7","text":"## [[docs/modules/general-agents.md|Four agent designs]]"}
 	],
 	"edges":[

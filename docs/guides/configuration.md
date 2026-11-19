@@ -7,6 +7,10 @@ block. The bundled agent's OS defaults and UI preferences live together in
 configuration remains accepted; do not configure the same field in both locations. The field names below
 refer to their entries inside `system` unless they are agent workflow settings.
 
+Optional `system.mcp` configures outbound tool profiles and exact schemas.
+The named process grant and egress grant also have to cover the alias. See the
+MCP module (`docs/modules/mcp.md`) for the profile and authorization contract.
+
 For UI defaults and simulation overlays, see `docs/guides/launching.md` and
 `codex-haiku-setup.md`. See `docs/guides/cloud-agent-timeouts.md` for native timeouts.
 

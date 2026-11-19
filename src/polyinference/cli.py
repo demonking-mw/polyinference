@@ -49,7 +49,7 @@ def load_saved_credentials():
 
 def load_config(path, *, context=None):
     source = Path(path).resolve()
-    text = source.read_text()
+    text = _config_text(source)
     model = AgentConfig
     document = json.loads(text) if '"inference_simulation"' in text else None
     if isinstance(document, dict) and "inference_simulation" in document:
@@ -72,11 +72,25 @@ def load_config(path, *, context=None):
 
 def load_runtime_config(path):
     source = Path(path).resolve()
-    config = RuntimeConfig.model_validate_json(source.read_text(encoding="utf-8"))
+    config = RuntimeConfig.model_validate_json(_config_text(source))
     return config.model_copy(update={
         "repository": str((source.parent / config.repository).resolve()),
         "state_directory": str((source.parent / config.state_directory).resolve()),
     })
+
+
+def _config_text(source):
+    text = source.read_text(encoding="utf-8")
+
+    def unique_fields(items):
+        fields = dict(items)
+        if len(fields) != len(items):
+            raise ValueError("Duplicate field in runtime configuration")
+        return fields
+
+    # Pydantic's default JSON parser keeps the last value for duplicate keys.
+    json.loads(text, object_pairs_hook=unique_fields)
+    return text
 
 
 async def apply_resume(engine, request_ref):
@@ -241,6 +255,9 @@ def main():
     item.add_argument("design", choices=["simple", "supervisor", "research", "writer"])
     item.add_argument("task")
     item.add_argument("--documents", help="JSON object mapping source IDs to supplied document text")
+    item.add_argument("--simple-search-tool", help="Configured MCP read alias for Simple's lookup step")
+    item.add_argument("--task-classification", choices=["public", "project", "restricted"], default="project")
+    item.add_argument("--tool-egress", help="Trusted launch JSON mapping tool aliases to egress grants")
     item = sub.add_parser("run-agents", help="Run a concurrent general-agent batch on one OS kernel")
     item.add_argument("config", help="OS-only RuntimeConfig JSON; use fresh state for a new batch")
     item.add_argument("manifest", help="JSON array of invocation objects; set max_workers for the batch size")
@@ -314,7 +331,10 @@ def main():
 
             config = load_runtime_config(args.config)
             documents = json.loads(Path(args.documents).read_text()) if args.documents else {}
-            result = asyncio.run(run_v1(args.design, config, args.task, documents))
+            tool_egress = json.loads(Path(args.tool_egress).read_text()) if args.tool_egress else None
+            result = asyncio.run(run_v1(args.design, config, args.task, documents,
+                                        simple_search_tool=args.simple_search_tool,
+                                        task_classification=args.task_classification, tool_egress=tool_egress))
             print(json.dumps(result, indent=2))
             return
         if args.command == "run-agents":

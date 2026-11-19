@@ -36,6 +36,11 @@ and for the UI's suggested Python check. A runtime-only installation can use
 complete tested environment. To reproduce those transitive versions, install
 `python -m pip install -r requirements.lock` before the editable installation.
 
+Install `python -m pip install -e '.[mcp,test]'` in a separate environment
+to enable and exercise MCP. Node 24 and the test-only lock under
+`tests/fixtures/mcp-everything/` are for the independent Echo fixture.
+The ordinary runtime install can open configurations that omit `mcp`.
+
 
 
 Next: Codex login (`docs/guides/codex-login.md`) and Anthropic credentials (`docs/guides/anthropic-key.md`), then launch (`docs/guides/launching.md`).
