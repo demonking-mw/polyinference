@@ -23,6 +23,7 @@
 		{"id":"inference-2","type":"text","x":738,"y":643,"width":304,"height":58,"color":"#269C89","text":"## [[docs/guides/cloud-codex-default.md|Default cloud model]]"},
 		{"id":"scheduler-0","type":"text","x":1098,"y":505,"width":304,"height":58,"color":"#9865CB","text":"## [[docs/temporary/proposals/2026-11-08-standalone-scheduler-design.md|Scheduler design]]"},
 		{"id":"scheduler-1","type":"text","x":1098,"y":574,"width":304,"height":58,"color":"#9865CB","text":"## [[docs/temporary/investigations/2026-11-09-scheduler-os-impact.md|OS support audit]]"},
+		{"id":"scheduler-2","type":"text","x":1098,"y":643,"width":304,"height":58,"color":"#9865CB","text":"## [[docs/temporary/proposals/2026-11-19-scheduler-implementation.md|Build the scheduler]]"},
 		{"id":"operations-0","type":"text","x":18,"y":840,"width":304,"height":58,"color":"#CB7040","text":"## [[setup.md|Set up]]"},
 		{"id":"operations-1","type":"text","x":18,"y":909,"width":304,"height":58,"color":"#CB7040","text":"## [[docs/guides/first-run.md|Start a first run]]"},
 		{"id":"operations-2","type":"text","x":18,"y":978,"width":304,"height":58,"color":"#CB7040","text":"## [[docs/guides/run-results.md|Find results or recover]]"},

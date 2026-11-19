@@ -255,6 +255,10 @@ not cover the later provider's enclosing-repository trigger.
 | [FIX-0209](#fix-0209) | 2026-11-18 | Bound Research plan validation and correction |
 | [FIX-0210](#fix-0210) | 2026-11-18 | Return evidence around matching terms |
 | [FIX-0211](#fix-0211) | 2026-11-18 | Identify where agent graphs spend cloud turns |
+| [FIX-0222](#fix-0222) | 2026-11-19 | Record pre-implementation scheduler decisions |
+| [FIX-0223](#fix-0223) | 2026-11-19 | Specify the post-MCP scheduler build |
+| [FIX-0224](#fix-0224) | 2026-11-19 | Independently review scheduler and MCP implementation contracts |
+| [FIX-0225](#fix-0225) | 2026-11-19 | Finalize receipt delivery and hard-window accounting |
 
 
 ## Entry template
@@ -10478,3 +10482,153 @@ latency including queueing, and fallback rate on matched prompts and corpora.
 Cascades have research support, but the prior ledger prompts and lookup journals
 do not establish equivalence for general tasks.
 [FrugalGPT](https://arxiv.org/abs/2305.05176)
+
+<a id="fix-0222"></a>
+
+## FIX-0222 — 2026-11-19 — Record pre-implementation scheduler decisions
+
+Status: investigation. No implementation changed.
+Related to [FIX-0135](#fix-0135), [FIX-0183](#fix-0183),
+[FIX-0189](#fix-0189), [FIX-0190](#fix-0190), [FIX-0207](#fix-0207)
+and [FIX-0208](#fix-0208).
+
+### Trigger and owning cause
+
+The scheduler kickoff asks for subscription-aware process management and
+tolerance for lower-capability models. The proposed scheduler owns process
+eligibility, the OS owns endpoint enforcement, and the agent design uses
+fidelity for adherence to a declared execution distribution. The product
+decisions about endpoint policy and model-quality tolerance remain open.
+
+### Findings and design principle
+
+Current inference gates enforce configured per-binding capacity within one
+kernel. The batch entry point hosts independent workflows on that kernel
+with static bindings. Process-control acknowledgements, provider account
+quota observations and shared quota enforcement remain gaps in the reviewed
+checkout. The MCP proposal shows why a direct capability wait and a native
+callback have different inference holds. Preserve independent OS evidence
+for suspension, effective release and uncertain execution, along with
+original authority, resources and deadlines.
+
+Recorded open choices in
+`docs/temporary/investigations/2026-11-19-scheduler-kickoff.md`.
+Added its proposal link, file-tree entry, scheduler graph group membership,
+reading-map route and runtime/provider planning item. The runtime boundary,
+MCP design, module guides, setup, configuration, launch and recovery guides
+retain their current contracts pending decisions and implementation.
+
+### Verification and limits
+
+Reviewed the fix index, design principles and relevant entries, alongside
+the runtime boundary, scheduler and MCP proposals, source and previous
+concurrency evidence at `66a9bd3`. The complete archival entry bodies were
+not reread. Refreshed and verified the local retained checklist in
+`.cache/polyinference/content.md`. No runtime tests, live provider calls or
+saved-run changes were performed.
+
+The Windows Git client could not use the WSL checkout as its working
+directory. Documentation generation and check mode both passed with an
+in-memory path adapter that supplied the checkout explicitly and normalized
+Windows's escaped suffix for the already excluded Zone.Identifier sidecars.
+Both verified 413 files, 209 notes, 208 tree links and README reachability.
+Obsidian graph and reading-map validation passed for 209 notes and 10
+groups. Scoped whitespace checking passed. These checks validate structure.
+
+<a id="fix-0223"></a>
+
+## FIX-0223 — 2026-11-19 — Specify the post-MCP scheduler build
+
+Status: engineering design. No implementation changed. Follows [FIX-0183](#fix-0183), [FIX-0189](#fix-0189), [FIX-0190](#fix-0190) and [FIX-0222](#fix-0222).
+The unmerged scheduler kickoff previously used branch-local FIX-0212.
+That ID already identifies a different entry on feature/mcp. The kickoff is
+now FIX-0222, preserving the incoming branch's FIX-0212 through FIX-0221.
+
+### Trigger and owning cause
+
+The kickoff left policy choices open and described MCP from its proposal.
+MCP commit 85e1f30 supplies a broker, bound clients, fixture tests and
+eligibility checks. Its inspection view still advertises unsupported suspension.
+
+### Design and principle
+
+The dated implementation guide and companion scheduler/MCP contract specify
+single-kernel deployment, process ranking, timed actions, capability tolerance,
+subscription admission, checkpoint readmission and delivery races. The OS
+owns physical decisions and evidence. The scheduler acts on individual processes.
+The original agent and provider responsibilities remain binding.
+
+### Verification and limits
+
+Inspected a detached checkout of 85e1f30. Nineteen MCP transport tests passed.
+Twenty additional tests across required Everything Echo (stdio and loopback HTTP),
+general-agent and generic-runtime suites passed using the branch source and
+installed local dependencies. Independent deployment qualification, the clean
+base-install matrix and scheduler behavior remain future acceptance work.
+Reviewed the primary scheduler, runtime, MCP, task, graph and kickoff routes.
+Existing setup, CLI, configuration and module guides describe shipped behavior.
+The guide assumes a qualified MCP merge before implementation.
+
+The base-install regression also passed in the existing base environment.
+Documentation generation and check mode verified 415 files, 211 notes and
+210 tree links. Graph validation passed for ten groups and whitespace checks
+passed. The current retained checklist was verified in
+`.cache/polyinference/content.md`.
+
+<a id="fix-0224"></a>
+
+## FIX-0224 — 2026-11-19 — Independently review scheduler and MCP implementation contracts
+
+Design review and documentation correction following [FIX-0223](#fix-0223).
+No implementation changed. The first independent review requested rework.
+A step waiting for an occupied endpoint could be invisible to process policy,
+the production proof assumed a write grant outside Simple's read-only
+interface, and a journal commitment timestamp did not establish remote action
+time. The amended guide gives contenders durable PIDs before binding, tests
+timed reads in the CLI and tests bookings with a scoped SDK fixture. It
+specifies separate dispatch, handoff and provider-enforced timing evidence.
+Reinsertion preserves ticket order and uses the current pool record revision.
+Review sources include the scheduler build guide, its companion MCP contract
+and the MCP implementation on feature/mcp. Module, setup, configuration and
+navigation guides cover the same shipped behavior and note paths.
+
+Round two requested explicit behavior for blocked prerequisites, unserved
+residency, non-model steps, full MCP queues and overdue targets. The guides
+now gate headroom on readiness, support immediate unserved yield, type
+physical demand, preserve bounded queue admission and keep critical rank
+through expiry. Added deterministic acceptance traces for each case.
+
+Round three found a contradictory subscription fixture and missing advance
+headroom rules for multi-pool profiles and full MCP queues. The revised
+traces separate model and tool gates. Multi-pool steps use critical rank
+without advance capacity, and a timed PID waits outside a full broker queue
+under its original cutoff while existing tickets retain their rights.
+Documentation generation and check mode passed on all three revisions for 415 files, 211 notes and 210 tree links. Graph validation, scoped project-memory readback and Git whitespace checking also passed. Verification covered documentation and source review. Runtime behavior awaits implementation.
+
+The fourth and final independent reviewer returned the design for two
+revisions. The final text defines delivery-only readmission after an
+action window, conditional on original process authority and cutoff. It
+also carries unconfirmed physical handoffs as outstanding commitments
+across fixed and rolling window resets. Both fixes include restart and
+boundary cases. This revision has no subsequent independent verdict.
+
+<a id="fix-0225"></a>
+
+## FIX-0225 — 2026-11-19 — Finalize receipt delivery and hard-window accounting
+
+Status: design documentation. No implementation changed. Follows [FIX-0224](#fix-0224).
+
+The final independent review identified two places where restart evidence
+changes admission. A graph may still need a settled result after the send
+window closes. A committed sender may cross a rate-window boundary before
+its actual handoff. The final guide orders receipt lookup, access checks and
+graph consumption, and gives the account CAS and fixed/rolling attribution
+rules for uncertain, confirmed and proved-unsent attempts. The MCP fixture
+now interrupts both sides of the graph checkpoint. These are acceptance
+criteria for implementation. The original four-review limit still applies.
+The runtime, module, setup, configuration and navigation guides describe
+unchanged interfaces and note locations.
+
+Documentation generation and check mode passed for 415 files, 211 notes
+and 210 tree links. Graph and whitespace checks passed. The local project
+checklist matched its source. No runtime tests or provider calls were run.

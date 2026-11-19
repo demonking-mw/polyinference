@@ -1220,6 +1220,26 @@
                     "title": "Process scheduler / OS resource boundary and compatibility audit",
                     "doc": "docs/temporary/investigations/2026-11-09-scheduler-os-impact.md",
                     "files": []
+                  },
+                  {
+                    "id": "scheduler-kickoff-20261119",
+                    "title": "Scheduler kickoff questions",
+                    "doc": "docs/temporary/investigations/2026-11-19-scheduler-kickoff.md",
+                    "files": []
+                  },
+                  {
+                    "id": "scheduler-build-20261119",
+                    "title": "Implement the PolyInference process scheduler",
+                    "doc": "docs/temporary/proposals/2026-11-19-scheduler-implementation.md",
+                    "files": [],
+                    "children": [
+                      {
+                        "id": "scheduler-mcp-contract-20261119",
+                        "title": "Integrate managed process scheduling with MCP",
+                        "doc": "docs/temporary/proposals/2026-11-19-scheduler-mcp-contract.md",
+                        "files": []
+                      }
+                    ]
                   }
                 ]
               },
