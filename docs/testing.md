@@ -5,11 +5,19 @@ Documentation (`docs/README.md`) · Setup (`setup.md`) · Developer guide (`dev-
 From the checkout with the virtual environment activated:
 
 ```bash
-python -m pip install -e '.[test]'
+python -m pip install -e '.[mcp,test]'
 pytest -q
 ruff check src tests
 python -m pip wheel --no-deps --wheel-dir .polyinference/wheels .
 ```
+
+`tests/test_builtin_web_search.py` exercises public search through the
+process-bound SDK with a controlled MCP peer, including replay, schema
+drift, result bounds and lost replies. The MCP CI job also runs Research
+classification tests, a four-agent CLI test that gates three Simple lookups
+until Research reports on another pool, and workspace HTTP regressions for public search,
+repaired plans and unresolved discovery holds. Concurrent CLI and hosted
+results are recorded in `docs/temporary/investigations/2026-11-19-agent-mcp-integration.md`.
 
 The automated suite uses disposable Git repositories, real TCP/stdio fixtures
 and adversarial execution schedules. It covers provider protocols, workspace

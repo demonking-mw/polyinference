@@ -9,6 +9,7 @@ import re
 import time
 from collections import deque
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
@@ -133,8 +134,19 @@ class CompletedBudgetExceeded(EndpointError):
                             "final_response_complete": True}
 
 
+@dataclass(eq=False)
+class _AdmissionTicket:
+    sequence: int
+    lane: int
+    tokens: int
+    deadline: float | None
+    bypasses: int = 0
+
+
 class Admission:
-    """Bounded requests/tokens, FIFO with alternating verifier and ordinary lanes."""
+    """Fit requests across alternating lanes while bounding token-fit bypasses."""
+
+    _BYPASS_LIMIT = 3
 
     def __init__(self, limit, token_limit, records=None, name="local", max_queued=default("RuntimeConfig", "max_queued_operations")):
         self.limit, self.token_limit = limit, token_limit
@@ -142,6 +154,8 @@ class Admission:
         self.active = self.tokens = 0
         self.queues = [deque(), deque()]
         self.next_lane = 0
+        self.sequence = 0
+        self.fenced = False
         self.condition = asyncio.Condition()
 
     def restore(self):
@@ -178,71 +192,129 @@ class Admission:
             "finishing_waiters": len(self.queues[1]),
         }
 
-    def _front(self):
-        lane = self.next_lane if self.queues[self.next_lane] else 1 - self.next_lane
-        return self.queues[lane][0] if self.queues[lane] else None
+    def _live(self, ticket):
+        return ticket.deadline is None or ticket.deadline > asyncio.get_running_loop().time()
 
-    def _record(self, operation_id, state, **fields):
-        if not self.records or not operation_id:
-            return
-        key = "reservation/" + self.name + "/" + operation_id
-        saved = self.records.get(key)
-        self.records.compare_and_publish(
-            {key: saved[0] if saved else 0},
-            {key: {**(saved[1] if saved else {}), "operation_id": operation_id, "state": state, **fields}},
+    def _fits(self, ticket):
+        return self.token_limit is None or self.tokens + ticket.tokens <= self.token_limit
+
+    def _front(self):
+        if self.fenced or self.active >= self.limit:
+            return None
+        protected = min(
+            (ticket for lane in self.queues for ticket in lane
+             if ticket.bypasses >= self._BYPASS_LIMIT and self._live(ticket)),
+            key=lambda ticket: ticket.sequence, default=None,
         )
+        if protected is not None:
+            if self._fits(protected):
+                return protected
+            # If protected demand does not fit, all currently free tokens
+            # belong to its drain, including when multiple slots are free.
+            return next((ticket for lane in (self.next_lane, 1 - self.next_lane)
+                         for ticket in self.queues[lane]
+                         if ticket.tokens == 0 and self.active + 1 < self.limit and self._live(ticket)), None)
+        return next((ticket for lane in (self.next_lane, 1 - self.next_lane)
+                     for ticket in self.queues[lane] if self._live(ticket) and self._fits(ticket)), None)
+
+    def reservation_key(self, operation_id):
+        return "reservation/" + self.name + "/" + operation_id
+
+    def _publish(self, key, expected, body, *, release=False):
+        try:
+            self.records.compare_and_publish({key: expected}, {key: body})
+        except Exception:
+            try:
+                current = self.records.get(key)
+            except Exception:
+                self.fenced = True
+                raise
+            if current == (expected + 1, body):
+                return
+            if release or (current[0] if current else 0) != expected:
+                self.fenced = True
+            raise
+
+    def _record(self, operation_id, state, *, previous=None, **fields):
+        if not self.records or not operation_id:
+            return None
+        key = self.reservation_key(operation_id)
+        saved = self.records.get(key)
+        if previous is not None and (not saved or (saved[0], saved[1]["state"]) != previous):
+            self.fenced = True
+            raise EndpointError("Inference reservation changed before transition")
+        if state == "waiting" and saved and saved[1]["state"] in {"waiting", "held"}:
+            raise EndpointError("Inference attempt already owns a reservation")
+        revision = saved[0] if saved else 0
+        body = {**(saved[1] if saved else {}), "operation_id": operation_id, "state": state, **fields}
+        self._publish(key, revision, body, release=state == "released")
+        return revision + 1
+
+    def release_committed(self, tokens):
+        self.active -= 1
+        self.tokens -= tokens
+        self.condition.notify_all()
 
     async def release_unsubmitted(self, operation_id):
         """Only the dispatcher can establish that no provider submission occurred."""
+        await self.release_settled(operation_id)
+
+    async def release_settled(self, operation_id):
+        """Release one reservation after the OS establishes its disposition."""
         if not self.records:
             return
         async with self.condition:
-            key = "reservation/" + self.name + "/" + operation_id
+            key = self.reservation_key(operation_id)
             saved = self.records.get(key)
             if saved and saved[1]["state"] == "held":
-                self.records.compare_and_publish({key: saved[0]}, {key: {**saved[1], "state": "released"}})
-                self.active -= 1
-                self.tokens -= saved[1]["tokens"]
-                self.condition.notify_all()
+                self._publish(key, saved[0], {**saved[1], "state": "released"}, release=True)
+                self.release_committed(saved[1]["tokens"])
 
     @asynccontextmanager
-    async def reserve(self, tokens, finishing=False, operation_id=None, timeout=None, process_id=None):
+    async def reserve(self, tokens, finishing=False, operation_id=None, timeout=None, process_id=None,
+                      *, kernel_settlement=False):
         if tokens < 0 or self.token_limit is not None and tokens > self.token_limit:
             raise EndpointError("Context cannot fit configured token reservation")
-        ticket = object()
+        loop = asyncio.get_running_loop()
+        deadline = None if timeout is None else loop.time() + timeout
         lane = int(finishing)
         async with self.condition:
             if sum(map(len, self.queues)) >= self.max_queued:
                 raise ProviderError("Inference admission queue is full", category="admission", submitted=False)
-            self.queues[lane].append(ticket)
+            self.sequence += 1
+            ticket = _AdmissionTicket(self.sequence, lane, tokens, deadline)
+            waiting = None
             try:
-                self._record(
+                waiting = self._record(
                     operation_id, "waiting", tokens=tokens, process_id=process_id,
                     lane="finishing" if finishing else "ordinary",
                     queued_at=datetime.now(timezone.utc).isoformat(),
                 )
-                ready = self.condition.wait_for(
-                    lambda: (
-                        self._front() is ticket
-                        and self.active < self.limit
-                        and (self.token_limit is None or self.tokens + tokens <= self.token_limit)
-                    )
-                )
+                self.queues[lane].append(ticket)
+                self.condition.notify_all()
                 try:
-                    await asyncio.wait_for(ready, timeout)
+                    remaining = None if deadline is None else max(0, deadline - loop.time())
+                    await asyncio.wait_for(self.condition.wait_for(lambda: self._front() is ticket), remaining)
                 except asyncio.TimeoutError as exc:
                     raise EndpointError("Admission deadline expired before submission") from exc
-                self.queues[lane].popleft()
+                held = self._record(operation_id, "held", previous=(waiting, "waiting"),
+                                    admitted_at=datetime.now(timezone.utc).isoformat())
+                for queue in self.queues:
+                    for older in queue:
+                        if older.sequence < ticket.sequence and self._live(older) and not self._fits(older):
+                            older.bypasses = min(older.bypasses + 1, self._BYPASS_LIMIT)
+                self.queues[lane].remove(ticket)
                 self.next_lane = 1 - lane
                 self.active += 1
                 self.tokens += tokens
-                self._record(operation_id, "held", admitted_at=datetime.now(timezone.utc).isoformat())
                 self.condition.notify_all()
             except BaseException:
                 if ticket in self.queues[lane]:
                     self.queues[lane].remove(ticket)
-                    self._record(operation_id, "withdrawn", released_at=datetime.now(timezone.utc).isoformat())
                 self.condition.notify_all()
+                if waiting is not None and not self.fenced:
+                    self._record(operation_id, "withdrawn", previous=(waiting, "waiting"),
+                                 released_at=datetime.now(timezone.utc).isoformat())
                 raise
         known_end = True
         try:
@@ -251,13 +323,11 @@ class Admission:
             known_end = False
             raise
         finally:
-            if known_end:
+            if known_end and not kernel_settlement:
                 async with self.condition:
-                    if self.records and operation_id:
-                        self._record(operation_id, "released", released_at=datetime.now(timezone.utc).isoformat())
-                    self.active -= 1
-                    self.tokens -= tokens
-                    self.condition.notify_all()
+                    self._record(operation_id, "released", previous=(held, "held"),
+                                 released_at=datetime.now(timezone.utc).isoformat())
+                    self.release_committed(tokens)
 
 
 class HTTPInference:

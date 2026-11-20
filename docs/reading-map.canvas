@@ -21,9 +21,10 @@
 		{"id":"agent-1","type":"text","x":378,"y":574,"width":304,"height":58,"color":"#4EAD54","text":"## [[docs/modules/agent-workers.md|Worker and senior graphs]]"},
 		{"id":"inference-0","type":"text","x":738,"y":505,"width":304,"height":58,"color":"#269C89","text":"## [[docs/modules/inference.md|Inference module]]"},
 		{"id":"inference-1","type":"text","x":738,"y":574,"width":304,"height":58,"color":"#269C89","text":"## [[docs/guides/inference-controls.md|Inference controls]]"},
-		{"id":"inference-2","type":"text","x":738,"y":643,"width":304,"height":58,"color":"#269C89","text":"## [[docs/guides/cloud-codex-default.md|Default cloud model]]"},
+		{"id":"inference-2","type":"text","x":738,"y":643,"width":304,"height":88,"color":"#269C89","text":"## [[docs/guides/cloud-codex-default.md|Default cloud model]]\n\n[[docs/guides/chatgpt-search-mcp-setup.md|ChatGPT Search MCP setup]]"},
 		{"id":"scheduler-0","type":"text","x":1098,"y":505,"width":304,"height":58,"color":"#9865CB","text":"## [[docs/temporary/proposals/2026-11-08-standalone-scheduler-design.md|Scheduler design]]"},
 		{"id":"scheduler-1","type":"text","x":1098,"y":574,"width":304,"height":58,"color":"#9865CB","text":"## [[docs/temporary/investigations/2026-11-09-scheduler-os-impact.md|OS support audit]]"},
+		{"id":"scheduler-2","type":"text","x":1098,"y":643,"width":304,"height":58,"color":"#9865CB","text":"## [[docs/temporary/proposals/2026-11-19-scheduler-queue-selection.md|Queue selection handoff]]"},
 		{"id":"operations-0","type":"text","x":18,"y":840,"width":304,"height":58,"color":"#CB7040","text":"## [[setup.md|Set up]]"},
 		{"id":"operations-1","type":"text","x":18,"y":909,"width":304,"height":58,"color":"#CB7040","text":"## [[docs/guides/first-run.md|Start a first run]]"},
 		{"id":"operations-2","type":"text","x":18,"y":978,"width":304,"height":58,"color":"#CB7040","text":"## [[docs/guides/run-results.md|Find results or recover]]"},
@@ -32,7 +33,7 @@
 		{"id":"verification-2","type":"text","x":378,"y":978,"width":304,"height":58,"color":"#BA5990","text":"## [[docs/temporary/investigations/2026-11-18-mcp-tester-handoff.md|MCP tester instructions]]"},
 		{"id":"records-0","type":"text","x":738,"y":840,"width":304,"height":58,"color":"#7A8798","text":"## [[development-docs/current-iter-issues.md|Current work]]"},
 		{"id":"records-1","type":"text","x":738,"y":909,"width":304,"height":58,"color":"#7A8798","text":"## [[development-docs/FIXES.md|Fix history]]"},
-		{"id":"records-2","type":"text","x":738,"y":978,"width":304,"height":88,"color":"#7A8798","text":"## [[docs/temporary/README.md|Temporary notes]]\n\n[[docs/temporary/proposals/2026-11-18-mcp-default-web-search.md|Built-in web search brief]]"},
+		{"id":"records-2","type":"text","x":738,"y":978,"width":304,"height":88,"color":"#7A8798","text":"## [[docs/temporary/README.md|Temporary notes]]\n\n[[docs/temporary/proposals/2026-11-18-mcp-default-web-search.md|Built-in web search guide]]"},
 		{"id":"general-0","type":"text","x":1098,"y":840,"width":304,"height":58,"color":"#5163C7","text":"## [[docs/modules/general-agents.md|Four agent designs]]"}
 	],
 	"edges":[

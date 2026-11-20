@@ -24,7 +24,7 @@ const endpointLabel = entry => {
   if (entry.subscription) return `${entry.model} · Cloud (Codex subscription)`;
   return `${entry.model} · ${capital(entry.location) || "Location unavailable"}`;
 };
-const freshDraft = () => ({text: "", agent: "", models: {}, documents: {}, previous: false, pending: null});
+const freshDraft = () => ({text: "", agent: "", models: {}, documents: {}, previous: false, publicSearch: false, pending: null});
 const state = {
   index: null, view: "chat", chat: "", reply: "", run: "", rows: [], detail: null, os: null, process: "",
   filter: "all", sort: "", direction: 1, generation: 0, polling: false, sending: false,
@@ -124,6 +124,11 @@ function updateComposer() {
   $("attach").disabled = pending;
   $("clear-files").disabled = pending;
   $("include-previous").disabled = pending;
+  const canSearch = item?.public_search && !files.length && !active.previous;
+  if (!canSearch) active.publicSearch = false;
+  $("search-option").hidden = !canSearch;
+  $("public-search").checked = active.publicSearch;
+  $("public-search").disabled = pending;
   $("context-option").hidden = !priorComplete && !active.previous;
   $("files-summary").textContent = files.join(", ");
   $("clear-files").hidden = !files.length;
@@ -211,6 +216,9 @@ function renderChat() {
     const header = node("div", null, "reply-heading");
     header.append(heading(capital(turn.agent)), node("span",
       Object.values(turn.models).map(endpointLabel).join(" / "), "reply-meta"));
+    if (turn.web_search_provider) {
+      header.append(node("span", turn.web_search_provider === "chatgpt" ? "ChatGPT Search" : "Exa Search", "reply-meta"));
+    }
     reply.append(header);
     if (turn.answer) reply.append(node("p", turn.answer, "message-text"));
     else {
@@ -330,7 +338,8 @@ function renderOS() {
     const list = node("ul");
     for (const hold of detail.holds) {
       const li = node("li");
-      li.append(button(`${hold.live ? "Live" : "Retained"} · ${capital(hold.binding) || "Permission"} · ${hold.run_id.slice(0, 8)} · ${hold.process_id || hold.id}`,
+      const resource = hold.pool ? `MCP · ${hold.pool} · ${hold.stage}` : capital(hold.binding) || "Permission";
+      li.append(button(`${hold.live ? "Live" : "Retained"} · ${resource} · ${hold.run_id.slice(0, 8)} · ${hold.process_id || hold.id}`,
         () => openRun(hold.run_id, "agents", hold.binding || "", hold.process_id || "")));
       list.append(li);
     }
@@ -535,7 +544,8 @@ $("agent").addEventListener("change", event => {
   renderComposer();
 });
 $("message").addEventListener("input", event => { draft().text = event.target.value; updateComposer(); });
-$("include-previous").addEventListener("change", event => { draft().previous = event.target.checked; });
+$("include-previous").addEventListener("change", event => { draft().previous = event.target.checked; updateComposer(); });
+$("public-search").addEventListener("change", event => { draft().publicSearch = event.target.checked; });
 $("attach").addEventListener("click", () => $("files").click());
 $("clear-files").addEventListener("click", () => { draft().documents = {}; updateComposer(); });
 $("files").addEventListener("change", async event => {
@@ -571,7 +581,7 @@ $("composer").addEventListener("submit", async event => {
   const active = draft();
   active.pending ||= {
     id: crypto.randomUUID().replaceAll("-", ""), chat_id: currentChat || null, text: active.text,
-    agent: active.agent, models: {...active.models}, documents: active.documents, include_previous: active.previous,
+    agent: active.agent, models: {...active.models}, ...(active.publicSearch ? {public_search: true} : {documents: active.documents}), include_previous: active.previous,
   };
   state.sending = true;
   fieldMessage("send-error", "");

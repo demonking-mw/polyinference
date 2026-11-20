@@ -5,9 +5,27 @@ import. The adapter uses the shipped OS. Invoke them with `polyinference
 run-agent`, `polyinference run-agents` for a concurrent batch, or from the
 local chat workspace (`docs/guides/ui.md`).
 
-Simple supports a trusted `simple_search_tool` selection on CLI and batch
-launches. Its model finishes a decision before the adapter calls search.
+Simple or Research automatically selects anonymous MCP web search for an explicitly
+public task with no supplied documents. A supplied document object
+(including `{}`), a caller-defined `web.search` alias or
+`builtin_web_search: false` suppresses this automatic choice. An explicit
+read alias takes precedence and requires its own egress grant. In a mixed
+batch each invocation receives only its selected grants.
+
+The explicit `chatgpt` launch provider uses a dedicated pinned lookup
+program for eligible public Simple and Research tasks. It inherits the
+producing model turn's cutoff and retains the read-back assistant text as
+project-labelled evidence under the invocation. Explicit fixture runs are
+available. Automatic pairing remains release work.
+
+Use `--search-tool ALIAS` or the batch field `search_tool` to select a configured
+read alias. The older Simple spelling remains accepted. A model decision or
+Research plan finishes before the adapter dispatches a lookup.
 The invocation pins the search alias, task classification and egress grants.
+Research uses each of its one to three planned questions as a query, including
+questions from a corrected plan. The local extractor receives that question's
+paired call and receipt-backed evidence. The cloud report receives all pairs
+alongside the findings. The result artifact inherits their highest classification.
 Each lookup keeps its receipt and labelled excerpt in the checkpoint. Every
 subsequent model decision rechecks those references and the model's data
 policy. A derived query inherits the effective inputs' maximum classification.
@@ -24,14 +42,13 @@ See the sample launch in `docs/modules/mcp.md`.
 | --- | --- | --- | --- |
 | `simple` | Bounded decide → optional lookup → observe → answer | General model plus read lookup | Anthropic's bounded tool-using agent loop |
 | `supervisor` | Plan 1–3 subtasks → local worker for each → synthesize | Cloud planner/synthesizer, local worker | Orchestrator–workers |
-| `research` | Plan evidence questions → lookup and local extraction → cited report | Cloud lead/reporter, local extractor | Multi-agent research lead/worker, restricted to supplied documents |
+| `research` | Plan evidence questions → lookup and local extraction → cited report | Cloud lead/reporter, local extractor | Multi-agent research lead/worker, supplied documents or a granted search alias |
 | `writer` | Set criteria → local draft → cloud evaluate → at most one local revision | Cloud planner/evaluator, local drafter | Evaluator–optimizer |
 
 The source designs are [Anthropic's building-block patterns](https://www.anthropic.com/research/building-effective-agents)
 and [multi-agent research account](https://www.anthropic.com/research/multi-agent-research-system).
 They describe patterns, not tested performance for these PolyInference implementations.
-The research graph copies the lead/worker *shape*, with serial workers and a bounded
-supplied corpus. The writer is the fourth design because the request listed three
+The research graph copies the lead/worker *shape*, with serial workers and bounded evidence lookups. The writer is the fourth design because the request listed three
 categories while asking for four agents. No agent promises a quality gain without
 qualification on its target models and tasks.
 
@@ -59,16 +76,16 @@ of source ID → document text:
 polyinference run-agent examples/general-agents.v1.json simple "Summarize the supplied notes" --documents notes.json
 polyinference run-agent examples/general-agents.v1.json supervisor "Explain the tradeoffs"
 polyinference run-agent examples/general-agents.v1.json research "What do the supplied records show?" --documents notes.json
+polyinference run-agent examples/general-agents.v1.json research "Find the official PEP for zip strict and cite it" --task-classification public
 polyinference run-agent examples/general-agents.v1.json writer "Draft a concise project update"
 ```
 
 Successful invocations produce JSON with `answer` and an artifact reference. A
 repeated completed invocation replays settled effects. A paused or uncertain
 process remains held for operator inspection; this runner has no generic Resume.
-Use a new state directory for new input or changed graph/configuration. `research`
-searches only supplied documents; it has no browser or external search. Its citation
-instructions ask for source IDs but there is no automatic claim verification.
-The simple agent also uses only that lookup. The corpus is limited to 64 documents
+Use a new state directory for new input or changed graph/configuration. Research cites URLs or source IDs from the selected evidence. Claim verification
+depends on the reporting model.
+Simple also uses this lookup when no external tool is selected. The corpus is limited to 64 documents
 and 128 KB. Each query returns at most three excerpts of 2,000 characters, chosen
 to cover query terms within each selected document.
 
@@ -76,7 +93,8 @@ to cover query terms within each selected document.
 
 `polyinference run-agents CONFIG MANIFEST [--sim-haiku]` runs a JSON array of
 invocations on one kernel. Each entry has a unique `id`, `design`, `task`,
-optional `documents` object and optional `binding` for Simple. For example:
+optional `documents` object and optional `binding` for Simple. Public
+Simple and Research entries can omit documents and set `task_classification` to `public`. For example:
 
 ```json
 [
@@ -102,7 +120,7 @@ adapter creates one static-role OS process per model/tool step, so a cloud node
 cannot impersonate a local process. It creates immutable `ModelQuery` or typed
 `CapabilityCall` intents with stable step IDs, saves them before execution, and
 uses the OS journal for replay, grants, budgets, deadlines and result artifacts.
-The only tool is a read-only `sources.lookup` capability over the supplied corpus.
+The corpus lookup uses a read-only `sources.lookup` capability.
 The graph uses the OS SQLite checkpointer; no LangGraph internals are patched.
 The shared GPT‑6.1 Sol binding uses a tool-free native `AgentJob`. The
 adapter pins a subscription-only protocol with an empty private working
@@ -138,6 +156,12 @@ connection stalls; persistent graph checkpoint recovery is therefore unverified.
 These are shape and boundary checks, not model-quality evaluations. No local
 inference or live cloud call was made. See `development-docs/FIXES.md#fix-0192`
 for exact results and host limits.
+
+The MCP integration suite also runs a mixed four-entry CLI batch. Three Simple
+processes hold one pool until Research extracts and reports using the other.
+The workspace tests check corrected plans with multiple receipts and a lost
+discovery reply. The November 19 live results and long-wait traces are in
+`docs/temporary/investigations/2026-11-19-agent-mcp-integration.md`.
 
 ## Live concurrency qualification — 17 November 2026
 

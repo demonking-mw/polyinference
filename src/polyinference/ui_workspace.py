@@ -15,15 +15,15 @@ from collections import Counter
 from functools import partial
 
 from .config import RuntimeConfig
-from .general_agents.os_v1 import run_v1, supports_model_endpoint, validate_v1_input
+from .general_agents.os_v1 import _automatic_search, run_v1, supports_model_endpoint, validate_v1_input
 from .primitives import canonical, digest, now
 from .ui_os import read_snapshot, runtime_view
 
 AGENTS = {
-    "simple": ("Simple", "Answer a question with optional document lookup", {"general": "General model"}),
+    "simple": ("Simple", "Answer a question with optional search", {"general": "General model"}),
     "supervisor": ("Supervisor", "Plan, delegate, and combine results",
                    {"local": "Local worker", "cloud": "Cloud planner and synthesis"}),
-    "research": ("Research", "Find evidence in supplied documents",
+    "research": ("Research", "Find and cite evidence",
                  {"local": "Local extraction", "cloud": "Cloud lead and report"}),
     "writer": ("Writer", "Draft, evaluate, and revise",
                {"local": "Local drafting and revision", "cloud": "Cloud planning and evaluation"}),
@@ -207,7 +207,8 @@ class Workspace:
                 default = preferred if preferred in available else (
                     available[0] if available and (role != "general" or preferred != "local") else None)
                 fields.append({"role": role, "label": label, "options": options, "default": default})
-            agents.append({"id": key, "name": name, "description": description, "fields": fields,
+            agents.append({"public_search": _automatic_search(self.config, key, "public", False, None, {}),
+                           "id": key, "name": name, "description": description, "fields": fields,
                            "disabled_reason": "Configure a compatible local lookup binding" if key == "simple" and not lookup_ok
                            else None})
         return agents
@@ -241,7 +242,8 @@ class Workspace:
     def _has_holds(self, run_id):
         snapshot = read_snapshot(self._folder(run_id) / "state")
         return any(
-            (key.startswith("effect/") and effect_unconfirmed(record, False))
+            (key.startswith("mcp/pool/") and bool(record.get("holds")))
+            or (key.startswith("effect/") and effect_unconfirmed(record, False))
             or (key.startswith(("reservation/", "permit/")) and record.get("state") == "held")
             or (key.startswith("process-status/") and record.get("cleanup_state") == "uncertain")
             for key, record in snapshot["records"].items()
@@ -278,12 +280,21 @@ class Workspace:
         agent, text, documents = data.get("agent"), data.get("text"), data.get("documents")
         if not isinstance(agent, str) or agent not in AGENTS:
             raise ValueError("Choose a supported agent")
+        public_search = data.get("public_search", False)
+        if type(public_search) is not bool:
+            raise ValueError("Invalid public search choice")
+        if public_search and (data.get("include_previous") or not _automatic_search(
+                self.config, agent, "public", documents is not None, None, {})):
+            raise ValueError("Public web search requires a supported agent and a standalone public message")
         documents = validate_v1_input(agent, text, documents)
         previous = data.get("include_previous", False)
         if type(previous) is not bool:
             raise ValueError("Invalid context choice")
         selection = data.get("models")
-        input_digest = digest(canonical([chat_id, agent, text, selection, documents, previous]))
+        inputs = [chat_id, agent, text, selection, documents, previous]
+        if public_search:
+            inputs.append("public-search")
+        input_digest = digest(canonical(inputs))
         with self.lock:
             existing = self.runs.get(run_id)
             if existing:
@@ -306,15 +317,33 @@ class Workspace:
                         "\n\nCurrent request:\n" + text)
                 validate_v1_input(agent, task, documents)
             config, models = self._selected_config(agent, selection, run_id)
+            provider = None
+            if public_search:
+                provider = "chatgpt" if config.web_search_provider == "chatgpt" else "exa"
+                if provider == "chatgpt":
+                    from .chatgpt_search import enrollment_path
+                    from .chatgpt_search.ledger import SearchLedger
+
+                    try:
+                        enrolled = SearchLedger(enrollment_path(config))
+                    except (OSError, ValueError) as exc:
+                        raise ValueError("ChatGPT Search requires a ready qualified enrollment") from exc
+                    if enrolled.disconnected():
+                        raise ValueError("ChatGPT Search enrollment is disconnected")
+                config = config.model_copy(update={"web_search_provider": provider})
+            elif config.web_search_provider:
+                config = config.model_copy(update={"web_search_provider": None})
             folder = self._folder(run_id)
             folder.mkdir(parents=True, exist_ok=True, mode=0o700)
             row = {
                 "id": run_id, "chat_id": chat_id or run_id, "agent": agent, "models": models, "text": text,
                 "title": history[0]["title"] if history else " ".join(text.split())[:72],
                 "status": "running", "created_at": now().isoformat(), "answer": None,
-                "documents": list(documents), "included_run": history[-1]["id"] if previous else None,
+                "public_search": public_search, "documents": list(documents), "included_run": history[-1]["id"] if previous else None,
                 "scheduling": None, "fingerprint": input_digest,
             }
+            if provider:
+                row["web_search_provider"] = provider
             write_json(folder / "config.json", config.model_dump(mode="json"))
             write_json(folder / "workspace-run.json", row)
             self.runs[run_id] = row
@@ -332,7 +361,10 @@ class Workspace:
     def _run(self, row, config, task, documents):
         run_id = row["id"]
         try:
-            result = asyncio.run(self.runner(row["agent"], config, task, documents))
+            if row["public_search"]:
+                result = asyncio.run(self.runner(row["agent"], config, task, None, task_classification="public"))
+            else:
+                result = asyncio.run(self.runner(row["agent"], config, task, documents))
             outcome = {"status": "completed", "answer": result["answer"], "artifact": result["artifact"]}
         except Exception as exc:
             log.warning("Workspace invocation %s failed (%s)", run_id, type(exc).__name__)
@@ -382,6 +414,11 @@ class Workspace:
                 for row in os_view["reservations"] if row.get("state") == "held"]
         held.extend({"binding": None, "id": row["key"], "process_id": row.get("process_id")}
                     for row in os_view["critical_sections"] if row.get("state") == "held")
+        for key, pool in records.items():
+            if key.startswith("mcp/pool/"):
+                for owner, stage in pool["holds"].items():
+                    held.append({"binding": None, "id": owner, "pool": key.removeprefix("mcp/pool/"),
+                                 "stage": stage, "process_id": records.get(owner, {}).get("process_id")})
         return {
             "id": run_id, "title": run["title"], "chat_id": run["chat_id"], "status": run["status"],
             "live": live, "captured_at": os_view["captured_at"], "observed": bool(os_view["kernel"]),

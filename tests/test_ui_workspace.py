@@ -319,3 +319,65 @@ def test_workspace_all_agents_use_native_codex_for_cloud(tmp_path, monkeypatch, 
         assert not (tmp_path / "unused").exists()
     finally:
         workspace.close()
+
+@pytest.mark.parametrize("lost_discovery", [False, True])
+def test_workspace_public_research_search(tmp_path, monkeypatch, mcp_extra, lost_discovery):
+    from test_builtin_web_search import search_peer
+
+    peer = search_peer()
+    peer.install(monkeypatch)
+    if lost_discovery:
+        async def lose(_):
+            raise httpx.ReadError("fixture lost discovery")
+        peer.on_list = lose
+
+    url = "https://peps.python.org/pep-0618/"
+    turns = []
+
+    async def generate(self, messages, *_args, **kwargs):
+        turns.append((self.endpoint.model, str(messages)))
+        if len(turns) == 1:
+            reply = '{"questions":[]}'
+        elif len(turns) == 2:
+            reply = '{"questions":["zip strict","unequal lengths"]}'
+        else:
+            assert url in str(messages)
+            reply = "Evidence " + url
+        return {"text": reply, "model": self.endpoint.model, "usage": {"total_tokens": 5}}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    workspace = Workspace(config_for(tmp_path))
+    message = payload("d", agent="research", models={"local": "local", "cloud": "cloud"}, public_search=True)
+    try:
+        with server_for(workspace) as (client, origin):
+            def send(data):
+                return client.post("/api/workspace/send", json=data, headers={"Origin": origin})
+            for extra in ({"documents": {}}, {"include_previous": True}, {"agent": "writer"}):
+                assert send({**message, **extra}).status_code == 400
+            assert send(message).status_code == 202
+            join(workspace)
+            assert send({**message, "public_search": False}).status_code == 400
+            row, = workspace.chat(message["id"])
+            if lost_discovery:
+                assert row["status"] == "failed"
+                assert "tools/call" not in peer.methods()
+                assert workspace.index()["blocked"] == message["id"]
+                holds = client.get("/api/workspace/os").json()["holds"]
+                assert [(hold.get("pool"), hold["process_id"]) for hold in holds] == [
+                    ("exa-public", "ga-research-tool-evidence-0")
+                ]
+                assert send({**message, "id": "e" * 32}).status_code == 400
+            else:
+                assert row["answer"] == "Evidence " + url
+                assert peer.methods().count("tools/call") == 2
+                assert [model for model, _ in turns] == ["hosted", "hosted", "on-device", "on-device", "hosted"]
+                records = Records(workspace._folder(message["id"]) / "state" / "records.sqlite")
+                try:
+                    report = records.get("general-agents/request/ga-research-cloud-report")[1]
+                    pairs = [p for p in report["payload"]["context"]["parts"] if p["part_kind"] == "tool_result"]
+                    assert len({p["call_id"] for p in pairs}) == 2
+                    assert all(p["trust"] == "external_tool" for p in pairs)
+                finally:
+                    records.db.close()
+    finally:
+        workspace.close()

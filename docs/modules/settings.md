@@ -91,3 +91,10 @@ and [endpoints](../../tests/test_endpoints.py) cover settings and provider behav
 Read the field tables in `design-docs/simplified-os/AGENT_SETTINGS.md` and the
 agent policy settings in `docs/guides/agent-reliability.md`. Use
 `docs/guides/configuration.md` to configure a fresh run.
+
+## Packaged public search
+
+`RuntimeConfig.builtin_web_search` accepts true, false or omission.
+True installs the packaged MCP profile for an SDK host. False suppresses
+automatic selection. When omitted, public Simple and Research invocations can select
+the built-in tool at launch. See `docs/modules/mcp.md` for process grants.

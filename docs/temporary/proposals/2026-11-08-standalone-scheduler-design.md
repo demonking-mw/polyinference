@@ -44,7 +44,9 @@ independently manages a shared resource broker across all managed runs and all
 their operations. Start with cooperative process preemption at safe boundaries.
 Only the OS may use an adapter's verified interruption/checkpoint capability.
 
-**Fidelity: future feature.** Version 1 does not optimize fidelity or change model
+The November 19 queue handoff below specifies a later, separately negotiated managed profile. It assigns quality ranking to the OS allocator and retains strict fidelity as a hard constraint.
+
+**Original V1 fidelity scope.** Version 1 does not optimize fidelity or change model
 quality, reasoning effort, execution distribution or harness to improve a score.
 PolyInference currently defines fidelity as adherence to a declared execution
 distribution, independently of model quality. Existing hard distribution, data,
@@ -55,3 +57,4 @@ must be rejected. See the agent design (`design-docs/langgraph-agent/README.md#7
 
 - [Proposed OS support for process scheduling](2026-11-08-scheduler-os-support.md)
 - [Proposed scheduler process policy](2026-11-08-scheduler-process-policy.md)
+- [Implement work-conserving queue selection and bounded waiting](2026-11-19-scheduler-queue-selection.md)

@@ -25,6 +25,7 @@ from ..mcp_contracts import (
     excerpt,
 )
 from ..primitives import canonical, digest, now, operation_fingerprint
+from .mcp_deadline import MCPDeadline
 
 DICT = TypeAdapter(dict[str, JsonValue])
 EGRESS = TypeAdapter(dict[str, ToolEgress])
@@ -177,7 +178,7 @@ class ToolService:
 
 
 class BoundTools:
-    def __init__(self, service, process_id, invocation_id, *, tool_egress, classification, workspace_id):
+    def __init__(self, service, process_id, invocation_id, *, tool_egress, classification, workspace_id, deadline=None):
         self.service = service
         self.runtime = runtime = service.runtime
         self.process_id = ID.validate_python(process_id)
@@ -199,6 +200,11 @@ class BoundTools:
         record = {"invocation": self.invocation, "scope": self.scope.model_dump(mode="json"),
                   "egress": {alias: grant.model_dump(mode="json") for alias, grant in self.egress.items()},
                   "classification": self.classification, "workspace_id": self.workspace_id}
+        self.deadline = deadline
+        if deadline is not None:
+            if not isinstance(deadline, datetime) or deadline.utcoffset() is None:
+                raise ValueError("An inherited tool deadline must include a timezone")
+            record["deadline"] = deadline.isoformat()
         runtime.records.put_once("mcp/binding/" + process_id, record)
 
     def _process(self):
@@ -215,7 +221,7 @@ class BoundTools:
         deadline = datetime.fromisoformat(process["started_at"]) + timedelta(
             milliseconds=runtime.config.limits.max_wall_time_ms)
         inherited = runtime.process_deadline(self.process_id)
-        return min(deadline, inherited) if inherited else deadline
+        return min(value for value in (deadline, inherited, self.deadline) if value is not None)
 
     async def list(self):
         names = capabilities_for(self.runtime, self._authorized(), self.workspace_id)
@@ -241,7 +247,10 @@ class BoundTools:
         runtime.mcp.validate_json(raw)
         identity = step_key(self.invocation, self.process_id, step)
         op = identity.rsplit("/", 1)[1]
-        intent = digest(canonical([name, arguments]))
+        identity_parts = [name, arguments]
+        if name in runtime.mcp.adapter_pins:
+            identity_parts.append(runtime.mcp.adapter_pins[name])
+        intent = digest(canonical(identity_parts))
         retained = self._lookup(step)
         if retained is None:
             if name not in capabilities_for(runtime, self._authorized(), self.workspace_id):
@@ -302,7 +311,8 @@ class BoundTools:
             schedule_ref=spec["schedule"]["distribution"]["policy_id"], budget_account_ref=spec["budget_account_ref"],
             deadline=self._deadline(process), limits=rt.config.limits, resources=[], conflict_keys=[],
             safe_boundary="settled_operation", replay_policy="deduplicated", payload=payload,
-            extensions={"mcp/invocation": self.invocation},
+            extensions={"mcp/invocation": self.invocation, **(
+                {"mcp/read_adapter": rt.mcp.adapter_pins[name]} if name in rt.mcp.adapter_pins else {})},
         )
         return request.model_copy(update={"intent_digest": operation_fingerprint(request)})
 
@@ -360,15 +370,17 @@ class BoundTools:
 
     async def wait(self, step):
         changed = self.runtime.records.changed
-        deadline = self._deadline(self._authorized())
+        deadline = MCPDeadline.start(self._deadline(self._authorized()))
         while True:
             changed.clear()
             result = await self.status(step)
             if result is None or (result.state not in {"prepared", "active", "submitting"}
                                   and result.error_code != "delivery_deferred"):
                 return result
+            exchange = self.runtime.records.get("mcp/call/" + result.operation_id)
+            budget = MCPDeadline.load(exchange[1]) if exchange and result.error_code != "delivery_deferred" else deadline
             try:
-                await asyncio.wait_for(changed.wait(), max(0, (deadline - now()).total_seconds()))
+                await budget.wait(changed.wait())
             except asyncio.TimeoutError:
                 return await self.status(step)
 

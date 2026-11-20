@@ -8,8 +8,22 @@ configuration remains accepted; do not configure the same field in both location
 refer to their entries inside `system` unless they are agent workflow settings.
 
 Optional `system.mcp` configures outbound tool profiles and exact schemas.
+SDK hosts can enable the bundled public search profile with
+`builtin_web_search: true` in RuntimeConfig. Simple and Research handle eligible public
+launches automatically. The standard installation supplies its dependencies.
 The named process grant and egress grant also have to cover the alias. See the
 MCP module (`docs/modules/mcp.md`) for the profile and authorization contract.
+MCP uses the process's configured deadline through queueing, discovery and
+reply. For a service expected to take an hour, a fresh run with
+`limits.max_wall_time_ms: 7200000` gives the process up to two hours for
+its whole workflow, subject to an earlier inherited deadline.
+
+General-agent launch settings accept `web_search_provider` with `auto`,
+`exa` or `chatgpt`. The CLI also accepts `--web-search-provider`.
+For explicit fixture runs, `chatgpt_search_enrollment` is the absolute
+path to the private synthetic enrollment directory. Keep the enrollment
+and its SQLite ledger outside run state. Live ChatGPT Search requires the
+dedicated signed-in Chrome profile. `auto` currently uses Exa.
 
 For UI defaults and simulation overlays, see `docs/guides/launching.md` and
 `codex-haiku-setup.md`. See `docs/guides/cloud-agent-timeouts.md` for native timeouts.

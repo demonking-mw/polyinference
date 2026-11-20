@@ -30,7 +30,7 @@ from ..mcp_contracts import MCP_FEATURE
 from ..os_config import KERNEL_VERSION
 from ..primitives import canonical, digest, now, operation_fingerprint
 from .capabilities import Capabilities
-from .codex import CodexAppServer, CodexProxy
+from .codex import CodexAppServer, CodexProxy, NativeJobStopped
 from .context import ContextService, InputOverflow
 from .exclusive import Exclusive
 from .inference import (
@@ -74,6 +74,10 @@ class MCPReconciliationRequired(RuntimeError):
     pass
 
 
+class NativeSettlementPending(UncertainEffect):
+    """Durable settlement needs recovery before this attempt can be delivered."""
+
+
 class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
     async def _await_agent_job(self, job, request, endpoint, *, warn_only):
         """Observe a soft endpoint timeout without cancelling or replacing its task."""
@@ -105,6 +109,11 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
 
     def __init__(self, config, run_id="run"):
         self.config, self.run_id = config, run_id
+        self.mcp_catalog = config.mcp
+        if config.builtin_web_search:
+            from ..builtin_web_search import with_search_catalog
+
+            self.mcp_catalog = with_search_catalog(config.mcp)
         self.scope = Scope(
             tenant_id="standalone", project_id=digest(str(config.repo_path).encode()), run_id=run_id
         )
@@ -169,27 +178,28 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
             raise ValueError("Capability is owned by the MCP catalog: " + name)
         return self.capabilities.register(name, handler, **options)
 
-    def bind_tools(self, process_id, invocation_id, *, tool_egress=None, classification="restricted", workspace_id=None):
+    def bind_tools(self, process_id, invocation_id, *, tool_egress=None, classification="restricted", workspace_id=None,
+                   deadline=None):
         from .tool_client import BoundTools
 
         if not self.tool_service:
             raise ValueError("Enable the MCP configuration block before binding tools")
         return BoundTools(self.tool_service, process_id, invocation_id, tool_egress=tool_egress,
-                          classification=classification, workspace_id=workspace_id)
+                          classification=classification, workspace_id=workspace_id, deadline=deadline)
 
     def bind_mcp_tools(self, process_id, invocation_id, **options):
         from .tool_client import InProcessTools
 
         return InProcessTools(self.bind_tools(process_id, invocation_id, **options))
 
-    def register_mcp_write(self, alias, *, program, verify_completion, verify_evidence=None):
+    def register_mcp_write(self, alias, *, program, verify_completion, verify_evidence=None, ownership=None):
         from ..contracts import ProgramRef
 
         if hasattr(self, "checkpointer") or alias in self._mcp_write_adapters:
             raise ValueError("Install each MCP write verifier once before opening the kernel")
         if not callable(verify_completion) or (verify_evidence is not None and not callable(verify_evidence)):
             raise ValueError("MCP verifiers must be callable")
-        self._mcp_write_adapters[alias] = (ProgramRef.model_validate(program), verify_completion, verify_evidence)
+        self._mcp_write_adapters[alias] = (ProgramRef.model_validate(program), verify_completion, verify_evidence, ownership)
 
     def register_mcp_control_verifier(self, server, *, pin, verify):
         if hasattr(self, "checkpointer") or server in self._mcp_control_verifiers or not pin or not callable(verify):
@@ -311,7 +321,7 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                 raise ValueError("Unsupported required runtime feature: " + requirement.feature_id)
 
     async def open(self):
-        if self.config.mcp is not None:
+        if self.mcp_catalog is not None:
             try:
                 from .mcp import MCPBroker
                 from .tool_client import ToolService
@@ -334,7 +344,7 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
             raise RuntimeError("Runtime authority/residency changed: use original source or fresh state")
         self.records.put_once("runtime/kernel", {"version": KERNEL_VERSION})
         self.records.put_once("runtime/os-tuning", self.config.tuning.model_dump(mode="json"))
-        if self.config.mcp is not None:
+        if self.mcp_catalog is not None:
             self.tool_service = ToolService(self)
             self.mcp = MCPBroker(self, UncertainEffect)
             self.register_progress_source("mcp", self.mcp.observations)
@@ -375,6 +385,14 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                 name=name,
                 max_queued=self.config.max_queued_operations,
             )
+        for _, _, receipt in self.records.scan("native-terminal/"):
+            effect_key = receipt["effect_key"]
+            _, effect = self.records.get(effect_key)
+            if not effect.get("result"):
+                request = OperationRequest.model_validate(receipt["request"])
+                if effect["fingerprint"] != request.intent_digest:
+                    raise ValueError("Native completion receipt does not match the original intent")
+                await self._dispatch_once(request, effect_key, native_reply=receipt)
         # Recovery does not infer that a lost process/HTTP connection means stopped.
         for key, rev, body in self.records.scan("effect/"):
             if body["state"] in {"submitting", "active"}:
@@ -785,6 +803,15 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                 }
         self.records.compare_and_publish(expected, updates)
 
+    def _settle_model_budget(self, request, actual):
+        try:
+            self._settle_budget(request, actual)
+        except Exception as exc:
+            if not isinstance(request.payload, AgentJob):
+                raise
+            self.admission[self.config.role_bindings[request.payload.role]].fenced = True
+            raise NativeSettlementPending(request.operation_id) from exc
+
     def _effect_status(self, request, active):
         from ..contracts import ProcessStatus, WaitReason
 
@@ -821,7 +848,61 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
         )
         self.records.compare_and_publish({key: retained[0]}, {key: updated.model_dump(mode="json")})
 
-    async def _dispatch_once(self, request, key):
+    def _save_native_reply(self, request, key, started, output_tokens, extensions, *, result=None, error=None):
+        body = {"result": result}
+        if error is not None:
+            attributes = ("diagnostics", "response", "retryable", "model_unavailable",
+                          "native_continuation", "native_diagnostics")
+            body["error"] = {"type": type(error).__name__, "message": str(error),
+                             "attributes": {name: getattr(error, name) for name in attributes if hasattr(error, name)}}
+        try:
+            reference = self.artifacts.put(canonical(body), request.scope)
+            self.records.put_once("native-terminal/" + request.operation_id, {
+                "effect_key": key, "request": request.model_dump(mode="json"), "started": started.isoformat(),
+                "output_tokens": output_tokens, "extensions": extensions, "response": reference.model_dump(mode="json"),
+            })
+        except Exception as exc:
+            self.admission[self.config.role_bindings[request.payload.role]].fenced = True
+            raise NativeSettlementPending(request.operation_id) from exc
+
+    def _native_reply_value(self, receipt):
+        body = json.loads(self.artifacts.read(ArtifactRef.model_validate(receipt["response"])))
+        failure = body.get("error")
+        if failure is None:
+            return body["result"]
+        classes = {cls.__name__: cls for cls in (NativeJobStopped, IncompleteGeneration, ProviderError, ModelResponseError)}
+        error_type = classes[failure["type"]]
+        error = error_type.__new__(error_type)
+        EndpointError.__init__(error, failure["message"])
+        vars(error).update(failure["attributes"])
+        raise error
+
+    async def _publish_native_result(self, request, key, result, *, restoring):
+        admission = self.admission[self.config.role_bindings[request.payload.role]]
+        reservation_key = admission.reservation_key(request.operation_id)
+        async with admission.condition:
+            revision, effect = self.records.get(key)
+            updates = {key: {**effect, "state": result.state, "result": result.model_dump(mode="json")}}
+            expected = {key: revision}
+            reservation = self.records.get(reservation_key)
+            held = reservation and reservation[1]["state"] == "held"
+            if held:
+                expected[reservation_key] = reservation[0]
+                updates[reservation_key] = {**reservation[1], "state": "released", "released_at": now().isoformat()}
+            try:
+                self.records.compare_and_publish(expected, updates)
+            except Exception as exc:
+                try:
+                    committed = all(self.records.get(ref) == (expected[ref] + 1, value) for ref, value in updates.items())
+                except Exception:
+                    committed = False
+                if not committed:
+                    admission.fenced = True
+                    raise NativeSettlementPending(request.operation_id) from exc
+            if held and not restoring:
+                admission.release_committed(reservation[1]["tokens"])
+
+    async def _dispatch_once(self, request, key, *, native_reply=None):
         started = now()
         payload = request.payload
         usage, backend = [], None
@@ -833,26 +914,27 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
         immutable = {}
         bound_tool = self.tool_service and isinstance(payload, CapabilityCall) and self.tool_service.request_binding(request)
         try:
-            self._check_mcp_settlement()
-            model_deadline = (self.model_retries.deadline(request)
-                              if isinstance(payload, (ModelQuery, AgentJob)) else request.deadline)
-            if model_deadline <= now():
-                raise EndpointError("Operation deadline expired before dispatch")
-            requirement = request.extensions.get("polyinference/workspace-view")
-            if requirement:
-                from ..workspace_contracts import ViewRequirement
+            if native_reply is None:
+                self._check_mcp_settlement()
+                model_deadline = (self.model_retries.deadline(request)
+                                  if isinstance(payload, (ModelQuery, AgentJob)) else request.deadline)
+                if model_deadline <= now():
+                    raise EndpointError("Operation deadline expired before dispatch")
+                requirement = request.extensions.get("polyinference/workspace-view")
+                if requirement:
+                    from ..workspace_contracts import ViewRequirement
 
-                view = ViewRequirement.model_validate(requirement)
-                current = self.workspaces.current(view.workspace_id)
-                if (current.generation, current.manifest_id, current.view) != (
-                    view.generation,
-                    view.manifest_ref,
-                    view.view,
-                ):
-                    raise ValueError("Stale workspace generation/view")
-                if current.process_id != request.scope.process_id:
-                    raise ValueError("Workspace view belongs to another process")
-            self._effect_status(request, True)
+                    view = ViewRequirement.model_validate(requirement)
+                    current = self.workspaces.current(view.workspace_id)
+                    if (current.generation, current.manifest_id, current.view) != (
+                        view.generation,
+                        view.manifest_ref,
+                        view.view,
+                    ):
+                        raise ValueError("Stale workspace generation/view")
+                    if current.process_id != request.scope.process_id:
+                        raise ValueError("Workspace view belongs to another process")
+                self._effect_status(request, True)
             if isinstance(payload, (ModelQuery, AgentJob)):
                 name = self.config.role_bindings[payload.role]
                 endpoint = getattr(self.config, name)
@@ -863,266 +945,275 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                              "submitted": False}
                 extensions["polyinference/attempted-backend"] = attempted
                 circuit = self.records.get(self._model_failure_key(request))
-                if circuit and circuit[1]["count"] >= self.config.max_repeated_model_failures and not request.extensions.get("polyinference/recovery-of"):
-                    raise EndpointError("Model dispatch stopped after repeated permanent failures; explicit recovery required")
-                local_caps = self.config.token_limits(payload.role)
-                output_tokens = local_caps.output_tokens if local_caps else None
-                if output_tokens is not None and (not isinstance(output_tokens, int)
-                        or isinstance(output_tokens, bool) or output_tokens < 1):
-                    raise ValueError("Invalid output-token allowance")
-                protocol = self.agent_protocols.get(payload.required_phase_protocol) if isinstance(payload, AgentJob) else None
-                if protocol and protocol.get("codex_subscription") and not isinstance(client, CodexAppServer):
-                    raise EndpointError("This native protocol requires the Codex subscription backend")
-                measurement_cache = {}
-                async def measure(messages):
-                    if isinstance(client, HTTPInference):
-                        prepared = client.prepare(messages, output_tokens, temperature=getattr(payload, "temperature", None))
-                    elif isinstance(client, CodexProxy):
-                        prepared = client.http.prepare(messages, output_tokens, temperature=getattr(payload, "temperature", None))
-                    elif isinstance(client, CodexAppServer):
-                        if not protocol:
-                            raise EndpointError("Unsupported native phase protocol")
-                        prepared = client.prepare(messages, protocol["schema"],
-                            tools=self.capabilities.descriptors(payload.allowed_capabilities) if protocol["brokered"] else [],
-                            instructions=protocol["instructions"], max_output=output_tokens)
-                    else:
-                        prepared = messages
-                    size = len(canonical(prepared))
-                    measured = {"bytes": size, "tokens": size, "provenance": "conservative_bytes"}
-                    byte_cap = self.config.request_byte_limit()
-                    if isinstance(client, HTTPInference) and endpoint.input_token_count_path and size <= byte_cap:
-                        fingerprint = digest(canonical(prepared))
-                        if fingerprint not in measurement_cache:
-                            try:
-                                counted = await asyncio.wait_for(client.count_input(prepared),
-                                    min(endpoint.timeout_seconds, max(0, (model_deadline - now()).total_seconds())))
-                                measurement_cache[fingerprint] = counted
-                            except Exception as exc:
-                                measurement_cache[fingerprint] = {"issue": type(exc).__name__}
-                        counted = measurement_cache[fingerprint]
-                        if counted:
-                            measured.update(counted)
-                    return prepared, measured
-                if (local_caps and self.config.inference_safety.require_output_token_enforcement
-                        and endpoint.protocol in {"codex_app_server", "codex_proxy"}):
-                    raise EndpointError("Selected native adapter cannot enforce a hard output-token limit")
-                messages, prepared, receipt = await self.contexts.prepare(request, measure, output_tokens=output_tokens)
-                if self.uncertain():
-                    raise EndpointError("Context preparation left uncertain effects; reconcile before submission")
-                extensions["runtime/context-receipt"] = receipt
-                extensions["runtime/output-token-enforcement"] = bool(local_caps) and endpoint.protocol in {"chat", "responses", "gemini", "anthropic"}
-                input_bound = receipt["submitted_input_tokens"]
-                reserved = input_bound + (output_tokens or 0)
-                manifest_ref = request.extensions.get("polyinference/workspace-view")
-                if manifest_ref:
-                    current = self.workspaces.current(manifest_ref["workspace_id"])
-                    from ..workspace_contracts import ViewRequirement
+                if native_reply is not None:
+                    started = datetime.fromisoformat(native_reply["started"])
+                    extensions.update(native_reply["extensions"])
+                    dispatched = True
+                    output_tokens = native_reply["output_tokens"]
+                    result = self._native_reply_value(native_reply)
+                else:
+                    if circuit and circuit[1]["count"] >= self.config.max_repeated_model_failures and not request.extensions.get("polyinference/recovery-of"):
+                        raise EndpointError("Model dispatch stopped after repeated permanent failures; explicit recovery required")
+                    local_caps = self.config.token_limits(payload.role)
+                    output_tokens = local_caps.output_tokens if local_caps else None
+                    if output_tokens is not None and (not isinstance(output_tokens, int)
+                            or isinstance(output_tokens, bool) or output_tokens < 1):
+                        raise ValueError("Invalid output-token allowance")
+                    protocol = self.agent_protocols.get(payload.required_phase_protocol) if isinstance(payload, AgentJob) else None
+                    if protocol and protocol.get("codex_subscription") and not isinstance(client, CodexAppServer):
+                        raise EndpointError("This native protocol requires the Codex subscription backend")
+                    measurement_cache = {}
+                    async def measure(messages):
+                        if isinstance(client, HTTPInference):
+                            prepared = client.prepare(messages, output_tokens, temperature=getattr(payload, "temperature", None))
+                        elif isinstance(client, CodexProxy):
+                            prepared = client.http.prepare(messages, output_tokens, temperature=getattr(payload, "temperature", None))
+                        elif isinstance(client, CodexAppServer):
+                            if not protocol:
+                                raise EndpointError("Unsupported native phase protocol")
+                            prepared = client.prepare(messages, protocol["schema"],
+                                tools=self.capabilities.descriptors(payload.allowed_capabilities) if protocol["brokered"] else [],
+                                instructions=protocol["instructions"], max_output=output_tokens)
+                        else:
+                            prepared = messages
+                        size = len(canonical(prepared))
+                        measured = {"bytes": size, "tokens": size, "provenance": "conservative_bytes"}
+                        byte_cap = self.config.request_byte_limit()
+                        if isinstance(client, HTTPInference) and endpoint.input_token_count_path and size <= byte_cap:
+                            fingerprint = digest(canonical(prepared))
+                            if fingerprint not in measurement_cache:
+                                try:
+                                    counted = await asyncio.wait_for(client.count_input(prepared),
+                                        min(endpoint.timeout_seconds, max(0, (model_deadline - now()).total_seconds())))
+                                    measurement_cache[fingerprint] = counted
+                                except Exception as exc:
+                                    measurement_cache[fingerprint] = {"issue": type(exc).__name__}
+                            counted = measurement_cache[fingerprint]
+                            if counted:
+                                measured.update(counted)
+                        return prepared, measured
+                    if (local_caps and self.config.inference_safety.require_output_token_enforcement
+                            and endpoint.protocol in {"codex_app_server", "codex_proxy"}):
+                        raise EndpointError("Selected native adapter cannot enforce a hard output-token limit")
+                    messages, prepared, receipt = await self.contexts.prepare(request, measure, output_tokens=output_tokens)
+                    if self.uncertain():
+                        raise EndpointError("Context preparation left uncertain effects; reconcile before submission")
+                    extensions["runtime/context-receipt"] = receipt
+                    extensions["runtime/output-token-enforcement"] = bool(local_caps) and endpoint.protocol in {"chat", "responses", "gemini", "anthropic"}
+                    input_bound = receipt["submitted_input_tokens"]
+                    reserved = input_bound + (output_tokens or 0)
+                    manifest_ref = request.extensions.get("polyinference/workspace-view")
+                    if manifest_ref:
+                        current = self.workspaces.current(manifest_ref["workspace_id"])
+                        from ..workspace_contracts import ViewRequirement
 
-                    required_view = ViewRequirement.model_validate(manifest_ref)
-                    if (current.generation, current.manifest_id, current.view) != (
-                        required_view.generation,
-                        required_view.manifest_ref,
-                        required_view.view,
+                        required_view = ViewRequirement.model_validate(manifest_ref)
+                        if (current.generation, current.manifest_id, current.view) != (
+                            required_view.generation,
+                            required_view.manifest_ref,
+                            required_view.view,
+                        ):
+                            raise ValueError("Stale model workspace view")
+                    finishing = bool(request.conflict_keys)
+                    async with self.admission[name].reserve(
+                        reserved,
+                        finishing,
+                        request.operation_id,
+                        max(0, (model_deadline - now()).total_seconds()),
+                        process_id=request.scope.process_id,
+                        kernel_settlement=isinstance(payload, AgentJob),
                     ):
-                        raise ValueError("Stale model workspace view")
-                finishing = bool(request.conflict_keys)
-                async with self.admission[name].reserve(
-                    reserved,
-                    finishing,
-                    request.operation_id,
-                    max(0, (model_deadline - now()).total_seconds()),
-                    process_id=request.scope.process_id,
-                ):
-                    self._check_mcp_settlement()
-                    if model_deadline <= now():
-                        raise EndpointError("Deadline expired before provider submission")
-                    counter = "budget/model-calls/" + self.account(request.scope.process_id)
-                    count = self.inference_calls_used(request.scope.process_id)
-                    if count >= request.limits.max_model_calls:
-                        raise EndpointError("Model call allowance exhausted (including retries)")
-                    reserve = request.extensions.get("polyinference/inference-call-reserve", 0)
-                    if isinstance(reserve, bool) or not isinstance(reserve, int) or not 0 <= reserve <= request.limits.max_model_calls:
-                        raise EndpointError("Invalid inference call reserve")
-                    if count >= request.limits.max_model_calls - reserve:
-                        raise ReservedInferenceCalls("Caller-reserved inference allowance reached")
-                    self._update(counter, {"used": count + 1})
-                    self._reserve_budget(request, reserved)
-                    self._reserve_spend(request, reserved, endpoint)
-                    self._update(key, {**saved, "state": "submitting"})
-                    control = self.records.get("process-control/" + request.scope.process_id)
-                    if control and control[1].get("cancel_requested"):
-                        raise ProcessCancelled("Cancellation requested before model submission")
-                    self._update(key, {**saved, "state": "active"})
-                    timeout = min(endpoint.timeout_seconds, (model_deadline - now()).total_seconds())
-                    if isinstance(payload, ModelQuery) and endpoint.lifecycle:
-                        timeout = max(0, (model_deadline - now()).total_seconds())
-                    if isinstance(payload, ModelQuery):
-                        if endpoint.protocol not in {"chat", "responses", "gemini", "anthropic"}:
-                            raise EndpointError("Native backend requires AgentJob")
-                        if hasattr(client, "validate_messages"):
-                            client.validate_messages(messages)
-                        dispatched = True
-                        attempted["submitted"] = True
-                        if isinstance(client, HTTPInference) and hasattr(client, "generate_operation"):
-                            # Trusted raw adapters may own service latency separately
-                            # from network timeouts. All OS guards still surround the
-                            # invocation, including the original deadline/reservation.
-                            result = await terminal_call(
-                                client.generate_operation(request, messages, output_tokens, prepared=prepared),
-                                max(0, (model_deadline - now()).total_seconds()),
-                            )
-                        else:
-                            async def remember_response(provider):
-                                current = self.records.get(key)[1]
-                                self._update(key, {**current, "provider": provider})
-
-                            async def remember_progress(facts):
-                                self._update("inference-progress/" + request.operation_id, {
-                                    **facts, "at": now().isoformat(), "operation_id": request.operation_id,
-                                    "deadline": model_deadline.isoformat(),
-                                    "retry": request.extensions.get("runtime/model-retry"),
-                                    "binding": name})
-
-                            result = await asyncio.wait_for(
-                                client.generate(messages, output_tokens,
-                                    **({"prepared": prepared, "observer": remember_response, "progress": remember_progress}
-                                       if type(client) is HTTPInference else
-                                       {"prepared": prepared} if isinstance(client, HTTPInference) else {})),
-                                timeout,
-                            )
-                        self.records.put_once("model-response/" + request.operation_id, {
-                            "response_ref": self.artifacts.put(canonical(result), request.scope).model_dump(mode="json")})
-                    else:
-                        callback = None
-                        protocol = self.agent_protocols.get(payload.required_phase_protocol)
-                        if not protocol:
-                            raise EndpointError("Unsupported native phase protocol")
-                        process = self.records.get("process/" + request.scope.process_id)[1]
-                        if not set(payload.allowed_capabilities) <= set(process.get("capabilities", [])):
-                            raise ValueError("Native tool set exceeds the process grant")
-                        schema = protocol["schema"]
-                        if protocol["workspace"] == "none":
-                            snapshot = self.config.state_path / "native" / digest(request.scope.process_id.encode())[7:]
-                            await self.workspaces.blocking.run(lambda: snapshot.mkdir(parents=True, exist_ok=True))
-                        elif protocol["workspace"] == "snapshot":
-                            snapshot = self.workspaces.snapshot_root(payload.workspace_id)
-                        else:
-                            manifest = self.workspaces.current(payload.workspace_id)
-                            if manifest.process_id != request.scope.process_id:
-                                raise ValueError("Native workspace owner mismatch")
-                            # Native tools see an immutable input copy, never the
-                            # writable broker directory (which changes generations).
-                            snapshot = await self.workspaces.native_view(payload.workspace_id, request.operation_id)
-                        native_before = await self.workspaces.scan_exact_async(snapshot)
-                        broker_views = {}
-
-                        async def remember_broker_views():
-                            if protocol["workspace"] == "workspace":
-                                root = self.workspaces.root_for(self.workspaces.current(payload.workspace_id))
-                                broker_views[root] = None
-                                for root in broker_views:
-                                    broker_views[root] = await self.workspaces.scan_async(root)
-
-                        async def unbrokered_changes():
-                            current = await self.workspaces.scan_exact_async(snapshot)
-                            changes = [path for path in native_before.keys() | current.keys()
-                                       if native_before.get(path) != current.get(path)]
-                            for root, expected in broker_views.items():
-                                current = await self.workspaces.scan_async(root)
-                                changes.extend(path for path in expected.keys() | current.keys()
-                                               if expected.get(path) != current.get(path))
-                            return sorted(set(changes))
-
-                        await remember_broker_views()
-                        if protocol["brokered"]:
-                            if not endpoint.brokered_tools:
-                                raise EndpointError("Native backend lacks brokered tools")
-                            tool_descriptors = self.capabilities.descriptors(payload.allowed_capabilities)
-                            async def callback(call_id, arguments):
-                                changes = await unbrokered_changes()
-                                if changes:
-                                    raise UnknownExecution("Native harness modified files outside the broker: "
-                                                           + ", ".join(changes))
-                                observation = await self._native_callback(request, call_id, arguments)
-                                await remember_broker_views()
-                                return observation
-                        # Direct app-server has native shell disabled: only actual broker
-                        # callbacks take shell. An opaque read-only proxy needs wider exclusion.
-                        from .codex import NativeJobStopped
-
-                        native_shell = None
-                        if endpoint.protocol == "codex_proxy":
-                            native_shell = await self.exclusive.acquire(
-                                "shell/installation", request.scope.process_id
-                            )
-                        try:
-                            async def observer(event, thread_id, turn_id):
-                                current = self.records.get(key)[1]
-                                self._update(
-                                    key,
-                                    {
-                                        **current,
-                                        "provider": {
-                                            "event": event,
-                                            "thread_id": thread_id,
-                                            "turn_id": turn_id,
-                                        },
-                                    },
-                                )
-
-                            options = (
-                                {"observer": observer}
-                                if isinstance(client, CodexAppServer)
-                                else {}
-                            )
-                            if isinstance(client, CodexAppServer):
-                                options.update(
-                                    tools=tool_descriptors if callback else [],
-                                    instructions=protocol["instructions"],
-                                    prepared=prepared, max_output=output_tokens,
-                                    session_ref=(payload.session_ref
-                                        if request.extensions.get("runtime/model-fallback") else None),
-                                )
-                                if protocol.get("codex_subscription"):
-                                    options["require_subscription"] = True
-                            elif isinstance(client, CodexProxy):
-                                options.update(max_output=output_tokens, prepared=prepared)
-                            warn_only = (endpoint.physical_location == "cloud"
-                                         and not self.config.cloud_agent_timeout_interrupt)
-                            if isinstance(client, (CodexAppServer, CodexProxy)):
-                                options["enforce_timeout"] = not warn_only
+                        self._check_mcp_settlement()
+                        if model_deadline <= now():
+                            raise EndpointError("Deadline expired before provider submission")
+                        counter = "budget/model-calls/" + self.account(request.scope.process_id)
+                        count = self.inference_calls_used(request.scope.process_id)
+                        if count >= request.limits.max_model_calls:
+                            raise EndpointError("Model call allowance exhausted (including retries)")
+                        reserve = request.extensions.get("polyinference/inference-call-reserve", 0)
+                        if isinstance(reserve, bool) or not isinstance(reserve, int) or not 0 <= reserve <= request.limits.max_model_calls:
+                            raise EndpointError("Invalid inference call reserve")
+                        if count >= request.limits.max_model_calls - reserve:
+                            raise ReservedInferenceCalls("Caller-reserved inference allowance reached")
+                        self._update(counter, {"used": count + 1})
+                        self._reserve_budget(request, reserved)
+                        self._reserve_spend(request, reserved, endpoint)
+                        self._update(key, {**saved, "state": "submitting"})
+                        control = self.records.get("process-control/" + request.scope.process_id)
+                        if control and control[1].get("cancel_requested"):
+                            raise ProcessCancelled("Cancellation requested before model submission")
+                        self._update(key, {**saved, "state": "active"})
+                        timeout = min(endpoint.timeout_seconds, (model_deadline - now()).total_seconds())
+                        if isinstance(payload, ModelQuery) and endpoint.lifecycle:
+                            timeout = max(0, (model_deadline - now()).total_seconds())
+                        if isinstance(payload, ModelQuery):
+                            if endpoint.protocol not in {"chat", "responses", "gemini", "anthropic"}:
+                                raise EndpointError("Native backend requires AgentJob")
+                            if hasattr(client, "validate_messages"):
+                                client.validate_messages(messages)
                             dispatched = True
                             attempted["submitted"] = True
-                            job = (client.generate_job(messages, snapshot, schema, callback, **options)
-                                   if callback else client.generate_job(messages, snapshot, schema, **options))
-                            result = await asyncio.wait_for(
-                                self._await_agent_job(job, request, endpoint, warn_only=warn_only),
-                                max(0, (model_deadline - now()).total_seconds()) if warn_only else timeout,
-                            )
-                            paths = await unbrokered_changes()
-                            if paths:
-                                raise NativeJobStopped("Native harness modified files outside the broker: "
-                                                       + ", ".join(paths))
-                        except (NativeJobStopped, IncompleteGeneration, ProviderError, ModelResponseError) as exc:
-                            paths = await unbrokered_changes()
-                            if native_shell:
-                                await self.exclusive.release(native_shell, request.scope.process_id)
-                            if paths:
-                                raise NativeJobStopped("Native harness modified files outside the broker: "
-                                                       + ", ".join(paths), retryable=False) from exc
-                            raise
-                        except BaseException as exc:
-                            failure = UnknownExecution(
-                                "Native job did not establish a terminal result: "
-                                + type(exc).__name__
-                                + ": "
-                                + str(exc)[:self.config.tuning.native_error_chars]
-                            )
-                            failure.native_diagnostics = getattr(exc, "native_diagnostics", None)
-                            raise failure from exc
+                            if isinstance(client, HTTPInference) and hasattr(client, "generate_operation"):
+                                # Trusted raw adapters may own service latency separately
+                                # from network timeouts. All OS guards still surround the
+                                # invocation, including the original deadline/reservation.
+                                result = await terminal_call(
+                                    client.generate_operation(request, messages, output_tokens, prepared=prepared),
+                                    max(0, (model_deadline - now()).total_seconds()),
+                                )
+                            else:
+                                async def remember_response(provider):
+                                    current = self.records.get(key)[1]
+                                    self._update(key, {**current, "provider": provider})
+
+                                async def remember_progress(facts):
+                                    self._update("inference-progress/" + request.operation_id, {
+                                        **facts, "at": now().isoformat(), "operation_id": request.operation_id,
+                                        "deadline": model_deadline.isoformat(),
+                                        "retry": request.extensions.get("runtime/model-retry"),
+                                        "binding": name})
+
+                                result = await asyncio.wait_for(
+                                    client.generate(messages, output_tokens,
+                                        **({"prepared": prepared, "observer": remember_response, "progress": remember_progress}
+                                           if type(client) is HTTPInference else
+                                           {"prepared": prepared} if isinstance(client, HTTPInference) else {})),
+                                    timeout,
+                                )
+                            self.records.put_once("model-response/" + request.operation_id, {
+                                "response_ref": self.artifacts.put(canonical(result), request.scope).model_dump(mode="json")})
                         else:
-                            if native_shell:
-                                await self.exclusive.release(native_shell, request.scope.process_id)
+                            callback = None
+                            protocol = self.agent_protocols.get(payload.required_phase_protocol)
+                            if not protocol:
+                                raise EndpointError("Unsupported native phase protocol")
+                            process = self.records.get("process/" + request.scope.process_id)[1]
+                            if not set(payload.allowed_capabilities) <= set(process.get("capabilities", [])):
+                                raise ValueError("Native tool set exceeds the process grant")
+                            schema = protocol["schema"]
+                            if protocol["workspace"] == "none":
+                                snapshot = self.config.state_path / "native" / digest(request.scope.process_id.encode())[7:]
+                                await self.workspaces.blocking.run(lambda: snapshot.mkdir(parents=True, exist_ok=True))
+                            elif protocol["workspace"] == "snapshot":
+                                snapshot = self.workspaces.snapshot_root(payload.workspace_id)
+                            else:
+                                manifest = self.workspaces.current(payload.workspace_id)
+                                if manifest.process_id != request.scope.process_id:
+                                    raise ValueError("Native workspace owner mismatch")
+                                # Native tools see an immutable input copy, never the
+                                # writable broker directory (which changes generations).
+                                snapshot = await self.workspaces.native_view(payload.workspace_id, request.operation_id)
+                            native_before = await self.workspaces.scan_exact_async(snapshot)
+                            broker_views = {}
+
+                            async def remember_broker_views():
+                                if protocol["workspace"] == "workspace":
+                                    root = self.workspaces.root_for(self.workspaces.current(payload.workspace_id))
+                                    broker_views[root] = None
+                                    for root in broker_views:
+                                        broker_views[root] = await self.workspaces.scan_async(root)
+
+                            async def unbrokered_changes():
+                                current = await self.workspaces.scan_exact_async(snapshot)
+                                changes = [path for path in native_before.keys() | current.keys()
+                                           if native_before.get(path) != current.get(path)]
+                                for root, expected in broker_views.items():
+                                    current = await self.workspaces.scan_async(root)
+                                    changes.extend(path for path in expected.keys() | current.keys()
+                                                   if expected.get(path) != current.get(path))
+                                return sorted(set(changes))
+
+                            await remember_broker_views()
+                            if protocol["brokered"]:
+                                if not endpoint.brokered_tools:
+                                    raise EndpointError("Native backend lacks brokered tools")
+                                tool_descriptors = self.capabilities.descriptors(payload.allowed_capabilities)
+                                async def callback(call_id, arguments):
+                                    changes = await unbrokered_changes()
+                                    if changes:
+                                        raise UnknownExecution("Native harness modified files outside the broker: "
+                                                               + ", ".join(changes))
+                                    observation = await self._native_callback(request, call_id, arguments)
+                                    await remember_broker_views()
+                                    return observation
+                            # Direct app-server has native shell disabled: only actual broker
+                            # callbacks take shell. An opaque read-only proxy needs wider exclusion.
+
+                            native_shell = None
+                            if endpoint.protocol == "codex_proxy":
+                                native_shell = await self.exclusive.acquire(
+                                    "shell/installation", request.scope.process_id
+                                )
+                            try:
+                                async def observer(event, thread_id, turn_id):
+                                    current = self.records.get(key)[1]
+                                    self._update(
+                                        key,
+                                        {
+                                            **current,
+                                            "provider": {
+                                                "event": event,
+                                                "thread_id": thread_id,
+                                                "turn_id": turn_id,
+                                            },
+                                        },
+                                    )
+
+                                options = (
+                                    {"observer": observer}
+                                    if isinstance(client, CodexAppServer)
+                                    else {}
+                                )
+                                if isinstance(client, CodexAppServer):
+                                    options.update(
+                                        tools=tool_descriptors if callback else [],
+                                        instructions=protocol["instructions"],
+                                        prepared=prepared, max_output=output_tokens,
+                                        session_ref=(payload.session_ref
+                                            if request.extensions.get("runtime/model-fallback") else None),
+                                    )
+                                    if protocol.get("codex_subscription"):
+                                        options["require_subscription"] = True
+                                elif isinstance(client, CodexProxy):
+                                    options.update(max_output=output_tokens, prepared=prepared)
+                                warn_only = (endpoint.physical_location == "cloud"
+                                             and not self.config.cloud_agent_timeout_interrupt)
+                                if isinstance(client, (CodexAppServer, CodexProxy)):
+                                    options["enforce_timeout"] = not warn_only
+                                dispatched = True
+                                attempted["submitted"] = True
+                                job = (client.generate_job(messages, snapshot, schema, callback, **options)
+                                       if callback else client.generate_job(messages, snapshot, schema, **options))
+                                result = await asyncio.wait_for(
+                                    self._await_agent_job(job, request, endpoint, warn_only=warn_only),
+                                    max(0, (model_deadline - now()).total_seconds()) if warn_only else timeout,
+                                )
+                                paths = await unbrokered_changes()
+                                if paths:
+                                    raise NativeJobStopped("Native harness modified files outside the broker: "
+                                                           + ", ".join(paths))
+                            except (NativeJobStopped, IncompleteGeneration, ProviderError, ModelResponseError) as exc:
+                                paths = await unbrokered_changes()
+                                if paths:
+                                    raise UnknownExecution("Native harness modified files outside the broker: "
+                                                           + ", ".join(paths)) from exc
+                                if native_shell:
+                                    await self.exclusive.release(native_shell, request.scope.process_id)
+                                self._save_native_reply(request, key, started, output_tokens, extensions, error=exc)
+                                raise
+                            except BaseException as exc:
+                                failure = UnknownExecution(
+                                    "Native job did not establish a terminal result: "
+                                    + type(exc).__name__
+                                    + ": "
+                                    + str(exc)[:self.config.tuning.native_error_chars]
+                                )
+                                failure.native_diagnostics = getattr(exc, "native_diagnostics", None)
+                                raise failure from exc
+                            else:
+                                if native_shell:
+                                    await self.exclusive.release(native_shell, request.scope.process_id)
+                                self._save_native_reply(request, key, started, output_tokens, extensions, result=result)
                 reported_usage = result.get("usage") or {}
                 emitted = reported_usage.get("output_tokens", reported_usage.get("completion_tokens",
                     reported_usage.get("outputTokens")))
@@ -1155,7 +1246,7 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                 total = raw_usage.get("total_tokens") if raw_usage else None
                 if not isinstance(total, int) or isinstance(total, bool) or total < 0:
                     total = None
-                self._settle_budget(request, total)
+                self._settle_model_budget(request, total)
                 usage = [
                     UsageMeasure(
                         metric="tokens",
@@ -1209,6 +1300,8 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                 outputs = [self.artifacts.put(canonical({"receipt_ref": payload.receipt_ref}), request.scope)]
             else:
                 raise ValueError("Unsupported payload")
+        except NativeSettlementPending:
+            raise
         except (UnknownExecution, asyncio.TimeoutError, asyncio.CancelledError) as exc:
             if not dispatched:
                 self._update(key, {**saved, "state": "prepared"})
@@ -1250,7 +1343,7 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
             if not isinstance(total, int) or isinstance(total, bool) or total < 0:
                 total = None
             submitted = dispatched and not (isinstance(exc, ProviderError) and not exc.diagnostics["submitted"])
-            self._settle_budget(request, total if failed_response else (None if submitted else 0))
+            self._settle_model_budget(request, total if failed_response else (None if submitted else 0))
             if failed_response:
                 extension = ("polyinference/incomplete-generation" if isinstance(exc, IncompleteGeneration)
                              else "runtime/completed-budget-exceeded" if isinstance(exc, CompletedBudgetExceeded)
@@ -1288,9 +1381,12 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                 if not exc.retryable:
                     failure_key = self._model_failure_key(request)
                     prior = self.records.get(failure_key)
-                    self._update(failure_key, {"count": (prior[1]["count"] if prior else 0) + 1,
-                                               "last_operation_id": request.operation_id,
-                                               "diagnostic": exc.diagnostics})
+                    marker = "model-failure-counted/" + request.operation_id
+                    if not self.records.get(marker):
+                        self.records.compare_and_publish({failure_key: prior[0] if prior else 0}, {failure_key: {
+                            "count": (prior[1]["count"] if prior else 0) + 1,
+                            "last_operation_id": request.operation_id, "diagnostic": exc.diagnostics,
+                        }}, {marker: {"failure": failure_key}})
             detail = getattr(exc, "detail", {})
             if detail:
                 extensions["polyinference/workspace-error"] = detail
@@ -1320,9 +1416,12 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
             error=error,
             continuation_ref=None,
         )
-        revision, retained = self.records.get(key)
-        self.records.compare_and_publish({key: revision},
-            {key: {**retained, "state": state, "result": result.model_dump(mode="json")}}, immutable)
+        if isinstance(payload, AgentJob):
+            await self._publish_native_result(request, key, result, restoring=native_reply is not None)
+        else:
+            revision, retained = self.records.get(key)
+            self.records.compare_and_publish({key: revision},
+                {key: {**retained, "state": state, "result": result.model_dump(mode="json")}}, immutable)
         self._effect_status(request, False)
         return result
 
@@ -1600,7 +1699,7 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
         self._settle_budget(request, total if type(total) is int and total >= 0 else None)
         self._effect_status(request, False)
         for admission in self.admission.values():
-            admission.restore()
+            await admission.release_settled(request.operation_id)
         return result
 
     async def reconcile_stopped(self, operation_id, evidence):
@@ -1672,8 +1771,10 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                 }
             },
         )
+        settled_operations = {request.operation_id}
         for attempt_key, revision, row in self._unsettled_response_attempts(operation_id):
             attempted = OperationRequest.model_validate(row["request"])
+            settled_operations.add(attempted.operation_id)
             stopped = result.model_copy(update={"record_id": "result/" + attempted.operation_id,
                 "operation_id": attempted.operation_id, "logical_step_id": attempted.logical_step_id,
                 "started_at": attempted.created_at})
@@ -1685,7 +1786,8 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
         self._settle_budget(request)  # Unknown usage stays conservatively charged.
         self._effect_status(request, False)
         for admission in self.admission.values():
-            admission.restore()
+            for settled_operation in settled_operations:
+                await admission.release_settled(settled_operation)
         if any(
             self.records.get("effect/" + op)[1]["request"]["scope"]["process_id"] == pid
             for op in self.uncertain()

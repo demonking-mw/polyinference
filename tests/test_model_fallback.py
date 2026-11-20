@@ -13,7 +13,7 @@ from polyinference.config import AgentConfig
 from polyinference.contracts import ProcessSpec
 from polyinference.primitives import operation_fingerprint
 from polyinference.runtime.inference import HTTPInference, model_unavailable
-from polyinference.runtime.kernel import KernelRuntime, UncertainEffect
+from polyinference.runtime.kernel import KernelRuntime, NativeSettlementPending, UncertainEffect
 from polyinference.system_settings import RetryModel
 
 
@@ -37,6 +37,46 @@ async def install(rt, handler):
 
 def options():
     return {"retry_model": RetryModel(model="gpt-6.1-terra", reasoning_effort="high", fallback_calls=7)}
+
+
+async def test_native_reply_survives_a_failed_reservation_release(tmp_path, monkeypatch):
+    runtime, request = await setup(tmp_path, protocol="codex_app_server", binding="cloud")
+    config = runtime.config
+    calls = []
+
+    async def generate(*args, **kwargs):
+        calls.append("sent")
+        return {"text": "retained native answer", "model": "fixture", "usage": {"total_tokens": 11}}
+
+    original_publish = runtime.records.compare_and_publish
+
+    def interrupted_publish(expected, updates, immutable=None):
+        reservation = updates.get("reservation/cloud/summary")
+        if reservation and reservation["state"] == "released":
+            raise OSError("lost write before native result publication")
+        return original_publish(expected, updates, immutable)
+
+    try:
+        monkeypatch.setattr(runtime.clients["cloud"], "generate_job", generate)
+        monkeypatch.setattr(runtime.records, "compare_and_publish", interrupted_publish)
+        with pytest.raises(NativeSettlementPending):
+            await runtime.execute(request)
+        assert runtime.admission["cloud"].active == 1
+        assert runtime.records.get("native-terminal/summary")
+    finally:
+        await runtime.close()
+
+    runtime = await KernelRuntime(config).open()
+    try:
+        result = await runtime.execute(request)
+        assert result.state == "succeeded"
+        assert json.loads(runtime.artifacts.read(result.output_refs[0]))["text"] == "retained native answer"
+        assert calls == ["sent"]
+        assert runtime.inference_calls_used("research") == 1
+        assert runtime.admission["cloud"].active == 0
+        assert runtime.records.get("allocation/summary")[1]["amount"] == 11
+    finally:
+        await runtime.close()
 
 
 async def test_availability_retry_probe_and_seven_call_window_survive_restart(tmp_path):

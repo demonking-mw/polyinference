@@ -1542,6 +1542,30 @@
         "default": null,
         "title": "Base Branch"
       },
+      "builtin_web_search": {
+        "anyOf": [
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Builtin Web Search"
+      },
+      "chatgpt_search_enrollment": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Chatgpt Search Enrollment"
+      },
       "check_diagnosis": {
         "$ref": "#/$defs/CheckDiagnosis"
       },
@@ -1927,6 +1951,23 @@
       },
       "tuning": {
         "$ref": "#/$defs/OSTuning"
+      },
+      "web_search_provider": {
+        "anyOf": [
+          {
+            "enum": [
+              "auto",
+              "exa",
+              "chatgpt"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Web Search Provider"
       },
       "write_scope": {
         "default": "explicit",
@@ -3331,6 +3372,30 @@
         "default": null,
         "title": "Base Branch"
       },
+      "builtin_web_search": {
+        "anyOf": [
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Builtin Web Search"
+      },
+      "chatgpt_search_enrollment": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Chatgpt Search Enrollment"
+      },
       "check_execution": {
         "default": "disabled",
         "enum": [
@@ -3571,6 +3636,23 @@
       },
       "tuning": {
         "$ref": "#/$defs/OSTuning"
+      },
+      "web_search_provider": {
+        "anyOf": [
+          {
+            "enum": [
+              "auto",
+              "exa",
+              "chatgpt"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Web Search Provider"
       },
       "write_scope": {
         "default": "explicit",

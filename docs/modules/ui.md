@@ -31,6 +31,12 @@ preset with two slots. The model picker and pinned invocation identify it as a c
 stand-in. The adapter preserves the other role and narrows the original data
 policy to the authorized destination for each simulated step.
 
+The composer offers public Exa search for standalone Simple and Research
+messages when the profile is available. The server validates the same choice,
+pins it to the message ID and checks MCP endpoint holds before accepting
+another invocation after a failure. OS Monitoring identifies the pool, stage
+and owning process for each live or retained MCP hold.
+
 One workspace server owns a state root and accepts one active invocation at a
 time. This bounds admission within that workspace. A restart keeps earlier
 transcripts and reports interrupted work without replay. Durable holds or

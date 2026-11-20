@@ -827,10 +827,13 @@ def make_server(manager, port=8765, *, workspace=None):
     return ThreadingHTTPServer(("127.0.0.1", port), Handler)
 
 
-def serve_workspace(config_path, port=8765, *, sim_haiku=False):
+def serve_workspace(config_path, port=8765, *, sim_haiku=False, web_search_provider=None):
     from .ui_workspace import Workspace
 
-    workspace = Workspace(load_runtime_config(config_path), sim_haiku=sim_haiku)
+    config = load_runtime_config(config_path)
+    if web_search_provider:
+        config = config.model_copy(update={"web_search_provider": web_search_provider})
+    workspace = Workspace(config, sim_haiku=sim_haiku)
     try:
         with make_server(None, port, workspace=workspace) as server:
             print(f"PolyInference workspace: http://localhost:{server.server_port}", flush=True)

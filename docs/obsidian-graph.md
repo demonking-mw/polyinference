@@ -26,13 +26,20 @@ Reserved for future modules: `#8E7047` (bronze) and `#7EAB29` (lime).
 | Inference and retry docs | `path:/^docs\/(guides|modules)\// file:(inference OR endpoint OR retry OR fallback)` |
 | General agents | `path:"docs/modules/general-agents.md"` |
 | Default cloud model | `path:"docs/guides/cloud-codex-default.md"` |
+| ChatGPT Search MCP setup | `path:"docs/guides/chatgpt-search-mcp-setup.md"` |
+| Queue selection implementation guide | `file:2026-11-19-scheduler-queue-selection` |
 | Scheduler designs and audit | `path:"docs/temporary/" file:scheduler` |
 | MCP module and setup | `path:"docs/modules/mcp.md"` |
 | MCP design and acceptance | `path:"design-docs/simplified-os/boundary/mcp.md"` |
 | MCP tester instructions | `path:"docs/temporary/investigations/" file:mcp-tester-handoff` |
+| Agent MCP integration and long waits | `path:"docs/temporary/investigations/" file:agent-mcp-integration` |
+| MCP concurrency fixtures | `path:"docs/temporary/investigations/" file:mcp-pool-contention` |
+| MCP implementation qualification | `path:"docs/temporary/investigations/" file:mcp-implementation-qualification` |
+| Standalone ChatGPT CLI trace | `path:"docs/temporary/investigations/" file:standalone-chatgpt-cli` |
 | MCP handoff review | `path:"docs/temporary/investigations/" file:mcp-handoff-review` |
 | MCP design and first-release questions | `path:"docs/temporary/proposals/" file:mcp` |
-| Built-in web search brief | `path:"docs/temporary/proposals/" file:mcp-default-web-search` |
+| Built-in web search implementation guide | `path:"docs/temporary/proposals/" file:mcp-default-web-search` |
+| ChatGPT web Search provider history | `path:"docs/temporary/proposals/" file:chatgpt-web-search` |
 | Workspace UI design | `path:"docs/temporary/proposals/" file:chat-workspace` |
 | Run reports | `path:"docs/temporary/investigations/" file:(run OR minecraft OR workspace-research)` |
 

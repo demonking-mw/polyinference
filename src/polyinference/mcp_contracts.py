@@ -153,6 +153,7 @@ class VerifiedToolEvidence(Wire):
     effects: Literal["none", "known", "unknown"]
     result: dict[str, JsonValue] | None = None
     remote_ref: Identifier | None = None
+    failure_code: Identifier | None = None
 
 
 class ObservationRef(Wire):

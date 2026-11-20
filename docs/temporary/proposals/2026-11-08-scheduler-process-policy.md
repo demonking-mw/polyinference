@@ -59,7 +59,9 @@ for actual concurrent resource distribution.
 
 ### 2.3 Order process admission by importance, time sensitivity and aging
 
-Retain the illustrative starting ranking:
+The later queue implementation handoff in `docs/temporary/proposals/2026-11-19-scheduler-queue-selection.md` supersedes the illustrative score below for its managed profile. Time sensitivity orders service and the OS distributes permitted quality by importance.
+
+Earlier illustrative starting ranking:
 
 **Score = 2P + T + floor(eligible process-wait seconds / 30).**
 

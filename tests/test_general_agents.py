@@ -81,6 +81,73 @@ async def test_simple_graph_uses_v1_journal_and_replays(tmp_path, monkeypatch):
     assert not (tmp_path / "unused").exists()
 
 
+@pytest.mark.parametrize("batch", [False, True])
+def test_public_search_launch_and_replay(tmp_path, monkeypatch, capsys, mcp_extra, batch):
+    import json
+    import sys
+
+    from mcp_support import config
+    from test_builtin_web_search import search_peer
+
+    from polyinference import cli
+
+    cfg = config(tmp_path, enable=False).model_copy(update={"max_workers": 4, "role_bindings": {
+        "general": "local", "local": "local", "cloud": "cloud"},
+        "cloud": Endpoint(model="cloud-fixture", inference_location="cloud")})
+    peer = search_peer()
+    peer.install(monkeypatch)
+    answers = []
+    url = "https://peps.python.org/pep-0618/"
+
+    async def generate(self, messages, *_args, **_kwargs):
+        context = str(messages)
+        if url in context:
+            reply = '{"final":"' + url + '"}'
+        elif "Available search:" in context:
+            reply = '{"lookup":"zip strict"}'
+        elif "Research task:" in context:
+            reply = '{"questions":["local"]}'
+        else:
+            reply = '{"final":"local"}'
+        answers.append(reply)
+        return {"text": reply, "model": "fixture", "usage": {"total_tokens": 5}}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+
+    path = tmp_path / "config.json"
+    path.write_text(cfg.model_dump_json())
+    if batch:
+        manifest = tmp_path / "batch.json"
+        manifest.write_text(json.dumps([
+            dict(id="web", design="simple", task="search", task_classification="public"),
+            dict(id="empty", design="simple", task="search", task_classification="public", documents={}),
+            dict(id="project", design="simple", task="search"),
+            dict(id="research", design="research", task="search", documents={"local": "local"}),
+        ]))
+        argv = ["run-agents", str(path), str(manifest)]
+    else:
+        argv = ["run-agent", str(path), "simple", "search", "--task-classification", "public"]
+    monkeypatch.setattr(sys, "argv", ["polyinference", *argv])
+    monkeypatch.setattr(cli, "load_saved_credentials", lambda: None)
+
+    def launch():
+        cli.main()
+        result = json.loads(capsys.readouterr().out)
+        if batch:
+            assert [row["answer"] for row in result[:3]] == [url, "local", "local"]
+            assert result[3]["status"] == "completed"
+        else:
+            assert result["answer"] == url
+        return result
+
+    first = launch()
+    assert peer.methods().count("tools/call") == 1
+    peer.requests.clear()
+    answers.clear()
+    assert launch() == first
+    assert not peer.requests and not answers
+
+
 async def test_multi_level_rejects_unverified_role_placement(tmp_path):
     endpoint = Endpoint(model="fixture", base_url="http://fixture/v1", protocol="chat")
     config = RuntimeConfig(repository=str(tmp_path / "unused"), state_directory=str(tmp_path / "state"),
@@ -250,3 +317,122 @@ async def test_batch_shares_one_kernel_and_isolates_corpora_and_replay(tmp_path,
         assert len({k for k, _, _ in records.scan("runtime/capability/sources.lookup.")}) == 4
     finally:
         records.db.close()
+
+
+@pytest.mark.parametrize("ceiling", ["project", "restricted"])
+async def test_research_search_keeps_result_floor_through_report(tmp_path, monkeypatch, mcp_extra, ceiling):
+    import json
+    import sys
+
+    from mcp_support import ROOT, config
+
+    from polyinference.contracts import DataPolicy
+
+    mcp = json.loads((ROOT / "examples/mcp-search.v1.json").read_bytes())["mcp"]
+    mcp["servers"]["fixture"]["argv"] = [sys.executable, str(ROOT / "examples/mcp_search_server.py")]
+    mcp["tools"]["web.search"]["result_classification"] = "restricted"
+    cfg = config(tmp_path, servers=mcp["servers"], tools=mcp["tools"]).model_copy(update={
+        "cloud": Endpoint(model="cloud", inference_location="cloud"),
+        "role_bindings": {"cloud": "cloud", "local": "local"},
+        "data_policy": DataPolicy(policy_ref="grant/run", maximum_classification=ceiling,
+            allowed_inference_locations=["local", "cloud"], allowed_destination_classes=["local", "cloud"]),
+    })
+    turns = []
+
+    async def generate(self, messages, *_args, **_kwargs):
+        turns.append(self.endpoint.model)
+        if len(turns) == 1:
+            reply = '{"questions":["opening time"]}'
+        else:
+            assert "fixture/field-guide" in str(messages)
+            reply = "09:00 [fixture/field-guide]"
+        return {"text": reply, "model": self.endpoint.model, "usage": {"total_tokens": 5}}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    options = dict(simple_search_tool="web.search", task_classification="public", tool_egress={
+        "web.search": dict(server="fixture", principal="fixture-search", max_classification="public")})
+    if ceiling == "project":
+        with pytest.raises(ValueError, match="classification"):
+            await run_v1("research", cfg, "Find opening time", **options)
+        assert turns == ["cloud"]
+    else:
+        result = await run_v1("research", cfg, "Find opening time", **options)
+        assert result["artifact"]["classification"] == "restricted"
+        assert result == await run_v1("research", cfg, "Find opening time", **options)
+        assert len(turns) == 3
+
+
+def test_cli_research_reports_while_simple_agents_hold_other_pool(tmp_path, monkeypatch, capsys, mcp_extra):
+    import asyncio
+    import json
+    import sys
+
+    from mcp_support import config
+    from test_mcp_transport import Peer
+
+    from polyinference import cli
+
+    count = 3
+    schema = {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}
+    servers = {name: {"transport": "http", "url": f"http://127.0.0.1:{port}/mcp",
+                      "principal": name, "pool": name, "capacity": capacity}
+               for name, port, capacity in [("slow", 31401, count), ("quick", 31402, 1)]}
+    aliases = {name: {"server": name, "remote": "search", "version": 1, "effect_class": "read",
+                      "input_schema": schema, "max_classification": "public"} for name in servers}
+    cfg = config(tmp_path, servers=servers, tools=aliases).model_copy(update={
+        "max_workers": count + 1, "role_bindings": {"general": "local", "local": "local", "cloud": "cloud"},
+        "cloud": Endpoint(model="cloud", inference_location="cloud", max_inflight=1),
+    })
+    peer = Peer(schema=schema, remote="search")
+    peer.install(monkeypatch)
+    all_waiting = asyncio.Event()
+    reported = asyncio.Event()
+    waiting = 0
+
+    async def on_call(msg):
+        nonlocal waiting
+        if msg["params"]["arguments"]["query"] == "slow":
+            waiting += 1
+            if waiting == count:
+                all_waiting.set()
+            try:
+                await asyncio.wait_for(reported.wait(), 10)
+            finally:
+                waiting -= 1
+        else:
+            await asyncio.wait_for(all_waiting.wait(), 10)
+
+    peer.on_call = on_call
+
+    async def generate(self, messages, *_args, **_kwargs):
+        context = str(messages)
+        if "Research task:" in context:
+            reply = '{"questions":["quick"]}'
+        elif "Answer using the findings and their search evidence" in context:
+            assert waiting == count and "Echo: fixture" in context
+            reported.set()
+            reply = "Independent report"
+        elif "Extract only claims" in context:
+            assert waiting == count and "Echo: fixture" in context
+            reply = "Independent finding"
+        elif "Echo: fixture" in context:
+            reply = '{"final":"slow answer"}'
+        else:
+            reply = '{"lookup":"slow"}'
+        return {"text": reply, "model": self.endpoint.model, "usage": {"total_tokens": 5}}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    manifest = []
+    for idx, (design, alias) in enumerate([("simple", "slow")] * count + [("research", "quick")]):
+        manifest.append({"id": f"agent-{idx}", "design": design, "task": "Use the selected search",
+                         "search_tool": alias, "task_classification": "public",
+                         "tool_egress": {alias: dict(server=alias, principal=alias, max_classification="public")}})
+    path, batch = tmp_path / "config.json", tmp_path / "batch.json"
+    path.write_text(cfg.model_dump_json())
+    batch.write_text(json.dumps(manifest))
+    monkeypatch.setattr(cli, "load_saved_credentials", lambda: None)
+    monkeypatch.setattr(sys, "argv", ["polyinference", "run-agents", str(path), str(batch)])
+    cli.main()
+    rows = json.loads(capsys.readouterr().out)
+    assert [row["answer"] for row in rows] == ["slow answer"] * count + ["Independent report"]
+    assert peer.methods().count("tools/call") == count + 1

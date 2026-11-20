@@ -5,8 +5,10 @@ later with `venv`/`pip`, Git and Bash. Native Windows does not run the POSIX
 runtime. In WSL, install and run the tools inside Linux; keep source and state
 on the Linux filesystem and enter Linux paths in the UI.
 
-For agent MCP tools, install the optional `mcp` extra in your runtime
-environment. The independent Echo test fixture also needs Node 24.
+The standard install includes the Python `mcp` extra and a public web
+search provider. Run `python examples/builtin_web_search.py "Python zip strict"`
+to try it without credentials. Simple and Research can use the same profile
+for explicitly public tasks with omitted documents. The independent Echo test fixture uses Node 24.
 Setup and smoke-test commands are in the MCP module (`docs/modules/mcp.md`)
 and tester instructions (`docs/temporary/investigations/2026-11-18-mcp-tester-handoff.md`).
 

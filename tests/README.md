@@ -17,7 +17,7 @@ need separately stated checks. Update affected docs and FIXES.md with every fix.
 | [test_contracts.py](test_contracts.py) | Packaged wire/schema invariants. |
 | [test_costs.py](test_costs.py) | Usage/pricing estimates and aggregation. |
 | [test_endpoints.py](test_endpoints.py) | Endpoint transport, admission, routing and concurrency. |
-| [test_general_agents.py](test_general_agents.py) | Four scripted LangGraph flows and all four OS V1 journal/replay paths with a disposable graph saver. |
+| [test_general_agents.py](test_general_agents.py) | Graph roles, OS V1 journal/replay, mixed-batch search selection and Research evidence classification. |
 | [test_history.py](test_history.py) | Shared snapshot archives, retention and failure isolation. |
 | [test_http_integration.py](test_http_integration.py) | Complete coding workflow over real local HTTP fixtures. |
 | [test_in_place_repository.py](test_in_place_repository.py) | Git setup, verified integration, concurrent/serial worktrees, source reuse and retained current-source review evidence. |
@@ -27,6 +27,7 @@ need separately stated checks. Update affected docs and FIXES.md with every fix.
 | [test_mcp_base_install.py](test_mcp_base_install.py) | Optional SDK loading and configuration errors in a base environment. |
 | [test_mcp_everything.py](test_mcp_everything.py) | Pinned independent Echo peer over stdio and loopback HTTP through the real broker. |
 | [test_mcp_transport.py](test_mcp_transport.py) | MCP grants, labelled checkpoint replay, endpoint and conflict holds, recovery, deferral, cancellation and one-slot inference progress. |
+| [test_builtin_web_search.py](test_builtin_web_search.py) | Packaged profile resolution, SDK authority, wire fingerprint, ranked result limits, replay and terminal versus unresolved errors. |
 | [test_model_retries.py](test_model_retries.py) | Durable bounded retries, accounting and recovery composition. |
 | [test_model_fallback.py](test_model_fallback.py) | Availability routing/window/restart, trusted native continuation, callback replay and original resource guards. |
 | [test_four_repairs.py](test_four_repairs.py) | Corrected error lifecycle/replay, independent context units/counters/priorities, focused diagnosis authority/search novelty and actual linked source recovery. |
@@ -49,7 +50,7 @@ need separately stated checks. Update affected docs and FIXES.md with every fix.
 | [test_ui_agents.py](test_ui_agents.py) | Coding task/review/history projections. |
 | [test_ui_frontend.py](test_ui_frontend.py) | Python wrapper invoking supported Node frontend checks. |
 | [test_ui_os.py](test_ui_os.py) | Generic OS snapshot/inspection projections. |
-| [test_ui_workspace.py](test_ui_workspace.py) | Loopback workspace, role selection, real OS journal observations with scripted inference, idempotent Send, and retained holds across restart. |
+| [test_ui_workspace.py](test_ui_workspace.py) | Loopback workspace, role selection, real OS journal observations with scripted inference, idempotent Send, public Research search, and visible MCP holds after lost discovery. |
 | [test_user_briefs.py](test_user_briefs.py) | Durable notifications and evidence-based senior briefs. |
 | [test_workspace_outputs.py](test_workspace_outputs.py) | Declared output/source precedence and dependency environments. |
 | [ui_start.test.cjs](ui_start.test.cjs) | UI JavaScript launch/snapshot/inspection, direct Resume, optional persistent instructions, request replay, progress, guards and stale replies. |

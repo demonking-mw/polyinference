@@ -8,6 +8,14 @@ See `docs/modules/mcp.md` for the current setup and API, and
 
 **Engineering handoff, 18 November.** The four design decisions are closed. The handoff fixtures below are required for implementation sign-off. The [handoff review](../../../docs/temporary/investigations/2026-11-18-mcp-handoff-review.md) records the original findings.
 
+The November 19 built-in search profile uses the same broker. It registers
+a query-only public schema, compares the bundled Draft 7 descriptor during
+discovery, maps the validated arguments before dispatch, and retains both
+raw evidence and a bounded normalized observation. Launch policy belongs
+to the agent application or SDK host. Simple and Research select the profile
+for public, document-free launches. Research binds each query to its completed
+planning turn and resolves labelled receipts at extraction and reporting. See `docs/modules/mcp.md` for the shipped interface.
+
 ## What to ship
 
 An agent running on PolyInference can ask for a granted tool by name and receive an observation. The kernel spends ordinary host compute on validation, I/O, waiting, recovery and wakeup. Only an explicit model operation enters inference admission. Implement the agent-facing call and the OS's outbound MCP client together. Present built-in tools through the same process-bound interface. The first deployment uses one active kernel owner and one journal for the participating agents, as in the batch CLI. An installation-wide daemon, arbitrary external clients attaching to the kernel and cross-kernel scheduling are outside this version.
@@ -186,7 +194,7 @@ Verify exact canonical schema equality and retain the catalog digest. Use JSON S
 | Limit | Initial setting and behavior |
 | --- | --- |
 | Admission | One FIFO queue per configured pool, shared across aliases and server profiles in the kernel. Capacity defaults to 1, allowed 1–32. Queue limit 64 per pool. Reject mismatched capacities for the same pool. Full queue gives a known-unsent `queue_full`. |
-| Wall time | 10 seconds for setup/discovery, 60 seconds from enqueue to tool reply, each clipped to the original process/account deadline. No retry or restart resets either cutoff. |
+| Wall time | Queueing, discovery and reply share the original process/account deadline. Persist its monotonic projection and recheck its absolute authority boundary while waiting. Restart reuses the persisted projection in the same verifiable clock domain. Queued legacy rows keep their original UTC cutoff. |
 | Payload and catalog | 64 KiB canonical arguments, 1 MiB decoded response or individual frame, 1 MiB total response stream per request, 64 text blocks, 32 catalog pages and 1,024 descriptors. Enforce while reading. Bound JSON nesting to 32. |
 | Retention | Store accepted full content as a scoped immutable artifact, return up to 8 KiB of untrusted context by default. For artifact chunk I/O limit decoded bytes to 32 KiB per call and honor any smaller existing artifact/OS limit. Cap diagnostic stderr at 8 KiB per server without blocking protocol input. |
 | Rates and costs | Count each accepted logical call against the existing step allowance once. Track tool attempts, elapsed time and bytes separately from inference tokens. V1 enforces capacity and queue size. Reject configurations requiring rate-window or monetary guarantees. |
@@ -351,9 +359,9 @@ Use the existing `OperationResult` fields. Pre-send denial/expiry maps to denied
 
 On reopen fence the old owner and reconstruct all tool and control holds before admission. Resolve saved terminal receipts locally. Register a trusted reconciliation handler per tool alias and a control-evidence verifier per server profile. Give either the retained owner record, original principal, request fingerprint and any remote reference. For a write also supply its stored external key. Only evidence identifying that exact exchange and establishing the relevant termination or effects can settle its holds. A verified signed callback, a previously recorded matching terminal reply or an operator-imported provider receipt verified by the pinned adapter can settle offline. A timeout, expired session, missing remote record or operator assertion cannot.
 
-For an active probe, v1 permits one read-only status exchange per explicit Resume, with a 10-second cutoff. Pin its evidence endpoint and principal in the trusted server profile and charge its actual configured physical pool. Permit a separate status pool only for independently provisioned capacity. Aliases sharing a backend limit use the same pool. Claim a free slot and persist a distinct control record linked to the original hold before sending. Permit only this evidence collection under the uncertainty barrier. A lost probe retains its own hold. If no authorized slot or evidence source is available, return unresolved immediately with the held owner, stage and pool. Submit zero probes, keep all applicable endpoint and conflict holds, and allow later matching evidence to settle them. Apply this rule to discovery and tool calls alike. Reinitialization and session cleanup also respect actual endpoint capacity.
+For an active probe, v1 permits one read-only status exchange per explicit Resume, bounded by the configured `tuning.response_recovery_seconds`. Pin its evidence endpoint and principal in the trusted server profile and charge its actual configured physical pool. Permit a separate status pool only for independently provisioned capacity. Aliases sharing a backend limit use the same pool. Claim a free slot and persist a distinct control record linked to the original hold before sending. Permit only this evidence collection under the uncertainty barrier. A lost probe retains its own hold. If no authorized slot or evidence source is available, return unresolved immediately with the held owner, stage and pool. Submit zero probes, keep all applicable endpoint and conflict holds, and allow later matching evidence to settle them. Apply this rule to discovery and tool calls alike. Reinitialization and session cleanup also respect actual endpoint capacity.
 
-On shutdown withdraw unsent tools, drain sent exchanges for up to 10 seconds and persist unresolved holds. Preserve original budgets, deadlines, immutable historical outcomes and cancellation fences.
+On shutdown withdraw unsent tools, drain sent exchanges within the configured host grace in `tuning.native_shutdown_seconds`, and persist unresolved holds. Preserve original budgets, deadlines, immutable historical outcomes and cancellation fences.
 
 ### Recovery at the graph boundary
 
@@ -377,6 +385,14 @@ reinsert the same operation under the new owner generation. Do not pass an
 unfinished ordinary effect to today's settled-only hibernate method.
 
 ## Scheduler contract
+
+The dispatch selector scans durable FIFO order for an eligible attached
+driver. A busy canonical session, held discovery, session retirement or
+occupied shared provider owner can block its own ticket. The broker still
+compares the selected pool, process, eligibility and permit revisions
+before any tool or discovery packet. Host-owned shared claims for the
+account-backed search profile add a mutex across kernel journals. Only
+the installed verifier can resolve its remote write disposition.
 
 MCP ships independently of the standalone scheduler. Standalone mode treats a runnable process as eligible under current OS rules. Managed mode adds the scheduler's versioned eligibility gate to the same dispatch transaction. The scheduler may request only run, wait or preempt for one process. The kernel owns FIFO, scarce resources, conflict permits, credentials, dispatch and settlement.
 

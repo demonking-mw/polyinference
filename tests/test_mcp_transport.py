@@ -4,6 +4,7 @@ import asyncio
 import base64
 import json
 import sys
+from datetime import timedelta
 
 import httpx
 import pytest
@@ -12,7 +13,7 @@ from mcp_support import ROOT, client, config, process
 from polyinference.contracts import DataPolicy, ProgramRef
 from polyinference.general_agents.os_v1 import V1AgentIO, _invoke
 from polyinference.mcp_contracts import VerifiedToolEvidence
-from polyinference.primitives import canonical, digest
+from polyinference.primitives import canonical, digest, now
 from polyinference.runtime.kernel import KernelRuntime
 from polyinference.runtime.processes import request_resume
 
@@ -647,6 +648,115 @@ async def test_sessions_share_one_physical_capacity_three(tmp_path, monkeypatch,
     finally:
         release.set()
         await runtime.close()
+
+
+@pytest.mark.parametrize(("wall_seconds", "elapsed_seconds"), [(100, 10), (-3600, 100)])
+async def test_queue_and_sent_tool_expire_on_the_same_bound(
+        tmp_path, monkeypatch, mcp_extra, wall_seconds, elapsed_seconds):
+    from polyinference.runtime import mcp_deadline
+
+    wall, elapsed = now(), 0
+    monkeypatch.setattr(mcp_deadline, "now", lambda: wall)
+    monkeypatch.setattr(mcp_deadline, "monotonic_ns", lambda: elapsed * 1_000_000_000)
+    peer = Peer()
+    peer.install(monkeypatch)
+    sent, release = asyncio.Event(), asyncio.Event()
+
+    async def arrived(_):
+        sent.set()
+        await release.wait()
+
+    peer.on_call = arrived
+    settings = http_config(tmp_path)
+    settings = settings.model_copy(update={"limits": settings.limits.model_copy(update={"max_wall_time_ms": 90_000})})
+    runtime = KernelRuntime(settings)
+    tasks = []
+    try:
+        await runtime.open()
+        for pid in ("sent", "queued"):
+            process(runtime, pid, ["test.echo"])
+        tasks.append(asyncio.create_task(client(runtime, "sent").call(
+            "test.echo", {"message": "sent"}, step="run")))
+        await asyncio.wait_for(sent.wait(), 2)
+        tasks.append(asyncio.create_task(client(runtime, "queued", invocation="queued").call(
+            "test.echo", {"message": "queued"}, step="run")))
+
+        async def observe_queue():
+            while not runtime.records.get("mcp/pool/endpoint")[1]["queue"]:
+                await asyncio.sleep(0)
+
+        await asyncio.wait_for(observe_queue(), 2)
+        wall += timedelta(seconds=wall_seconds)
+        elapsed = elapsed_seconds
+        active, waiting = await asyncio.wait_for(asyncio.gather(*tasks), 2)
+        assert active.state == "uncertain"
+        assert (waiting.state, waiting.execution_termination, waiting.error_code) == ("failed", "not_started", "deadline")
+        assert peer.methods().count("tools/call") == 1
+        assert len(runtime.records.get("mcp/pool/endpoint")[1]["holds"]) == 1
+    finally:
+        release.set()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await runtime.close()
+
+
+async def test_mcp_can_spend_more_than_an_hour_under_the_original_deadline(tmp_path, monkeypatch, mcp_extra):
+    from polyinference.runtime import mcp_deadline
+
+    wall, elapsed = now(), 0
+    monkeypatch.setattr(mcp_deadline, "now", lambda: wall)
+    monkeypatch.setattr(mcp_deadline, "monotonic_ns", lambda: elapsed * 1_000_000_000)
+    peer = Peer()
+    peer.install(monkeypatch)
+
+    async def delayed_discovery(_):
+        nonlocal wall, elapsed
+        wall += timedelta(seconds=80)
+        elapsed += 80
+
+    async def delayed_reply(_):
+        nonlocal wall, elapsed
+        wall += timedelta(hours=1)
+        elapsed += 3600
+
+    peer.on_list = delayed_discovery
+    peer.on_call = delayed_reply
+    settings = http_config(tmp_path)
+    settings = settings.model_copy(update={"limits": settings.limits.model_copy(update={"max_wall_time_ms": 7_200_000})})
+    runtime = KernelRuntime(settings)
+    try:
+        await runtime.open()
+        process(runtime, "long", ["test.echo"])
+        result = await asyncio.wait_for(client(runtime, "long").call(
+            "test.echo", {"message": "one hour"}, step="run"), 2)
+        assert result.state == "succeeded" and elapsed == 3680
+        row = runtime.records.get("mcp/call/" + result.operation_id)[1]
+        assert row["cutoff"] == row["deadline"]
+        discovery = runtime.records.get(row["discovery"])[1]
+        assert discovery["monotonic_cutoff_ns"] == row["monotonic_cutoff_ns"]
+        assert discovery["cutoff"] == row["cutoff"]
+        assert peer.methods().count("tools/call") == 1
+        assert not runtime.records.get("mcp/pool/endpoint")[1]["holds"]
+    finally:
+        await runtime.close()
+
+
+def test_saved_mcp_clock_keeps_its_remaining_budget_or_expires(monkeypatch):
+    from polyinference.runtime import mcp_deadline
+
+    wall, elapsed = now(), 0
+    monkeypatch.setattr(mcp_deadline, "now", lambda: wall)
+    monkeypatch.setattr(mcp_deadline, "monotonic_ns", lambda: elapsed * 1_000_000_000)
+    monkeypatch.setattr(mcp_deadline, "clock_domain", lambda: "same-boot")
+    original = mcp_deadline.MCPDeadline.start(wall + timedelta(hours=2)).fields()
+    elapsed = 3600
+    wall -= timedelta(hours=1)
+    assert mcp_deadline.MCPDeadline.load(original).remaining() == 3600
+    monkeypatch.setattr(mcp_deadline, "clock_domain", lambda: "rebooted")
+    assert mcp_deadline.MCPDeadline.load(original).remaining() == 0
+    previous_enqueued = wall + timedelta(hours=1)
+    previous_cutoff = previous_enqueued + timedelta(seconds=60)
+    legacy = {"cutoff": previous_cutoff.isoformat(), "enqueued_at": previous_enqueued.isoformat()}
+    assert mcp_deadline.MCPDeadline.load(legacy).remaining() == 60
 
 
 @pytest.mark.parametrize("payload", [

@@ -58,10 +58,10 @@ scheduling. The proposed scheduler only requests run, wait or preemption for
 individual processes. Preserve original authority and evidence. This is
 repository guidance; it installs no runtime hook or automation.
 
-## Retained checklist refreshed 2026-11-18
+## Retained checklist refreshed 2026-11-20
 
-Source revision is `66a9bd33` on `feature/mcp` from `docs/project-memory.md`.
-Reviewed on 2026-11-18.
+Source revision is `85e1f30` on `feature/mcp` from `docs/project-memory.md`.
+Reviewed on 2026-11-20.
 
 ### Project knowledge to retain
 
@@ -99,6 +99,10 @@ documented in the runtime boundary's Resume guide.
 The standard application Cloud binding is GPT‑6.1 Sol through the ChatGPT
 Codex subscription. The Haiku simulation changes only the local binding.
 See `docs/guides/cloud-codex-default.md`.
+
+The standard install includes the MCP extra. Public Simple and Research tasks without
+supplied documents can select anonymous Exa search. General SDK hosts
+enable the profile and grant its process capability and public egress.
 
 Before work read the complete fix history. Update all affected documentation and
 the history in the same task. Maintain one primary guide per module and one

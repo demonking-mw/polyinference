@@ -30,10 +30,13 @@ before submitting each turn. See `docs/guides/cloud-codex-default.md`.
 - **Chat** has the agent and model pickers beside the composer. Simple uses
   either a compatible local or cloud model. Supervisor, Research, and Writer
   each show a field for their local and cloud roles. The composer previews
-  permitted destinations for prompts and excerpts. Research looks up only
-  the documents you attach.
+  permitted destinations for prompts and excerpts. For a standalone public message in Simple or
+  Research, select **Allow public web search via Exa** to send search queries.
+  Attaching documents or including a previous exchange selects the private
+  corpus path. An operator can disable the public option in the configuration.
 - **OS Monitoring** shows the whole workspace without selecting an invocation.
   It shows current capacity and live reservations and waiters, retained holds,
+  the MCP pool and owner for retained tool or discovery exchanges,
   process and operation totals, and provider-reported tokens across retained
   records. It labels missing reports and unavailable provider quotas.
 - **Agent Monitoring** shows sortable process rows and recorded model
