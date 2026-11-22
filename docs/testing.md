@@ -24,6 +24,10 @@ and adversarial execution schedules. It covers provider protocols, workspace
 contracts, setup/branch handling, brokered tools, publication/replay, steering,
 UI exports and cost accounting without requiring live provider credentials.
 
+The model retry, native worker and fallback suites cover snapshot-only native
+failures, clean scratch across turns, retention of uncertain workspace and
+callback holds, and release replay after a journal fault.
+
 Historical OS validation includes agent/UI/provider regressions, the four-worker
 drain/replan scenario, restart recovery and a small Codex coding run on macOS.
 Those results and platform limits are recorded in the

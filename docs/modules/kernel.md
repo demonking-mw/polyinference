@@ -34,6 +34,13 @@ Warnings are stored under runtime/warning/cloud-agent-timeout/ and sent to Pytho
 logging; they do not change effect/process status or authorize replacement.
 Completion receipts store artifact references, not duplicate response bodies. Unknown work keeps reservations; strict effects block dispatch, while explicitly isolated query-only computation is separately accounted for;
 unsupported recovery is a bounded failure, never an inferred remote stop.
+The native finalizer verifies provider disposition, input integrity and brokered
+callbacks before recording a completion receipt. A verified stop with an
+unauthorized write confined to an operation-owned directory produces
+`NativeWorkspaceViolation`. The receipt keeps diagnostics and verified usage.
+Publication releases inference capacity atomically and replay returns the same
+failure. Modified managed or retained views, unverified scans and unsettled
+callbacks keep the relevant holds for reconciliation.
 An enabled `mcp` block loads the optional broker under the coordinator lease.
 It pins the catalog, creates a journal namespace, restores tool and control
 owners, and charges remote steps before pool admission. Resume uses pinned

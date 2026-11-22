@@ -66,7 +66,10 @@ requests. After three younger token-fit bypasses, protect the oldest
 qualified waiter while existing owners drain. Kernel-owned native jobs retain
 the reservation until the result and release commit together. A durable
 terminal reply lets startup finish accounting and publication without
-resubmitting. Acceptance cases and the remaining managed scheduling proposal
+resubmitting. A stopped job with a verified violation confined to its disposable
+input directory follows that receipt path as a non-retryable failure. Reported
+usage is retained and generated text is suppressed. Acceptance cases and the
+remaining managed scheduling proposal
 are in `docs/temporary/proposals/2026-11-19-scheduler-queue-selection.md`.
 
 ## Verification and related reading

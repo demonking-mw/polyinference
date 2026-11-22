@@ -62,6 +62,7 @@ repository guidance; it installs no runtime hook or automation.
 
 Source revision is `85e1f30` on `feature/mcp` from `docs/project-memory.md`.
 Reviewed on 2026-11-20.
+Verified against the working-tree checklist at HEAD `46493b8` on 2026-11-22.
 
 ### Project knowledge to retain
 

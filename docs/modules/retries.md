@@ -28,6 +28,9 @@ CompletedBudgetExceeded, not output adaptation; cloud per-call token caps are pr
 
 - Never blindly retry uncertain execution or effectful native jobs; trusted terminal
   thread continuation preserves completed receipts.
+- `NativeWorkspaceViolation` ends the attempt. Retry, fallback, response repair
+  and linked model recovery require a recoverable outcome. A later independent
+  authorized operation gets its own native input directory when it uses scratch.
 - OS retry allowance is distinct from explicit application recovery allowance.
 - Remeasure feedback; preserve routing, grants, trust, limits and finishing reserves.
 - Grammar repair/task decomposition remain caller policy. Generic smaller-output

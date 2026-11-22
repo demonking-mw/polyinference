@@ -287,6 +287,9 @@ not cover the later provider's enclosing-repository trigger.
 | [FIX-0251](#fix-0251) | 2026-11-20 | Add the ChatGPT Search MCP setup route |
 | [FIX-0252](#fix-0252) | 2026-11-20 | Use the caller's deadline for MCP tool exchanges |
 | [FIX-0253](#fix-0253) | 2026-11-20 | Remove the MCP-only prompt approval hook |
+| [FIX-0254](#fix-0254) | 2026-11-20 | Verify the MCP deadline fix and the open native snapshot regression |
+| [FIX-0255](#fix-0255) | 2026-11-20 | Refine the native snapshot settlement proposal |
+| [FIX-0256](#fix-0256) | 2026-11-20 | Settle verified disposable native workspace violations |
 
 
 ## Entry template
@@ -11941,3 +11944,149 @@ focused Pytest and Ruff commands could not start because neither the WSL nor
 Windows Python environment has those test dependencies installed. No live
 ChatGPT request ran; current provider availability and account acceptance
 remain outside this change.
+
+<a id="fix-0254"></a>
+
+## FIX-0254 — 2026-11-20 — Verify the MCP deadline fix and the open native snapshot regression
+
+Status: investigation. No implementation changed. Follows
+[FIX-0239](#fix-0239), [FIX-0250](#fix-0250) and [FIX-0252](#fix-0252).
+
+The 20 November MCP qualification recorded inconsistent queue and reply expiry
+after a WSL wall-clock step and a separate native inference regression. In
+`46493b8`, the MCP broker uses the same persisted monotonic budget and original
+authority cutoff for queue, discovery and reply. FIX-0252 covers that issue.
+
+The OS native finalizer still combines changes to the disposable snapshot and
+managed roots. A terminal `NativeJobStopped` accompanied by a snapshot write
+becomes `UnknownExecution` and then `UncertainEffect`. The caller must
+reconcile, and the inference reservation stays held. The existing test expects
+a failed result after one submission and release of the reservation. Keep
+verified provider termination distinct from workspace integrity. Section E1 of
+`docs/temporary/proposals/2026-11-19-scheduler-queue-selection.md` remains a proposal.
+
+In WSL, both targeted MCP deadline tests passed. The existing
+`test_native_retries_only_before_any_brokered_effect[unbrokered]` reproduced
+the `UncertainEffect` failure. These were offline tests. The MCP and inference
+module guides, setup, usage, configuration, design and task documents already
+describe the shipped timing and open regression. The note tree and Obsidian
+routes are unchanged. Documentation generation and check covered 453 files,
+222 notes and 221 parent links. The Obsidian graph and whitespace checks passed.
+The retained checklist matched `docs/project-memory.md` when read back from
+`AGENTS.md`.
+
+<a id="fix-0255"></a>
+
+## FIX-0255 — 2026-11-20 — Refine the native snapshot settlement proposal
+
+Status: proposal. No implementation changed. Refines [FIX-0250](#fix-0250)
+using the regression in [FIX-0254](#fix-0254).
+
+The original no-workspace fixture uses scratch shared by turns of one process.
+A successful terminal result also reproduces the issue because the kernel's
+post-turn validation raises a `NativeJobStopped` that its own adapter handler
+catches. In that handler, a scan error can reach the generic failure path.
+The kernel owns the workspace and reservation decisions. It needs separate
+evidence of provider termination, the location of a violation and whether
+brokered effects have settled.
+
+Section E1 of `docs/temporary/proposals/2026-11-19-scheduler-queue-selection.md`
+now requires operation-owned scratch, a single post-turn scan outside the
+adapter handler, fencing for shared or unverified inputs and a durable
+non-retryable outcome for a proven local violation. Settle the result and
+release the reservation together through the existing transaction. The
+proposal calls out the separate contract decision for changes to managed roots.
+
+In the offline WSL run, the existing native receipt replay and callback-time
+uncertainty tests passed. Two terminal cases modifying only the native copy and
+two modifying a managed root failed because they observed `uncertain` where
+the existing test expects `failed`. The patch and its new acceptance cases
+remain proposed. The kernel, inference, workspace, MCP, install, settings and
+task guides still describe shipping behavior or already lead to E1. The
+proposal keeps its parent, graph group and reading route. The retained
+checklist in `AGENTS.md` matched `docs/project-memory.md`.
+Documentation generation and check covered 453 files, 222 notes and 221
+parent links. The Obsidian graph and whitespace checks passed.
+
+<a id="fix-0256"></a>
+
+## FIX-0256 — 2026-11-20 — Settle verified disposable native workspace violations
+
+Status: implemented. Follows [FIX-0237](#fix-0237), [FIX-0239](#fix-0239),
+[FIX-0254](#fix-0254) and [FIX-0255](#fix-0255).
+
+### Trigger and owning cause
+
+A native turn modified its own input directory and then returned or reported
+that the turn stopped. The kernel merged disposable and managed-root changes
+and converted both into unknown execution. The result could require
+reconciliation and hold the inference slot indefinitely. A later no-workspace
+turn also shared the original scratch directory.
+
+### Change and design principle
+
+The kernel gives no-workspace turns operation-owned scratch and verifies the
+disposable view, managed roots and any invoked callbacks after collecting the
+adapter outcome. A verified violation confined to the operation's directory
+produces `NativeWorkspaceViolation`, a confirmed stopped and non-retryable
+failure. The receipt preserves the diagnostic and available usage. It makes
+the generated response unavailable for delivery or linked model recovery.
+The existing native result transaction releases the inference reservation and
+startup replays the receipt under the original operation. The kernel preserves
+holds for managed or retained view changes, failed verification, unsettled
+callbacks and missing termination evidence. Provider disposition and the
+integrity of broker-owned state are independent facts.
+
+### Checks and limits
+
+The 124 focused WSL tests passed across native retries, fallback, workspace
+integrity, adapter events, runtime and MCP transport. They covered the original
+fixture, operation-owned scratch, terminal success and error, callback-time
+uncertainty, failed scans, an unsettled external callback, changed current and
+retired managed roots and a crash window after the receipt. Scoped Ruff passed.
+The complete WSL suite reported 887 passed, 9 failed and 2 skipped. All nine
+failures reproduced against an isolated archive of `46493b8`: the settings
+reference, wire schema, two public-search launch cases, two Everything
+transports, default token-limit parity, the replacement-driver deadline and
+initial setup check discovery. The native fix was verified with fixtures.
+
+The kernel, inference, retry and workspace guides, runtime boundary, test guide,
+task tracker and historical evidence describe the change. Setup, launch, usage,
+configuration, provider login and MCP tool guides retain their existing
+instructions because the patch changes native settlement without changing
+their interfaces. The note inventory and Obsidian routes remain current. The
+retained checklist in `AGENTS.md` was read back against `docs/project-memory.md`.
+Documentation generation and check covered 453 files, 222 notes and 221
+parent links. The Obsidian graph and whitespace checks passed.
+
+<a id="fix-0257"></a>
+
+## FIX-0257 — 2026-11-22 — Verify when the workspace launcher opens the OS
+
+Status: investigation only. No implementation or configuration changed.
+Related: [FIX-0197](#fix-0197), [FIX-0205](#fix-0205).
+
+### Trigger and owning path
+
+A launch question asked whether the v2 UI and the OS require separate
+commands. The workspace application serves the UI and owns the invocation
+lifetime. The general-agent adapter opens the kernel for execution.
+
+### Findings and design principle
+
+From the checkout, `./scripts/launch-v2.sh` serves the workspace on
+`http://localhost:8766` and opts into the Haiku stand-in. HTTP startup loads
+workspace state. After an accepted Send, the workspace worker calls the V1
+runner, which opens and closes an in-process kernel for that invocation.
+The OS needs no separate daemon command. The bundled launcher uses remote
+Haiku for the local role. A real local inference server for a custom
+workspace configuration has its own lifecycle.
+
+### Checks and limits
+
+Traced the launcher, CLI dispatch, HTTP server, workspace worker and V1
+runner. The launch, setup, UI, CLI, general-agent and configuration
+guides describe the existing interfaces. No note or graph route changed.
+The Obsidian preset and reading map check passed. Both project doc
+commands reached Git, which could not resolve the WSL working directory
+from this Windows session. No UI, kernel, or inference request was run.

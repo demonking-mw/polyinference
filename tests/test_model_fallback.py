@@ -39,13 +39,16 @@ def options():
     return {"retry_model": RetryModel(model="gpt-6.1-terra", reasoning_effort="high", fallback_calls=7)}
 
 
-async def test_native_reply_survives_a_failed_reservation_release(tmp_path, monkeypatch):
+@pytest.mark.parametrize("workspace_violation", [False, True])
+async def test_native_reply_survives_a_failed_reservation_release(tmp_path, monkeypatch, workspace_violation):
     runtime, request = await setup(tmp_path, protocol="codex_app_server", binding="cloud")
     config = runtime.config
     calls = []
 
-    async def generate(*args, **kwargs):
+    async def generate(messages, snapshot, schema, callback, **kwargs):
         calls.append("sent")
+        if workspace_violation:
+            (snapshot / "unauthorized.txt").write_text("unbrokered mutation")
         return {"text": "retained native answer", "model": "fixture", "usage": {"total_tokens": 11}}
 
     original_publish = runtime.records.compare_and_publish
@@ -69,11 +72,19 @@ async def test_native_reply_survives_a_failed_reservation_release(tmp_path, monk
     runtime = await KernelRuntime(config).open()
     try:
         result = await runtime.execute(request)
-        assert result.state == "succeeded"
-        assert json.loads(runtime.artifacts.read(result.output_refs[0]))["text"] == "retained native answer"
+        output = json.loads(runtime.artifacts.read(result.output_refs[0]))
+        if workspace_violation:
+            assert result.state == "failed" and result.error.code == "NativeWorkspaceViolation"
+            assert result.execution_termination == "confirmed_stopped" and result.effects == "known"
+            assert not result.error.retryable_after_reconciliation
+            assert result.usage[0].value == 11 and "text" not in output
+            assert output["snapshot_operation_id"] == request.operation_id
+        else:
+            assert result.state == "succeeded" and output["text"] == "retained native answer"
         assert calls == ["sent"]
         assert runtime.inference_calls_used("research") == 1
         assert runtime.admission["cloud"].active == 0
+        assert runtime.records.get("reservation/cloud/summary")[1]["state"] == "released"
         assert runtime.records.get("allocation/summary")[1]["amount"] == 11
     finally:
         await runtime.close()

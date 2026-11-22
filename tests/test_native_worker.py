@@ -147,15 +147,21 @@ async def test_unbrokered_native_writes_are_rejected_even_inside_source_grant(co
         assert input_roots and not runtime.records.scan("report/")
         effects = [value for _, _, value in runtime.records.scan("effect/")
                    if value["request"]["payload"]["kind"] == "agent_job"]
-        if target == "before_callback":
-            assert effects[-1]["state"] == "uncertain"
-            assert "outside the broker" in effects[-1]["diagnostic"]
-            assert runtime.uncertain()  # No terminal reply: do not invent stopped execution.
-            assert not any(value["request"]["causal_parent_ref"] for _, _, value in runtime.records.scan("effect/"))
+        last_effect = effects[-1]
+        if target in {"before_callback", "broker_source", "retired_view"}:
+            assert last_effect["state"] == "uncertain"
+            assert "outside the broker" in last_effect["diagnostic"]
+            assert runtime.uncertain() and runtime.admission["cloud"].active == 1
+            if target == "before_callback":
+                assert not any(value["request"]["causal_parent_ref"] for _, _, value in runtime.records.scan("effect/"))
+            else:
+                assert last_effect["failure"]["cause"] == "managed_workspace_changed"
+                assert last_effect["failure"]["native_adapter_outcome"] == "returned"
         else:
-            assert effects[-1]["state"] == "failed"
-            assert "outside the broker" in effects[-1]["result"]["error"]["message"]
-            assert not runtime.uncertain()  # A returned terminal job is known stopped.
+            assert last_effect["state"] == "failed"
+            assert last_effect["result"]["error"]["code"] == "NativeWorkspaceViolation"
+            assert "outside the broker" in last_effect["result"]["error"]["message"]
+            assert not runtime.uncertain() and runtime.admission["cloud"].active == 0
         head = app.get("head/provisional")["code"]
         assert (await runtime.workspaces.tree(head["commit_id"]))["a.py"][1] == b"VALUE = 1\n"
         if target.startswith("native") or target == "before_callback":

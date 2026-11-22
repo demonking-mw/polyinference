@@ -78,6 +78,10 @@ class NativeSettlementPending(UncertainEffect):
     """Durable settlement needs recovery before this attempt can be delivered."""
 
 
+class NativeWorkspaceViolation(NativeJobStopped):
+    """A stopped native job modified only its operation-owned input directory."""
+
+
 class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
     async def _await_agent_job(self, job, request, endpoint, *, warn_only):
         """Observe a soft endpoint timeout without cancelling or replacing its task."""
@@ -870,7 +874,9 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
         failure = body.get("error")
         if failure is None:
             return body["result"]
-        classes = {cls.__name__: cls for cls in (NativeJobStopped, IncompleteGeneration, ProviderError, ModelResponseError)}
+        classes = {cls.__name__: cls for cls in (
+            NativeJobStopped, NativeWorkspaceViolation, IncompleteGeneration, ProviderError, ModelResponseError,
+        )}
         error_type = classes[failure["type"]]
         error = error_type.__new__(error_type)
         EndpointError.__init__(error, failure["message"])
@@ -1091,10 +1097,12 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                             if not set(payload.allowed_capabilities) <= set(process.get("capabilities", [])):
                                 raise ValueError("Native tool set exceeds the process grant")
                             schema = protocol["schema"]
-                            if protocol["workspace"] == "none":
-                                snapshot = self.config.state_path / "native" / digest(request.scope.process_id.encode())[7:]
+                            workspace_mode = protocol["workspace"]
+                            if workspace_mode == "none":
+                                scratch_id = digest(canonical([request.scope.process_id, request.operation_id]))[7:]
+                                snapshot = self.config.state_path / "native" / scratch_id
                                 await self.workspaces.blocking.run(lambda: snapshot.mkdir(parents=True, exist_ok=True))
-                            elif protocol["workspace"] == "snapshot":
+                            elif workspace_mode == "snapshot":
                                 snapshot = self.workspaces.snapshot_root(payload.workspace_id)
                             else:
                                 manifest = self.workspaces.current(payload.workspace_id)
@@ -1107,7 +1115,7 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                             broker_views = {}
 
                             async def remember_broker_views():
-                                if protocol["workspace"] == "workspace":
+                                if workspace_mode == "workspace":
                                     root = self.workspaces.root_for(self.workspaces.current(payload.workspace_id))
                                     broker_views[root] = None
                                     for root in broker_views:
@@ -1115,24 +1123,28 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
 
                             async def unbrokered_changes():
                                 current = await self.workspaces.scan_exact_async(snapshot)
-                                changes = [path for path in native_before.keys() | current.keys()
-                                           if native_before.get(path) != current.get(path)]
+                                snapshot_changes = {path for path in native_before.keys() | current.keys()
+                                                    if native_before.get(path) != current.get(path)}
+                                managed_changes = set()
                                 for root, expected in broker_views.items():
                                     current = await self.workspaces.scan_async(root)
-                                    changes.extend(path for path in expected.keys() | current.keys()
-                                                   if expected.get(path) != current.get(path))
-                                return sorted(set(changes))
+                                    managed_changes.update(path for path in expected.keys() | current.keys()
+                                                           if expected.get(path) != current.get(path))
+                                return snapshot_changes, managed_changes
 
                             await remember_broker_views()
+                            invoked_callback = False
                             if protocol["brokered"]:
                                 if not endpoint.brokered_tools:
                                     raise EndpointError("Native backend lacks brokered tools")
                                 tool_descriptors = self.capabilities.descriptors(payload.allowed_capabilities)
                                 async def callback(call_id, arguments):
-                                    changes = await unbrokered_changes()
-                                    if changes:
+                                    nonlocal invoked_callback
+                                    snapshot_changes, managed_changes = await unbrokered_changes()
+                                    if changes := snapshot_changes | managed_changes:
                                         raise UnknownExecution("Native harness modified files outside the broker: "
-                                                               + ", ".join(changes))
+                                                               + ", ".join(sorted(changes)))
+                                    invoked_callback = True
                                     observation = await self._native_callback(request, call_id, arguments)
                                     await remember_broker_views()
                                     return observation
@@ -1144,6 +1156,7 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                                 native_shell = await self.exclusive.acquire(
                                     "shell/installation", request.scope.process_id
                                 )
+                            native_error, result = None, None
                             try:
                                 async def observer(event, thread_id, turn_id):
                                     current = self.records.get(key)[1]
@@ -1188,19 +1201,9 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                                     self._await_agent_job(job, request, endpoint, warn_only=warn_only),
                                     max(0, (model_deadline - now()).total_seconds()) if warn_only else timeout,
                                 )
-                                paths = await unbrokered_changes()
-                                if paths:
-                                    raise NativeJobStopped("Native harness modified files outside the broker: "
-                                                           + ", ".join(paths))
+                            # These adapter outcomes establish termination or known rejection.
                             except (NativeJobStopped, IncompleteGeneration, ProviderError, ModelResponseError) as exc:
-                                paths = await unbrokered_changes()
-                                if paths:
-                                    raise UnknownExecution("Native harness modified files outside the broker: "
-                                                           + ", ".join(paths)) from exc
-                                if native_shell:
-                                    await self.exclusive.release(native_shell, request.scope.process_id)
-                                self._save_native_reply(request, key, started, output_tokens, extensions, error=exc)
-                                raise
+                                native_error = exc
                             except BaseException as exc:
                                 failure = UnknownExecution(
                                     "Native job did not establish a terminal result: "
@@ -1210,10 +1213,55 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                                 )
                                 failure.native_diagnostics = getattr(exc, "native_diagnostics", None)
                                 raise failure from exc
-                            else:
-                                if native_shell:
-                                    await self.exclusive.release(native_shell, request.scope.process_id)
-                                self._save_native_reply(request, key, started, output_tokens, extensions, result=result)
+                            adapter_outcome = type(native_error).__name__ if native_error else "returned"
+                            try:
+                                snapshot_changes, managed_changes = await unbrokered_changes()
+                                pending_callback = False
+                                if invoked_callback:
+                                    callback_parents = {request.operation_id, self.model_fallback.callback_root(request)}
+                                    pending_callback = any(
+                                        child["request"].get("causal_parent_ref") in callback_parents
+                                        and child["state"] in {"prepared", "submitting", "active", "uncertain"}
+                                        for _, _, child in self.records.scan("effect/")
+                                    )
+                            except Exception as exc:
+                                failure = UnknownExecution("Native post-turn verification failed: "
+                                                           + str(exc)[:self.config.tuning.native_error_chars],
+                                                           cause="verification_failed", stage="native_finalization")
+                                failure.diagnostics["native_adapter_outcome"] = adapter_outcome
+                                raise failure from exc
+                            if pending_callback:
+                                failure = UnknownExecution("Native job returned with an unsettled brokered callback",
+                                                           cause="unsettled_callback", stage="native_finalization")
+                                failure.diagnostics["native_adapter_outcome"] = adapter_outcome
+                                raise failure from native_error
+                            if changes := snapshot_changes | managed_changes:
+                                paths = ", ".join(sorted(changes))[:self.config.tuning.native_error_chars]
+                                message = "Native harness modified files outside the broker: " + paths
+                                if managed_changes or workspace_mode == "snapshot" or native_shell:
+                                    failure = UnknownExecution(message, stage="native_workspace_verification",
+                                                               cause="managed_workspace_changed" if managed_changes
+                                                               else "retained_native_input_changed")
+                                    failure.diagnostics["native_adapter_outcome"] = adapter_outcome
+                                    raise failure from native_error
+                                response = result if native_error is None else getattr(native_error, "response", None)
+                                total = ((response or {}).get("usage") or {}).get("total_tokens")
+                                native_error = NativeWorkspaceViolation(message, retryable=False)
+                                native_error.diagnostics = {
+                                    "category": "native_workspace_violation",
+                                    "snapshot_operation_id": request.operation_id,
+                                    "native_adapter_outcome": adapter_outcome,
+                                }
+                                if isinstance(total, int) and not isinstance(total, bool) and total >= 0:
+                                    native_error.diagnostics["total_tokens"] = total
+                                result = None
+                            if native_shell:
+                                await self.exclusive.release(native_shell, request.scope.process_id)
+                            self._save_native_reply(
+                                request, key, started, output_tokens, extensions, result=result, error=native_error,
+                            )
+                            if native_error is not None:
+                                raise native_error
                 reported_usage = result.get("usage") or {}
                 emitted = reported_usage.get("output_tokens", reported_usage.get("completion_tokens",
                     reported_usage.get("outputTokens")))
@@ -1340,10 +1388,13 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                 extensions["polyinference/model-output-error"] = exc.diagnostics
             failed_response = exc.response if isinstance(exc, (IncompleteGeneration, ModelResponseError, CompletedBudgetExceeded)) else None
             total = (failed_response.get("usage") or {}).get("total_tokens") if failed_response else None
+            native_violation = isinstance(exc, NativeWorkspaceViolation)
+            if native_violation:
+                total = exc.diagnostics.get("total_tokens")
             if not isinstance(total, int) or isinstance(total, bool) or total < 0:
                 total = None
             submitted = dispatched and not (isinstance(exc, ProviderError) and not exc.diagnostics["submitted"])
-            self._settle_model_budget(request, total if failed_response else (None if submitted else 0))
+            self._settle_model_budget(request, total if failed_response or native_violation else (None if submitted else 0))
             if failed_response:
                 extension = ("polyinference/incomplete-generation" if isinstance(exc, IncompleteGeneration)
                              else "runtime/completed-budget-exceeded" if isinstance(exc, CompletedBudgetExceeded)
@@ -1354,6 +1405,7 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                     harness_version=endpoint.protocol, inference_location=endpoint.physical_location,
                     harness_location="local", provider_session_ref=None,
                 )
+            if failed_response or (native_violation and total is not None):
                 usage = [UsageMeasure(
                     metric="tokens", unit="tokens", value=total,
                     provenance="provider_reported" if total is not None else "unknown",
@@ -1387,7 +1439,7 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                             "count": (prior[1]["count"] if prior else 0) + 1,
                             "last_operation_id": request.operation_id, "diagnostic": exc.diagnostics,
                         }}, {marker: {"failure": failure_key}})
-            detail = getattr(exc, "detail", {})
+            detail = exc.diagnostics if native_violation else getattr(exc, "detail", {})
             if detail:
                 extensions["polyinference/workspace-error"] = detail
             diagnostic = {"error": str(exc)[:self.config.tuning.diagnostic_error_chars], **detail}
@@ -1461,6 +1513,8 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                 or original["request"]["scope"] != scope.model_dump(mode="json")
                 or original["request"]["payload"]["kind"] not in {"model_query", "agent_job"}):
             raise ValueError("Only a confirmed stopped model failure in the same process may be recovered")
+        if (result.get("error") or {}).get("code") == NativeWorkspaceViolation.__name__:
+            raise ValueError("A native workspace violation cannot be recovered as the same job")
         chain = failed_id
         while True:
             extensions = self.records.get("effect/" + chain)[1]["request"].get("extensions", {})
