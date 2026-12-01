@@ -32,3 +32,7 @@ When changing a launch profile, use the new binding for fresh invocations.
 Retained runs keep their original model and provider evidence. On Linux
 and WSL, the Codex CLI needs access to its Linux sandbox helper. Install
 your distribution's `bubblewrap` package when the CLI has no bundled copy.
+
+Next, [set up ChatGPT Search MCP](chatgpt-search-mcp-setup.md) if Simple or
+Research agents should use a signed-in ChatGPT browser session for explicit
+public web searches. That enrollment is separate from the Codex cloud binding.

@@ -29,6 +29,6 @@
 
 The authority, fidelity and deployment choices above are open. This investigation
 records source and historical evidence. No implementation changed. Verification
-and limits are recorded in `development-docs/FIXES.md#fix-0222`.
+and limits are recorded in `development-docs/FIXES.md#fix-0269`.
 
 The implementation decisions are recorded in `docs/temporary/proposals/2026-11-19-scheduler-implementation.md`.

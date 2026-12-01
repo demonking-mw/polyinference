@@ -99,7 +99,7 @@ class ExecutionProgress:
             "owner_generation": process["owner_generation"],
             "binding": self.config.role_bindings[process["role"]],
             "settlement": self.settlement(process_id),
-            "dispatch_blocked_by_uncertainty": bool(self.uncertain()),
+            "dispatch_blocked_by_uncertainty": self.dispatch_blocked(),
             "physical_model_calls": self.inference_calls_used(process_id),
             "resource_account": self.account(process_id),
             "deadline": resources["deadline"],

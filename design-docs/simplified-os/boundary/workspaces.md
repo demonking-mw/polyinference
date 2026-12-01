@@ -10,6 +10,14 @@ filesystem scope. Current-generation, path, digest and final-delta checks remain
 An empty copied view or a read-only grant is valid; the calling agent supplies
 the read/build closure it actually needs.
 
+Native turns without a managed workspace use per-operation scratch or an
+explicit retained snapshot. Brokered native turns receive a separate disposable
+copy of the managed workspace. A complete integrity scan and verified termination
+allow the OS to settle a violation confined to the disposable directory after
+any callbacks settle. The OS preserves holds for modified managed or retained
+views and for missing verification. Generated text and modified copies are
+ineligible for publication after a violation.
+
 The coding worker's `load` passes its bounded tool/check grant to `create`.
 Only project-mode setup opts into expansion. `workspaces.authority(id)` supplies
 the prompt's `write_authority`, so the model sees the same permission that the

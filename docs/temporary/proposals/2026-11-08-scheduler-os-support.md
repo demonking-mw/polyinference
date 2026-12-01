@@ -249,6 +249,24 @@ deltas still do not establish percentage-window usage or its billing time.
 
 ### 1.6 Make preemption an explicit capability
 
+**MCP implementation target, 18 November.** In managed mode the kernel
+compares the authoritative process eligibility revision in the transaction
+that changes a queued tool call to dispatch-intent. If deferral wins, the
+request remains known-unsent. If dispatch wins, retain endpoint ownership
+and report draining on preemption. Standalone mode uses the same broker with
+ordinary process eligibility. A waiting tool process retains residency and
+uses zero inference slots on the completed-turn path. Expose redacted queue,
+reply, reconciliation and result-ready events with actual holds and revisions.
+Settle and record late responses while deferred, then gate ordinary
+continuation delivery on eligibility. A cancellation fences delivery.
+Advertise cooperative suspension only for executors with a durable checkpoint
+and verified same-process readmission. Other executors report unsupported.
+Use the transitions and release tests in `design-docs/simplified-os/boundary/mcp.md`.
+
+The standalone broker now records tool eligibility and result readiness.
+Controlled deferral tests exercise the claim and delivery checks. The
+scheduler control service and checkpointed readmission still need qualification.
+
 | Proposed mode | Response to a process preemption request | Current status and source |
 | --- | --- | --- |
 | Settled-operation yield | The OS prevents the process's next ordinary operation and acknowledges suspension at a valid continuation boundary. This is the proposed V1 baseline on supported executors. | **Partial.** `park_process` fences settled work and calls `hibernate`, which rejects unsettled effects, permits and reservations. There is no scheduler request, pending yield at the next boundary or resumable checkpoint handshake. `Processes.start` rejects paused records. [Lineage](../../../src/polyinference/runtime/lifecycle.py) · [Processes](../../../src/polyinference/runtime/processes.py) |

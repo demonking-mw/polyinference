@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 
@@ -8,6 +9,15 @@ import pytest
 
 from polyinference.config import AgentConfig, Endpoint
 from polyinference.domain import Check
+
+
+@pytest.fixture
+def mcp_extra():
+    if os.getenv("POLYINFERENCE_MCP_FIXTURE_REQUIRED") == "1":
+        import mcp
+
+        return mcp
+    return pytest.importorskip("mcp")
 
 
 @pytest.fixture(autouse=True)

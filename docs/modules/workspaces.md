@@ -14,6 +14,11 @@ views are not copied over user source; coding RepositoryWorkspaces supplies Git
 policy. General processes may use no workspace. Compatibility task refs are opaque.
 WriteScopeError is defined in public ports; workspace_state re-exports the same
 class for existing callers, preserving structured details and catch identity.
+Native no-workspace turns use operation-owned scratch. A native job over a
+managed workspace receives an operation-owned copy. The kernel verifies that
+copy and the current and retired broker-managed roots separately. Retained
+snapshots and the fixed read-only proxy root remain subject to reconciliation
+if their contents change.
 
 Ignore/exclusion lists, dependency/environment classification and compatibility
 Git identity defaults use central OS tuning (`docs/guides/os-tuning.md`). The coding

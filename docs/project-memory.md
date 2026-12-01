@@ -35,6 +35,10 @@ The standard application Cloud binding is GPT‑6.1 Sol through the ChatGPT
 Codex subscription. The Haiku simulation changes only the local binding.
 See `docs/guides/cloud-codex-default.md`.
 
+The standard install includes the MCP extra. Public Simple and Research tasks without
+supplied documents can select anonymous Exa search. General SDK hosts
+enable the profile and grant its process capability and public egress.
+
 Before work read the complete fix history. Update all affected documentation and
 the history in the same task. Maintain one primary guide per module and one
 incoming note link per non-root note. CI checks structure and exported settings;

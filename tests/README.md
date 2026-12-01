@@ -17,13 +17,17 @@ need separately stated checks. Update affected docs and FIXES.md with every fix.
 | [test_contracts.py](test_contracts.py) | Packaged wire/schema invariants. |
 | [test_costs.py](test_costs.py) | Usage/pricing estimates and aggregation. |
 | [test_endpoints.py](test_endpoints.py) | Endpoint transport, admission, routing and concurrency. |
-| [test_general_agents.py](test_general_agents.py) | Four scripted LangGraph flows and all four OS V1 journal/replay paths with a disposable graph saver. |
+| [test_general_agents.py](test_general_agents.py) | Graph roles, OS V1 journal/replay, mixed-batch search selection and Research evidence classification. |
 | [test_history.py](test_history.py) | Shared snapshot archives, retention and failure isolation. |
 | [test_http_integration.py](test_http_integration.py) | Complete coding workflow over real local HTTP fixtures. |
 | [test_in_place_repository.py](test_in_place_repository.py) | Git setup, verified integration, concurrent/serial worktrees, source reuse and retained current-source review evidence. |
 | [test_inference_simulation.py](test_inference_simulation.py) | Opt-in/normal parity, TPS sharing, faults/cooldowns, usage, durable replay, cancellation/deadlines and real coding runs. |
 | [test_incident_fixes.py](test_incident_fixes.py) | Incident-derived lifecycle, provider and recovery regressions. |
 | [test_inference_lifecycle.py](test_inference_lifecycle.py) | Split UTF-8/SSE terminals, heartbeat/idle/total deadlines, native/caller quotas, shared adaptation allowance, physical holds, late-result fencing, generic probes and real loopback streaming. |
+| [test_mcp_base_install.py](test_mcp_base_install.py) | Optional SDK loading and configuration errors in a base environment. |
+| [test_mcp_everything.py](test_mcp_everything.py) | Pinned independent Echo peer over stdio and loopback HTTP through the real broker. |
+| [test_mcp_transport.py](test_mcp_transport.py) | MCP grants, labelled checkpoint replay, endpoint and conflict holds, recovery, deferral, cancellation and one-slot inference progress. |
+| [test_builtin_web_search.py](test_builtin_web_search.py) | Packaged profile resolution, SDK authority, wire fingerprint, ranked result limits, replay and terminal versus unresolved errors. |
 | [test_model_retries.py](test_model_retries.py) | Durable bounded retries, accounting and recovery composition. |
 | [test_model_fallback.py](test_model_fallback.py) | Availability routing/window/restart, trusted native continuation, callback replay and original resource guards. |
 | [test_four_repairs.py](test_four_repairs.py) | Corrected error lifecycle/replay, independent context units/counters/priorities, focused diagnosis authority/search novelty and actual linked source recovery. |
@@ -46,7 +50,11 @@ need separately stated checks. Update affected docs and FIXES.md with every fix.
 | [test_ui_agents.py](test_ui_agents.py) | Coding task/review/history projections. |
 | [test_ui_frontend.py](test_ui_frontend.py) | Python wrapper invoking supported Node frontend checks. |
 | [test_ui_os.py](test_ui_os.py) | Generic OS snapshot/inspection projections. |
-| [test_ui_workspace.py](test_ui_workspace.py) | Loopback workspace, role selection, real OS journal observations with scripted inference, idempotent Send, and retained holds across restart. |
+| [test_ui_workspace.py](test_ui_workspace.py) | Workspace HTTP, pinned bindings, shared-kernel overlap, queue and Steer ordering, state-root confirmation, resident release and offline Search reconciliation. |
+| [test_ui_workspace_browser.py](test_ui_workspace_browser.py) | Real Chromium chat switching, lost receipt confirmation across state roots, composer dimensions and keyboard controls with scripted providers. The workspace-browser job requires Playwright Chromium. |
+| [Isolated host](workspace_qualification_host.py) and [live client](workspace_qualification_client.py) | Synthetic prompts against the shipped workspace. `followups` checks queued context and replay. `same-document` submits identical Research questions with different private records under the same source ID. Choose a fresh directory for submissions. `observe` reads an existing manifest, including older chats. |
+| [Workspace release probes](workspace_qualification_edges.py) and [timed soak](workspace_qualification_soak.py) | Explicit pytest probes cover crash cut points, budget and token accounting, context limits, shared search, deadlines, receipt races, a free cloud lane behind a waiting local user and a Chromium operator paging through growing history. The soak uses a loopback wire peer. Set `--readers 3` for index and dashboard latency on the browser poll cadence. `--profile-final-monitor` saves a CPU profile after timing ends. Use `--report` on an existing directory to read its evidence. |
+| [Coding simulator qualification](coding_sim_qualification.py) | Opt-in live two-assignment coding trial, lower-layer pacing probe, cloud-specialist control (`--cloud-workers`) or coding-console and CLI endpoint comparison (`--readiness`). Each trial uses a new evidence directory. |
 | [test_user_briefs.py](test_user_briefs.py) | Durable notifications and evidence-based senior briefs. |
 | [test_workspace_outputs.py](test_workspace_outputs.py) | Declared output/source precedence and dependency environments. |
 | [ui_start.test.cjs](ui_start.test.cjs) | UI JavaScript launch/snapshot/inspection, direct Resume, optional persistent instructions, request replay, progress, guards and stale replies. |
@@ -58,6 +66,13 @@ documentation tooling (`docs/modules/documentation.md`).
 Run only appropriate checks, record actual results/limits, and keep historical
 results separate. Follow documentation maintenance (`docs/maintenance.md`)
 before finishing, including affected guide/settings/navigation updates.
+
+The MCP CI job installs the Python and Node locks under
+`tests/fixtures/mcp-everything/` and requires both Echo transports.
+[mcp_support.py](mcp_support.py) builds the fixture's process specs and
+process-bound grants using the public runtime API.
+For local installation and independent qualification see
+`docs/temporary/investigations/2026-11-18-mcp-tester-handoff.md`.
 
 ## Integrated reliability coverage
 

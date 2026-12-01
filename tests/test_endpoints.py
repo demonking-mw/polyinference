@@ -131,6 +131,39 @@ async def _until(predicate):
         await asyncio.sleep(0.001)
 
 
+async def test_three_token_fit_bypasses_protect_older_ticket():
+    admission = Admission(2, 10)
+    owner_ready, owner_release, protected_ready = (asyncio.Event() for _ in range(3))
+
+    async def owner():
+        async with admission.reserve(7):
+            owner_ready.set()
+            await owner_release.wait()
+
+    async def protected():
+        async with admission.reserve(6, finishing=True):
+            protected_ready.set()
+
+    async def small():
+        async with admission.reserve(3):
+            assert not protected_ready.is_set()
+
+    first = asyncio.create_task(owner())
+    await owner_ready.wait()
+    large = asyncio.create_task(protected())
+    await asyncio.wait_for(_until(lambda: admission.snapshot()["finishing_waiters"] == 1), 2)
+    try:
+        for _ in range(3):
+            await asyncio.wait_for(small(), 2)
+        with pytest.raises(EndpointError, match="Admission deadline"):
+            async with admission.reserve(3, timeout=0.01):
+                pytest.fail("A fourth backfill spent protected headroom")
+    finally:
+        owner_release.set()
+        await asyncio.wait_for(asyncio.gather(first, large), 2)
+    assert protected_ready.is_set()
+
+
 @pytest.mark.parametrize("streaming_events", [False, True])
 async def test_codex_real_stdio_handshake_terminal_events_before_start_reply(tmp_path, streaming_events):
     script = tmp_path / "server.py"

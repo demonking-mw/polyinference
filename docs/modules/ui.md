@@ -6,7 +6,9 @@ The local test runner hosts fresh runs, project selection and inspection without
 | --- | --- |
 | [src/polyinference/ui.py](../../src/polyinference/ui.py) | Loopback HTTP server, workspace routes, coding run manager, launch/steer/resume/export and terminal reporting. |
 | [src/polyinference/ui.html](../../src/polyinference/ui.html) | Packaged UI shell, launch controls, saved-run selection, snapshot opening and frontend behavior. |
-| [src/polyinference/ui_workspace.py](../../src/polyinference/ui_workspace.py) | Workspace launch, role-aware model catalog, durable chat metadata, request deduplication and an OS observation projection. |
+| [src/polyinference/ui_workspace.py](../../src/polyinference/ui_workspace.py) | Role-aware catalog, Send/Queue/Steer validation and shared or legacy journal inspection. |
+| [src/polyinference/ui_workspace_host.py](../../src/polyinference/ui_workspace_host.py) | Workspace-owned coordinator, kernel, deadlines, queue promotion, settled-process cleanup and progress projection. |
+| [src/polyinference/ui_workspace_store.py](../../src/polyinference/ui_workspace_store.py) | Durable root ID, immutable acknowledgements, waiting inputs, Steer reservations and deduplicated completion projection. |
 | [ui-workspace.html](../../src/polyinference/ui-workspace.html), [ui-workspace.css](../../src/polyinference/ui-workspace.css), [ui-workspace.js](../../src/polyinference/ui-workspace.js) | Workspace header, chat composer, system-wide OS Monitoring and invocation-specific Agent Monitoring. |
 | [src/polyinference/agent/endpoint_probe.py](../../src/polyinference/agent/endpoint_probe.py) | Application-owned artifact-only 64-token endpoint probe using ordinary OS grants/accounting, without coding services or Git. |
 | [src/polyinference/ui_repository.py](../../src/polyinference/ui_repository.py) | Filesystem/project picker, new/nested project observations and suggested checks. |
@@ -17,11 +19,19 @@ The local test runner hosts fresh runs, project selection and inspection without
 generic `RuntimeConfig`. The peer `polyinference ui` command serves the coding
 console. The workspace accepts a message ID, agent and compatible binding for
 each model role, prompt, optional corpus, and explicit previous-exchange choice.
-It checks those inputs before recording an invocation. The same message ID
-and input returns the original acknowledgement. Changed input is rejected.
-Each Send pins a fresh configuration under
-`STATE/invocations/ID/config.json` and places the graph journal under
-`STATE/invocations/ID/state/`. The application retains replies and source names.
+The loopback server commits acceptance before acknowledging. Each ordinary
+turn uses its message ID as its invocation ID. Version 2 Sends carry a
+state-root ID and observed chat admission revision. The receipt-only
+`POST /api/workspace/confirm` returns the original acknowledgement or
+closes a definitively absent submission ID. The browser retains its pending
+envelope on the originating tab and root.
+
+The application retains immutable inputs and acknowledgements in
+`STATE/workspace-v2.sqlite`. One coordinator multiplexes graph drivers
+over the OS state in `STATE/shared-v2/state/`. The effective configuration
+is written privately to `STATE/shared-v2/effective-config.json`.
+Invocation IDs scope checkpoints, corpus, bindings and inspection. Older
+`STATE/invocations/ID/` journals remain readable at their original paths.
 Model selection validates configured locations, protocol, credentials and
 applicable data policy. The standard GPT‑6.1 Sol Cloud option uses the
 Codex subscription. The agent runner and OS verify the native account
@@ -31,10 +41,21 @@ preset with two slots. The model picker and pinned invocation identify it as a c
 stand-in. The adapter preserves the other role and narrows the original data
 policy to the authorized destination for each simulated step.
 
-One workspace server owns a state root and accepts one active invocation at a
-time. This bounds admission within that workspace. A restart keeps earlier
-transcripts and reports interrupted work without replay. Durable holds or
-unknown execution block new submissions in the workspace.
+The composer offers the configured public search provider for standalone Simple
+and Research messages when the profile is available. The bundled launcher
+defaults to ChatGPT Search MCP. The server validates the same choice,
+pins it to the message ID. A hold can keep accepted work waiting for OS
+dispatch. OS Monitoring identifies the pool, stage
+and owning process for each live or retained MCP hold.
+
+The workspace runs independent chats concurrently up to the OS bounds and
+serializes turns within a chat. The application permits 64 waiting turns
+and reserved Steer conversions in total. The OS retains its endpoint, pool,
+worker and budget limits. Eligible queued entries restore in their original
+order and within their original deadlines. Settled abandoned residents
+release capacity through the OS. An uncertain effect retains its owner.
+`tests/test_ui_workspace.py` exercises HTTP ordering and fixture recovery.
+`tests/test_ui_workspace_browser.py` drives the real browser workspace.
 `GET /api/workspace/os` reads the workspace-wide observation independently
 of the selected reply or invocation. Agent Monitoring keeps the per-invocation
 process view and displays the scheduler capability as unavailable.

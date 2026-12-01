@@ -5,6 +5,17 @@ from datetime import datetime, timedelta
 from ..primitives import now
 
 
+def settled(effect):
+    result = effect.get("result")
+    return bool(result and result["execution_termination"] in {"confirmed_stopped", "not_started"}
+                and result["effects"] != "unknown")
+
+
+def pending_mcp_controls(records, process_id):
+    return [key for key, _, row in records.scan("mcp/control/")
+            if row.get("process_id") == process_id and row["state"] in {"prepared", "dispatch_intent", "uncertain"}]
+
+
 class ProcessLifecycle:
     def account(self, process_id):
         saved = self.records.get("process-account/" + process_id)
@@ -69,13 +80,10 @@ class ProcessLifecycle:
         for key, _, value in self.records.scan("effect/"):
             if value["request"]["scope"]["process_id"] != process_id:
                 continue
-            result = value.get("result")
-            if (
-                not result
-                or result["execution_termination"] != "confirmed_stopped"
-                or result["effects"] == "unknown"
-            ):
+            if not settled(value):
                 pending.append(key[7:])
+        if self.mcp:
+            pending.extend(pending_mcp_controls(self.records, process_id))
         inflight = [
             operation_id
             for operation_id, future in self.inflight.items()
@@ -102,7 +110,7 @@ class ProcessLifecycle:
             self.processes.hibernate(process_id)
             return retained[1]
         facts = self.settlement(process_id)
-        if self.uncertain() or facts["pending_operations"] or facts["permit_refs"]:
+        if self.dispatch_blocked() or facts["pending_operations"] or facts["permit_refs"]:
             raise RuntimeError("Process cannot be fenced with unsettled effects or owned permits")
         process_key = "process/" + process_id
         revision, process = self.records.get(process_key)
@@ -119,7 +127,7 @@ class ProcessLifecycle:
         self.processes.hibernate(process_id)
         return receipt
 
-    def prepare_effect(self, request, effect_key, effect):
+    def prepare_effect(self, request, effect_key, effect, *, expected=None, updates=None, immutable=None):
         """Count new logical operations once across replacement identities; replay is free."""
         key = "budget/steps/" + self.account(request.scope.process_id)
         retained = self.records.get(key)
@@ -127,6 +135,7 @@ class ProcessLifecycle:
         if used >= request.limits.max_steps:
             raise ValueError("Shared logical operation allowance exhausted")
         self.records.compare_and_publish(
-            {key: retained[0] if retained else 0, effect_key: 0},
-            {key: {"used": used + 1}, effect_key: effect},
+            {**(expected or {}), key: retained[0] if retained else 0, effect_key: 0},
+            {**(updates or {}), key: {"used": used + 1}, effect_key: effect},
+            immutable,
         )

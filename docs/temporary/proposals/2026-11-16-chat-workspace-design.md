@@ -3,9 +3,12 @@
 16 November 2026 · Initial workspace implemented · Design source
 `feature/simple-agents` at `3d39890`
 
-Launch the first stage with `polyinference workspace CONFIG`. It includes the
+The November 23 concurrent-chat implementation supersedes the initial
+single-invocation host. See `docs/guides/ui.md` for current workspace behavior.
+
+The first stage launched with `polyinference workspace CONFIG`. It included the
 three views, role-aware model selection, retained chat history, and OS
-inspection across all invocations in the workspace. The workspace accepts one active
+inspection across all invocations in the workspace. It accepted one active
 invocation at a time. Scheduler policy, preemption acknowledgements, shared
 resource totals, and importing detached snapshots remain proposed. See
 `docs/guides/ui.md` for the implemented controls.
@@ -289,3 +292,11 @@ indicates that the scheduler is unavailable. Enable it and the scheduler
 status labels when the OS and scheduler can supply durable preference,
 decision, and acknowledgement records. Enable shared resource totals when
 the OS can report their authoritative scope.
+
+## Concurrent chat submissions
+
+The 2026-11-22 source audit found a workspace-wide Send gate and a separate
+kernel per accepted invocation. The proposed replacement uses the batch
+adapter's invocation scoping with one workspace-owned kernel and a durable
+queue. The [UI v2 modification proposal for concurrent chats](2026-11-22-ui-v2-concurrency-mod-proposal.md)
+records the design, delivery order, and two-window acceptance cases.

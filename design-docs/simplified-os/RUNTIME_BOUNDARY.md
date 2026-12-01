@@ -15,6 +15,11 @@ public runtime ports; general programs can use them without the coding applicati
 | Artifacts and delivery | Store/read artifacts; deliver explicit files with baseline conflict protection | Decide which artifacts constitute the result and when it is acceptable to deliver them |
 | User messages | Persist and display plain text in the UI and terminal with operation replay protection | Grant `user.notify`, decide when to speak, and supply the message content |
 
+The optional MCP tools port binds an invocation to an existing process and
+its grants. The OS owns outbound exchanges, egress, capacity, receipts and
+recovery. A process can await a tool alongside other agents' inference.
+Application code owns tool choice and domain-specific evidence.
+
 The OS does not require a TaskSpec, coding verdict, source edit, test or commit for
 a general process to complete. A process may return artifacts or no output. The
 bundled agent still requires its reconciliation, assessment and acceptance flow.
@@ -44,6 +49,7 @@ failing check receipts can inform review without granting permission to publish.
 
 - [Repository integration and retained source](boundary/repository.md)
 - [Capability registration and model calls](boundary/capabilities.md)
+- [Implement MCP tool calls for PolyInference agents](boundary/mcp.md)
 - [Workspace authority and publication](boundary/workspaces.md)
 - [Operator Resume, replay and compatibility](boundary/continuation.md)
 - [Context preparation and output recovery](boundary/inference.md)

@@ -1,7 +1,9 @@
 # Onboard a human or development agent
 
 1. Start at `README.md`. Get a readable checkout and follow `setup.md` for
-   Linux, WSL or macOS. Offline verification needs no provider credentials.
+   Linux, WSL or macOS. The standard installation includes the MCP extra.
+   Simple and Research can use the included public search profile.
+   Offline verification uses a scripted search peer and needs no provider credentials.
 2. Read `AGENTS.md` and all of `development-docs/FIXES.md`, in chunks if needed.
    Search related entries and read their design rules and verification limits.
 3. Read `docs/architecture.md` and the runtime/agent boundary before agent or OS

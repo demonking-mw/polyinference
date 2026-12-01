@@ -7,6 +7,7 @@ import uuid
 
 from ..os_config import BOUNDS
 from ..primitives import now
+from .lifecycle import pending_mcp_controls, settled
 
 
 def request_resume(records, process_id=None, text=None, *, request_id=None):
@@ -77,6 +78,10 @@ def request_cancel(records, process_id, reason):
             "cancellation_requested": True,
         }
     records.compare_and_publish(expected, updates)
+
+
+class ResidentCapacityFull(RuntimeError):
+    """The process was registered but could not acquire residency."""
 
 
 class Processes:
@@ -176,7 +181,7 @@ class Processes:
         unsettled = [body for _, _, body in self.records.scan("effect/")
                      if body["request"]["scope"].get("process_id") == process_id
                      and body["state"] in {"prepared", "submitting", "active", "uncertain"}]
-        if unsettled and state != "paused":
+        if state != "paused" and (unsettled or pending_mcp_controls(self.records, process_id)):
             raise ValueError("Process has unsettled effects")
         if state == "completed" and any(
             body.get("process_id") == process_id for _, _, body in self.records.scan("permit/")
@@ -209,7 +214,7 @@ class Processes:
         residents = sum(row["state"] == "resident"
                         for _, _, row in self.records.scan("process-residency/"))
         if residents >= self.max_workers:
-            raise RuntimeError("Resident worker capacity is full; explicit safe hibernation is required")
+            raise ResidentCapacityFull("Resident worker capacity is full; explicit safe hibernation is required")
         self.records.compare_and_publish(
             {key: prior[0] if prior else 0},
             {key: {"state": "resident", "generation": (prior[1]["generation"] if prior else 0) + 1}},
@@ -223,10 +228,11 @@ class Processes:
         if driver and not driver.done() and not self.records.get("process-parked/" + process_id):
             raise ValueError("Active driver must settle or be explicitly fenced before hibernation")
         if any(row["request"]["scope"].get("process_id") == process_id
-               and (not row.get("result") or row["result"]["execution_termination"] != "confirmed_stopped"
-                    or row["result"]["effects"] == "unknown")
+               and not settled(row)
                for _, _, row in self.records.scan("effect/")):
             raise ValueError("Hibernation requires settled effects")
+        if pending_mcp_controls(self.records, process_id):
+            raise ValueError("Hibernation requires settled MCP control exchanges")
         if any(row.get("process_id") == process_id for _, _, row in self.records.scan("permit/")):
             raise ValueError("Hibernation requires released resource permits")
         if any(row.get("process_id") == process_id and row.get("state") in {"waiting", "held"}

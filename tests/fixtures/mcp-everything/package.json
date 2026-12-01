@@ -1,0 +1,7 @@
+{
+  "name": "polyinference-mcp-everything-fixture",
+  "private": true,
+  "dependencies": {
+    "@modelcontextprotocol/server-everything": "2.3.1"
+  }
+}

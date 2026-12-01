@@ -9,13 +9,20 @@ From the checkout in WSL, Linux, or macOS, run:
 ```
 
 The [launcher](../../scripts/launch-v2.sh) serves the v2 chat and monitoring UI
-at [localhost:8766](http://localhost:8766). The workspace starts its OS kernel
-for each invocation and launches Codex app-server on demand. Haiku handles the
+at [localhost:8766](http://localhost:8766). One OS kernel hosts the workspace's
+independent chats and launches Codex app-server on demand. Haiku handles the
 simulated local binding with two inference slots. Complete the project install,
 Codex ChatGPT sign-in and Anthropic key setup first (`setup.md`).
+For eligible messages with **Allow public web search** checked, the launcher
+defaults to ChatGPT Search MCP. Install the Search extra and enroll the
+dedicated browser session first (`docs/guides/chatgpt-search-mcp-setup.md`).
+Set `web_search_provider` to `exa` in a custom configuration to use Exa.
+
 Pass your existing configuration to reuse its state and optionally pass a port:
 `./scripts/launch-v2.sh CONFIG 8766`. The default configuration is
 `examples/general-agents.v1.json`. Press Ctrl+C in the terminal to stop the server.
+Use the original launch configuration when restarting with queued or unsettled
+work. The configured worker, endpoint and run-budget bounds apply across those chats.
 To use a real local model, run `polyinference workspace CONFIG --port 8766`
 with its configured endpoint. See `docs/guides/ui.md` for workspace controls.
 

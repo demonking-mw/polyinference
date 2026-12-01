@@ -32,14 +32,14 @@
       }
     },
     {
-      "query": "path:/^docs\\/temporary\\/(proposals\\/2026-11-08-(standalone-scheduler-design|scheduler-(os-support|process-policy))|proposals\\/2026-11-19-scheduler-(implementation|mcp-contract)|investigations\\/2026-11-(09-scheduler-os-impact|19-scheduler-kickoff))\\.md$/",
+      "query": "path:/^docs\\/temporary\\/(proposals\\/2026-11-08-(standalone-scheduler-design|scheduler-(os-support|process-policy))|proposals\\/2026-11-19-scheduler-(implementation|mcp-contract|queue-selection)|investigations\\/2026-11-(09-scheduler-os-impact|19-scheduler-kickoff))\\.md$/",
       "color": {
         "a": 1,
         "rgb": 9987531
       }
     },
     {
-      "query": "path:/^(codex-haiku-setup|docs\\/modules\\/(inference(-simulation)?|context|retries)|docs\\/guides\\/(inference-controls|context-measurement|endpoint-(testing|probes)|model-fallback|sim-inference|local-token-limits|strata-startup-config|providers|setup-providers|anthropic-key|codex-login|cloud-codex-default|cloud-agent-timeouts)|design-docs\\/simplified-os\\/boundary\\/(inference|retries)|design-docs\\/implementation\\/PROVIDER_SETUP)\\.md$/",
+      "query": "path:/^(codex-haiku-setup|docs\\/modules\\/(inference(-simulation)?|context|retries)|docs\\/guides\\/(inference-controls|context-measurement|endpoint-(testing|probes)|model-fallback|sim-inference|local-token-limits|strata-startup-config|providers|setup-providers|anthropic-key|codex-login|cloud-codex-default|chatgpt-search-mcp-setup|cloud-agent-timeouts)|design-docs\\/simplified-os\\/boundary\\/(inference|retries)|design-docs\\/implementation\\/PROVIDER_SETUP)\\.md$/",
       "color": {
         "a": 1,
         "rgb": 2530441
@@ -60,7 +60,7 @@
       }
     },
     {
-      "query": "path:/^(docs\\/modules\\/(runtime|sdk|kernel|processes|capabilities|storage|workspaces|commands|settings)\\.md|docs\\/(guides\\/os-tuning|os-config-inventory)\\.md|design-docs\\/simplified-os\\/(?!boundary\\/(inference|retries|repository)\\.md$).+\\.md|design-docs\\/os-v1-prompt\\.md)$/",
+      "query": "path:/^(docs\\/modules\\/(runtime|sdk|kernel|processes|capabilities|mcp|storage|workspaces|commands|settings)\\.md|docs\\/(guides\\/os-tuning|os-config-inventory)\\.md|design-docs\\/simplified-os\\/(?!boundary\\/(inference|retries|repository)\\.md$).+\\.md|design-docs\\/os-v1-prompt\\.md)$/",
       "color": {
         "a": 1,
         "rgb": 4688848

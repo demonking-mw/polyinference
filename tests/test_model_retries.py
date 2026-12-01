@@ -27,7 +27,8 @@ from polyinference.runtime.inference import HTTPInference
 from polyinference.runtime.kernel import KernelRuntime, UncertainEffect
 
 
-async def setup(tmp_path, protocol="anthropic", binding="local", endpoint_options=None, call_limit=None, **options):
+async def setup(tmp_path, protocol="anthropic", binding="local", endpoint_options=None, call_limit=None,
+                capabilities=None, **options):
     endpoint = Endpoint(model="fixture", protocol=protocol, brokered_tools=True, **(endpoint_options or {}))
     config = RuntimeConfig(repository=str(tmp_path / "unused"), state_directory=str(tmp_path / "state"),
                            local=endpoint, cloud=endpoint, role_bindings={"researcher": binding},
@@ -48,7 +49,8 @@ async def setup(tmp_path, protocol="anthropic", binding="local", endpoint_option
         "program": {**template["program"], "program_id": "research", "program_version": "1"},
         "schedule": static_schedule(template["schedule"], config, "researcher", binding),
     })
-    rt.processes.register(spec, binding, capabilities=["user.notify"])
+    capabilities = ["user.notify"] if capabilities is None else capabilities
+    rt.processes.register(spec, binding, capabilities=capabilities)
     context = ContextView(
         view_id="facts", digest=digest(b"facts"), parts=[ContextPart(
             part_id="facts", content=prompt, part_kind="data", trust="user", source_ref="user", required=True)],
@@ -58,7 +60,7 @@ async def setup(tmp_path, protocol="anthropic", binding="local", endpoint_option
         rt.register_agent_protocol("research/1", {"type": "object", "properties": {}},
                                    workspace="none", brokered=True)
         payload = AgentJob(role="researcher", objective=prompt, context=context, workspace_id="unused",
-                           allowed_capabilities=["user.notify"], required_phase_protocol="research/1",
+                           allowed_capabilities=capabilities, required_phase_protocol="research/1",
                            required_guarantees=[], response_schema_ref="summary/1", session_ref=None)
     else:
         payload = ModelQuery(role="researcher", phase="summary", prompt_template_ref="summary/1", context=context,
@@ -320,6 +322,101 @@ async def test_native_retries_only_before_any_brokered_effect(tmp_path, mode):
         assert provider.calls == (2 if mode == "safe" else 1)
         assert len(rt.records.scan("user-message/")) == int(mode == "callback")
         assert rt.admission["local"].active == 0
+        if mode == "unbrokered":
+            assert result.execution_termination == "confirmed_stopped" and result.effects == "known"
+            assert result.error.code == "NativeWorkspaceViolation"
+            assert not result.error.retryable_after_reconciliation
+            assert not rt.uncertain()
+            assert rt.records.get("allocation/summary")[1]["settled"]
+            assert rt.records.get("reservation/local/summary")[1]["state"] == "released"
+            with pytest.raises(ValueError, match="native workspace violation"):
+                rt.recovery_allowed(request.operation_id, request.scope)
+            assert await rt.execute(request) == result
+            assert provider.calls == 1
+    finally:
+        await rt.close()
+
+
+async def test_native_workspace_violation_does_not_contaminate_the_next_turn(tmp_path, monkeypatch):
+    rt, request = await setup(tmp_path, "codex_app_server")
+    roots = []
+
+    async def generate(messages, snapshot, schema, callback, **kwargs):
+        assert list(snapshot.iterdir()) == []
+        roots.append(snapshot)
+        if len(roots) == 1:
+            (snapshot / "unauthorized.txt").write_text("unauthorized mutation")
+        return {"text": "native answer", "model": "fixture", "usage": {"total_tokens": 11}}
+
+    try:
+        monkeypatch.setattr(rt.clients["local"], "generate_job", generate)
+        result = await rt.execute(request)
+        assert result.state == "failed" and result.error.code == "NativeWorkspaceViolation"
+        assert result.usage[0].value == 11
+        assert b"native answer" not in rt.artifacts.read(result.output_refs[0])
+        next_turn = request.model_copy(update={"operation_id": "next", "logical_step_id": "next"})
+        next_turn = next_turn.model_copy(update={"intent_digest": operation_fingerprint(next_turn)})
+        assert (await rt.execute(next_turn)).state == "succeeded"
+        assert len(roots) == 2 and roots[0] != roots[1]
+        assert (roots[0] / "unauthorized.txt").exists()
+        assert rt.admission["local"].active == 0
+    finally:
+        await rt.close()
+
+
+@pytest.mark.parametrize("terminal_error", [False, True])
+async def test_failed_post_turn_native_scan_keeps_reservation(tmp_path, monkeypatch, terminal_error):
+    rt, request = await setup(tmp_path, "codex_app_server")
+    calls = []
+    scan = rt.workspaces.scan_exact_async
+
+    async def generate(*args, **kwargs):
+        calls.append("sent")
+        if terminal_error:
+            raise NativeJobStopped("Fixture terminal failure")
+        return {"text": "native answer", "model": "fixture"}
+
+    async def fail_after_dispatch(root):
+        if calls:
+            raise OSError("post-turn scan unavailable")
+        return await scan(root)
+
+    try:
+        monkeypatch.setattr(rt.clients["local"], "generate_job", generate)
+        monkeypatch.setattr(rt.workspaces, "scan_exact_async", fail_after_dispatch)
+        with pytest.raises(UncertainEffect):
+            await rt.execute(request)
+        assert calls == ["sent"] and rt.admission["local"].active == 1
+        assert rt.uncertain() == [request.operation_id]
+        assert rt.records.get("effect/summary")[1]["failure"]["cause"] == "verification_failed"
+        assert rt.records.get("native-terminal/summary") is None
+    finally:
+        await rt.close()
+
+
+async def test_terminal_native_violation_with_unsettled_callback_keeps_reservation(tmp_path, monkeypatch):
+    rt, request = await setup(tmp_path, "codex_app_server", capabilities=["fixture.write"])
+    calls = []
+
+    async def write(request, arguments):
+        raise OSError("external write reply lost")
+
+    async def generate(messages, snapshot, schema, callback, **kwargs):
+        calls.append("sent")
+        with pytest.raises(UncertainEffect):
+            await callback("child", {"tool": "fixture.write", "arguments": {}})
+        (snapshot / "unauthorized.txt").write_text("unbrokered mutation")
+        return {"text": "native answer", "model": "fixture"}
+
+    try:
+        rt.capabilities.register("fixture.write", write, effect_class="external_write")
+        monkeypatch.setattr(rt.clients["local"], "generate_job", generate)
+        with pytest.raises(UncertainEffect):
+            await rt.execute(request)
+        assert calls == ["sent"] and rt.admission["local"].active == 1
+        assert len(rt.uncertain()) == 2 and request.operation_id in rt.uncertain()
+        assert rt.records.get("effect/summary")[1]["failure"]["cause"] == "unsettled_callback"
+        assert rt.records.get("native-terminal/summary") is None
     finally:
         await rt.close()
 

@@ -14,6 +14,9 @@ resolve from its parent directory. CLI and UI share application/snapshot paths.
 and dispatches one of four non-coding graphs through OS V1. It resolves its two
 paths relative to the configuration file, prints an answer artifact, and reuses
 the exact input/intent on same-state retry. See `docs/modules/general-agents.md`.
+The Simple search flags load the trusted alias, task label and egress grant.
+The CLI rejects duplicate JSON fields before loading runtime configuration.
+See `docs/modules/mcp.md` and `docs/guides/cli.md`.
 `run-agents CONFIG MANIFEST [--sim-haiku]` runs a manifest of concurrent general
 agents on one kernel, with distinct workflow IDs and a shared endpoint budget.
 It prints individual outcomes in input order and exits unsuccessfully if any

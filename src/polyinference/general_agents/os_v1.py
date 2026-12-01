@@ -9,8 +9,12 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictStr
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, StrictStr
 
+from ..builtin_web_search import ALIAS, public_search_egress
+from ..chatgpt_search import ALIAS as CHATGPT_SEARCH
+from ..chatgpt_search import enrollment_path
+from ..chatgpt_search import install as install_chatgpt
 from ..config import RuntimeConfig
 from ..contracts import (
     AgentJob,
@@ -27,6 +31,7 @@ from ..contracts import (
     ProgramRef,
     ScheduleContract,
 )
+from ..mcp_contracts import Classification, ToolEgress, ToolName, classification_max
 from ..primitives import canonical, digest, now, operation_fingerprint
 from ..runtime.kernel import KernelRuntime
 from .graphs import BUILDERS, MAX_PLAN_ITEM_CHARS, GraphContext
@@ -81,25 +86,47 @@ class V1AgentIO:
     """One durable, role-pinned OS process and one journaled effect per graph action."""
 
     def __init__(self, runtime: KernelRuntime, variant: str, task: str, documents: dict[str, str],
-                 *, simulated_local=False, invocation_id=None, general_role="general"):
+                 *, simulated_local=False, invocation_id=None, general_role="general",
+                 simple_search_tool=None, task_classification="project", tool_egress=None,
+                 shared_host=None, role_aliases=None, deadline=None, workspace_input=None):
         self.runtime, self.variant, self.task, self.documents = runtime, variant, task, documents
         self.simulated_local = simulated_local
         self.general_role = general_role
+        self.shared_host = shared_host
+        self.role_aliases = role_aliases or {}
+        self.deadline = deadline
+        self.workspace_input = workspace_input
         self.prefix = f"general-agents/invocations/{invocation_id}" if invocation_id else "general-agents"
         self.process_prefix = f"ga-{invocation_id}.{variant}" if invocation_id else f"ga-{variant}"
         self.thread_id = f"general-agents-invocation/{invocation_id}" if invocation_id else f"general-agents-{variant}"
         self.lookup_capability = f"sources.lookup.{invocation_id}" if invocation_id else "sources.lookup"
-        source = Path(__file__).with_name("graphs.py").read_bytes()
-        adapter = Path(__file__).read_bytes()
-        fingerprint = digest(source + adapter + variant.encode())
-        self.program = ProgramRef(program_id="general-agents/" + variant, program_version="1",
-                                  graph_digest=fingerprint, state_schema_version="1",
-                                  prompt_bundle_digest=digest(source))
+        self.invocation_id = invocation_id or "single-" + variant
+        self.simple_search_tool = simple_search_tool
+        self.task_classification = task_classification
+        self.tool_egress = tool_egress or {}
+        if self.tool_egress.keys() - ({simple_search_tool} if simple_search_tool else set()):
+            raise ValueError("Tool egress exceeds the invocation's tool selection")
+        if simple_search_tool:
+            if variant not in {"simple", "research"} or not runtime.mcp or not runtime.mcp.has(simple_search_tool):
+                raise ValueError("Search requires a configured outbound MCP alias")
+            definition = runtime.mcp.config.tools[simple_search_tool]
+            if definition.effect_class != "read" and not (
+                    simple_search_tool == CHATGPT_SEARCH and getattr(runtime, "chatgpt_search_program", None)):
+                raise ValueError("Search requires a read capability")
+            self.lookup_description = definition.description or f"Search via {simple_search_tool}."
+        else:
+            self.lookup_description = None
+        self.program = program_ref(variant)
         pinned_program = runtime.records.get(self.prefix + "/program")
         if pinned_program and pinned_program[1] != self.program.model_dump(mode="json"):
             raise ValueError("Saved agent program changed; use the original source or fresh state")
         runtime.records.put_once(self.prefix + "/program", self.program.model_dump(mode="json"))
-        self.run_input = digest(canonical({"variant": variant, "task": task, "documents": documents}))
+        input_spec = {"variant": variant, "task": task, "documents": documents}
+        if simple_search_tool or task_classification != "project":
+            input_spec.update(simple_search_tool=simple_search_tool, task_classification=task_classification,
+                              tool_egress={name: ToolEgress.model_validate(grant).model_dump(mode="json")
+                                           for name, grant in self.tool_egress.items()})
+        self.run_input = digest(canonical(input_spec))
         pinned = runtime.records.get(self.prefix + "/input")
         if pinned and pinned[1]["digest"] != self.run_input:
             raise ValueError("Saved agent input changed; use a fresh state directory")
@@ -124,7 +151,7 @@ class V1AgentIO:
     def _scope(self, process_id):
         return self.runtime.scope.model_copy(update={"process_id": process_id})
 
-    def _schedule(self, role: str, binding: str) -> ScheduleContract:
+    def _schedule(self, role: str, binding: str, runtime_role: str) -> ScheduleContract:
         endpoint = getattr(self.runtime.config, binding)
         policy = self.runtime.config.data_policy or DataPolicy(policy_ref="grant/run",
             allowed_inference_locations=["local", "cloud"],
@@ -138,7 +165,7 @@ class V1AgentIO:
         return ScheduleContract(
             priority=Priority(priority_class="normal", relative_value=50, aging_allowed=True, deadline=None),
             distribution=DistributionPolicy(policy_id="general-agents/static/1", version=1, fidelity="strict",
-                rules=[DistributionRule(rule_id="static-role", roles=[role], phases=["*"], axis="harness_class",
+                rules=[DistributionRule(rule_id="static-role", roles=[runtime_role], phases=["*"], axis="harness_class",
                     eligible_classes=[endpoint.protocol], enforcement="hard", unit="model_decisions",
                     accounting_scope="run", accounting_group_id=self.runtime.run_id, window_slots=1,
                     max_total_variation=0, rounding_slack_slots=0, infeasible_action="reject")],
@@ -146,32 +173,49 @@ class V1AgentIO:
             data_policy=policy,
             requirements=[], prerequisites=[], resource_hints=[], conflict_keys=[], locality_refs=[])
 
-    async def _effect(self, role: str, step: str, payload_factory, *, capability=False):
+    def _ensure_process(self, role, step, *, capability=None, input_refs=()):
         process_id = f"{self.process_prefix}-{'tool' if capability else role}-{step}"
         if len(process_id) > 256 or not re.fullmatch(r"[A-Za-z0-9_.-]+", process_id):
             raise ValueError("Invalid graph step identity")
-        binding = self.runtime.config.role_bindings[role]
+        runtime_role = self.role_aliases.get(role, role)
+        binding = self.runtime.config.role_bindings[runtime_role]
         scope = self._scope(process_id)
         process = self.runtime.records.get("process/" + process_id)
         if not process:
-            input_ref = self.runtime.artifacts.put(canonical({"task": self.task, "step": step}), scope)
+            refs = list(input_refs) or [self.runtime.artifacts.put(canonical({"task": self.task, "step": step}), scope,
+                                                                  classification=self.task_classification)]
             spec = ProcessSpec(record_id="process-spec/" + process_id, revision=1, scope=scope,
-                created_at=now(), process_id=process_id, parent_process_id=None, program=self.program,
-                entry_point=step, role=role, input_refs=[input_ref], task_spec_ref=None, attempt_id=None,
+                created_at=now(), process_id=process_id, parent_process_id=None,
+                program=self.runtime.chatgpt_search_program if capability == CHATGPT_SEARCH
+                and getattr(self.runtime, "chatgpt_search_program", None) else self.program,
+                entry_point=step, role=runtime_role, input_refs=refs,
+                task_spec_ref=None, attempt_id=None,
                 workspace_id=None, grant_ref="grant/run", budget_account_ref="budget/run",
-                limits=self.runtime.config.limits, schedule=self._schedule(role, binding),
-                output_schema_ref="general-agents/text/1", resume_strategy="portable_context")
+                limits=self.runtime.config.limits, schedule=self._schedule(role, binding, runtime_role),
+                output_schema_ref="general-agents/text/1", resume_strategy="portable_context",
+                extensions={"mcp/invocation": self.invocation_id} if self.simple_search_tool else {})
+            if self.shared_host:
+                self.runtime.records.put_once("workspace/process-owner/" + process_id, {"id": self.invocation_id})
             self.runtime.processes.register(spec, binding,
-                capabilities=[self.lookup_capability] if capability else [])
+                capabilities=[capability] if capability else [])
             process = self.runtime.records.get("process/" + process_id)
+        return scope, process
+
+    async def _effect(self, role: str, step: str, payload_factory, *, capability=None, input_refs=()):
+        scope, process = self._ensure_process(role, step, capability=capability, input_refs=input_refs)
+        process_id = scope.process_id
         request_key = self.prefix + "/request/" + process_id
         retained = self.runtime.records.get(request_key)
         if retained:
             request = OperationRequest.model_validate(retained[1])
+            if (capability or self.simple_search_tool) and request.payload != payload_factory(scope):
+                raise ValueError("Graph step reused with changed tool or model input")
         else:
             payload = payload_factory(scope)
             started = datetime.fromisoformat(process[1]["started_at"].replace("Z", "+00:00"))
             deadline = started + timedelta(milliseconds=self.runtime.config.limits.max_wall_time_ms - 1)
+            if self.deadline:
+                deadline = min(deadline, self.deadline)
             request = OperationRequest(record_id="request/" + process_id, revision=1, scope=scope,
                 created_at=now(), operation_id="ga-effect-" + process_id,
                 logical_step_id=step, intent_digest=digest(b"pending"), causal_parent_ref=None,
@@ -196,46 +240,73 @@ class V1AgentIO:
         elif process[1]["state"] == "paused":
             raise RuntimeError(f"Process {process_id} is paused; inspect and reconcile it before continuing")
         else:
-            result = await self.runtime.processes.start(process_id, perform)
+            result = await self._start_process(process_id, perform)
         if result.state != "succeeded" or not result.output_refs:
             raise RuntimeError(f"No successful effect result for {process_id}")
         return json.loads(self.runtime.artifacts.read(result.output_refs[0]))
 
     async def model(self, role: str, phase: str, prompt: str, step: str) -> str:
+        return await self._model(role, phase, prompt, step)
+
+    async def simple_model(self, instructions, task, step, observation):
+        return await self.search_model("general", "decide", instructions, task, step, [observation] if observation else [])
+
+    async def search_model(self, role, phase, instructions, data, step, observations):
+        return await self._model(role, phase, data, step, instructions=instructions, observations=observations)
+
+    async def _model(self, role, phase, prompt, step, *, instructions=None, observations=()):
         if role == "general":
             role = self.general_role
-        if role not in self.runtime.config.role_bindings:
+        runtime_role = self.role_aliases.get(role, role)
+        if runtime_role not in self.runtime.config.role_bindings:
             raise ValueError(f"Missing role binding: {role}")
-        endpoint = getattr(self.runtime.config, self.runtime.config.role_bindings[role])
+        endpoint = getattr(self.runtime.config, self.runtime.config.role_bindings[runtime_role])
         native = endpoint.protocol == "codex_app_server"
 
         def payload(scope):
-            instruction_text = (
-                b"Follow the application prompt. Return the requested text or JSON in the response schema."
-                if native else b"Follow the application prompt. Return only the requested text or JSON."
-            )
+            instruction_text = ("Follow the application prompt. Return the requested text or JSON in the response schema."
+                                if native else "Follow the application prompt. Return only the requested text or JSON.")
+            if instructions:
+                instruction_text += "\n" + instructions
             instruction = self.runtime.artifacts.put(
-                instruction_text + b" Do not call native tools.",
-                scope, "text/plain")
-            task = self.runtime.artifacts.put(prompt.encode(), scope, "text/plain")
+                (instruction_text + " Do not call native tools.").encode(),
+                scope, "text/plain", classification="public" if instructions else "project")
+            task_label = self.task_classification if instructions else classification_max(self.task_classification, "project")
+            resolved = [self.runtime.tool_service.resolve_observation(item, self.invocation_id) for item in observations]
+            if resolved:
+                task_label = classification_max(task_label, *(ref.classification for ref, _ in resolved))
+            task = self.runtime.artifacts.put(prompt.encode(), scope, "text/plain", classification=task_label)
             parts = [ContextPart(part_id="instruction", content=instruction, part_kind="instruction",
                                  trust="application", source_ref="general-agents/prompt/1", required=True),
                      ContextPart(part_id="task", content=task, part_kind="data", trust="user",
                                  source_ref=self.prefix + "/input", required=True)]
+            for index, (ref, argument) in enumerate(resolved):
+                suffix = f"-{index}" if index else ""
+                parts.extend([
+                    ContextPart(part_id="lookup-call" + suffix, content=argument, part_kind="tool_call", trust="model",
+                                source_ref=ref.receipt_ref, call_id=ref.operation_id, required=True),
+                    ContextPart(part_id="lookup-result" + suffix, content=ref.excerpt_ref, part_kind="tool_result",
+                                trust="external_tool", source_ref=ref.receipt_ref, call_id=ref.operation_id,
+                                derived_from=[ref.full_ref.artifact_id], required=True),
+                ])
             context = ContextView(view_id=digest(canonical([p.model_dump(mode="json") for p in parts])),
                 digest=digest(canonical([p.content.digest for p in parts])), parts=parts,
                 memory_snapshot_refs=[], tool_catalog_digest=digest(b"no-native-tools"),
                 maximum_input_tokens=self.runtime.config.limits.max_input_tokens_per_call, omitted_refs=[])
             if native:
-                return AgentJob(role=role, objective=task, context=context, workspace_id="none",
+                return AgentJob(role=runtime_role, objective=task, context=context, workspace_id="none",
                                 allowed_capabilities=[], required_phase_protocol=CODEX_PROTOCOL,
                                 required_guarantees=[], response_schema_ref=CODEX_PROTOCOL, session_ref=None)
-            return ModelQuery(role=role, phase=phase, prompt_template_ref="general-agents/prompt/1",
+            return ModelQuery(role=runtime_role, phase=phase, prompt_template_ref="general-agents/prompt/1",
                 context=context, response_schema_ref="general-agents/text/1",
                 capability_requirements=[], temperature=None if endpoint.protocol == "anthropic" else 0,
                 session_ref=None)
 
-        output = await self._effect(role, step, payload)
+        refs = ()
+        if instructions:
+            scope = self._scope(f"{self.process_prefix}-{role}-{step}")
+            refs = [part.content for part in payload(scope).context.parts]
+        output = await self._effect(role, step, payload, input_refs=refs)
         return CodexText.model_validate_json(output["text"]).text if native else output["text"]
 
     async def lookup(self, query: str, step: str) -> str:
@@ -246,9 +317,61 @@ class V1AgentIO:
                 model_call_id=None, workspace_id=None, expected_code=None, effect_class="read",
                 reconciliation_strategy_ref="journal/1")
 
-        output = await self._effect("local", step, payload, capability=True)
+        output = await self._effect("local", step, payload, capability=self.lookup_capability)
         return json.dumps(output, ensure_ascii=False)
 
+    async def simple_lookup(self, query, step, *, producing_turn):
+        return await self.search_lookup(query, step, producing_turn=producing_turn, role=self.general_role)
+
+    async def search_lookup(self, query, step, *, producing_turn, role):
+        runtime = self.runtime
+        caller = f"{self.process_prefix}-{role}-{producing_turn}"
+        row = runtime.records.get(self.prefix + "/request/" + caller)
+        if not row:
+            raise ValueError("Search lookup has no producing model turn")
+        intent = OperationRequest.model_validate(row[1])
+        effect = runtime.records.get("effect/" + intent.operation_id)
+        if not effect or effect[1]["state"] != "succeeded":
+            raise ValueError("Search lookup requires a completed tool-free model turn")
+        inputs = [part.content for part in intent.payload.context.parts]
+        label = classification_max(*(ref.classification for ref in inputs))
+        scope, process = self._ensure_process("local", step, capability=self.simple_search_tool, input_refs=inputs)
+        tools = runtime.bind_tools(
+            scope.process_id, self.invocation_id, tool_egress=self.tool_egress, classification=label,
+            deadline=intent.deadline if self.simple_search_tool == CHATGPT_SEARCH
+            and getattr(runtime, "chatgpt_search_program", None) else self.deadline,
+        )
+
+        async def perform():
+            result = await tools.call(self.simple_search_tool, {"query": query}, step=step)
+            result.raise_for_failure()
+            return result
+
+        state = process[1]["state"]
+        if state == "completed":
+            result = await perform()
+        elif state == "paused":
+            stopped = await tools.status(step)
+            if stopped is None:
+                raise ValueError("Paused Search lookup is waiting for operator recovery")
+            stopped.raise_for_failure()
+            result = await perform()  # Settled receipt replay uses the original process.
+        else:
+            result = await self._start_process(scope.process_id, perform)
+        return result.as_observation_ref().model_dump(mode="json")
+
+    async def _start_process(self, process_id, perform):
+        if self.shared_host:
+            return await self.shared_host.start_process(self.invocation_id, process_id, perform)
+        return await self.runtime.processes.start(process_id, perform)
+
+
+def program_ref(variant):
+    source = Path(__file__).with_name("graphs.py").read_bytes()
+    adapter = Path(__file__).read_bytes()
+    return ProgramRef(program_id="general-agents/" + variant, program_version="1",
+                      graph_digest=digest(source + adapter + variant.encode()), state_schema_version="1",
+                      prompt_bundle_digest=digest(source))
 
 def validate_v1_input(variant: str, task: str, documents: dict[str, str] | None) -> dict[str, str]:
     """Reject invalid graph input before accepting an invocation."""
@@ -302,26 +425,81 @@ async def _invoke(io: V1AgentIO) -> dict:
         result = saved.values
     else:
         initial = None if saved.values else {"task": io.task, "documents": io.documents}
-        result = await graph.ainvoke(initial, thread, context=GraphContext(io))
+        # An account-backed result is project-labelled and cannot inform a second public query.
+        lookup_limit = 1 if io.variant == "simple" and io.simple_search_tool == CHATGPT_SEARCH else 3
+        result = await graph.ainvoke(initial, thread, context=GraphContext(io, io.lookup_description, lookup_limit))
     key = io.prefix + "/result/" + io.variant
     retained = runtime.records.get(key)
     if retained:
         return retained[1]
-    answer_ref = runtime.artifacts.put(result["answer"].encode(), runtime.scope, "text/plain")
+    final_label = io.task_classification
+    if io.simple_search_tool:
+        refs = result.get("evidence_refs", []) if io.variant == "research" else [result.get("observation")]
+        for ref in filter(None, refs):
+            observation, _ = runtime.tool_service.resolve_observation(ref, io.invocation_id)
+            final_label = classification_max(final_label, observation.classification)
+    else:
+        final_label = classification_max(final_label, "project")
+    answer_ref = runtime.artifacts.put(result["answer"].encode(), runtime.scope, "text/plain", classification=final_label)
     output = {"variant": io.variant, "answer": result["answer"], "artifact": answer_ref.model_dump(mode="json")}
     runtime.records.put_once(key, output)
     return output
 
 
+def _automatic_search(config, design, label, supplied_documents, selected, egress):
+    if selected is not None:
+        return False
+    if egress:
+        raise ValueError("Tool egress requires an explicit search alias")
+    return (design in {"simple", "research"} and label == "public" and not supplied_documents
+            and config.builtin_web_search is not False and not (config.mcp and ALIAS in config.mcp.tools))
+
+
+def _search_selection(config, design, label, supplied_documents, selected, egress, *, mixed=False):
+    preference = config.web_search_provider
+    if selected and preference in {"exa", "chatgpt"} and not mixed:
+        raise ValueError("Choose a built-in search provider or an explicit search alias")
+    eligible = _automatic_search(config, design, label, supplied_documents, selected, egress)
+    if not eligible:
+        if preference in {"exa", "chatgpt"} and not selected and not mixed:
+            raise ValueError("Built-in search requires an enabled public Simple or Research task without supplied documents")
+        return selected, egress
+    if preference == "chatgpt" or (design == "simple" and preference in {None, "auto"}):
+        return CHATGPT_SEARCH, {}
+    return ALIAS, public_search_egress()
+
+
+def _pin_search_launch(runtime):
+    configuration = runtime.config
+    runtime.records.put_once("chatgpt-search/launch", {
+        "web_search_provider": configuration.web_search_provider,
+        "role_bindings": configuration.role_bindings,
+        "builtin_web_search": configuration.builtin_web_search,
+    })
+
+
 async def run_v1(variant: str, config: RuntimeConfig, task: str,
-                 documents: dict[str, str] | None = None, *, simulated_local=False) -> dict:
+                 documents: dict[str, str] | None = None, *, simulated_local=False,
+                 simple_search_tool=None, task_classification="project", tool_egress=None) -> dict:
     """Run or replay one graph with a pinned input and V1 effect journal."""
+    search_tool, tool_egress = _search_selection(
+        config, variant, task_classification, documents is not None, simple_search_tool, tool_egress
+    )
+    use_chatgpt = simple_search_tool is None and search_tool == CHATGPT_SEARCH
+    if search_tool == ALIAS and tool_egress == public_search_egress() and not (config.mcp and ALIAS in config.mcp.tools):
+        config = config.model_copy(update={"builtin_web_search": True})
     documents = validate_v1_input(variant, task, documents)
     _validate_bindings(variant, config, simulated_local)
     runtime = KernelRuntime(config)
     try:
+        if use_chatgpt:
+            tool_egress = install_chatgpt(runtime, enrollment_path(config))
         await runtime.open()
-        return await _invoke(V1AgentIO(runtime, variant, task, documents, simulated_local=simulated_local))
+        if use_chatgpt:
+            _pin_search_launch(runtime)
+        return await _invoke(V1AgentIO(runtime, variant, task, documents, simulated_local=simulated_local,
+                                      simple_search_tool=search_tool,
+                                      task_classification=task_classification, tool_egress=tool_egress))
     finally:
         await runtime.close()
 
@@ -333,6 +511,10 @@ class BatchInvocation(BaseModel):
     task: StrictStr
     documents: dict[StrictStr, StrictStr] = Field(default_factory=dict)
     binding: Literal["cloud", "local"] | None = None
+    simple_search_tool: ToolName | None = Field(default=None, validation_alias=AliasChoices("search_tool", "simple_search_tool"),
+                                               exclude_if=lambda value: value is None)
+    task_classification: Classification = Field(default="project", exclude_if=lambda value: value == "project")
+    tool_egress: dict[ToolName, ToolEgress] = Field(default_factory=dict, exclude_if=lambda value: not value)
 
 
 async def run_v1_batch(
@@ -345,8 +527,21 @@ async def run_v1_batch(
         raise ValueError("Batch invocation IDs must be unique")
     roles = dict(config.role_bindings)
     selected_roles = []
+    resolved = []
+    use_builtin = config.builtin_web_search
+    chatgpt_invocations = set()
     for item in invocations:
         validate_v1_input(item.design, item.task, item.documents)
+        selected, egress = _search_selection(
+            config, item.design, item.task_classification, "documents" in item.model_fields_set,
+            item.simple_search_tool, item.tool_egress, mixed=True,
+        )
+        if selected == ALIAS and egress == public_search_egress() and not (config.mcp and ALIAS in config.mcp.tools):
+            use_builtin = True
+        if item.simple_search_tool is None and selected == CHATGPT_SEARCH:
+            chatgpt_invocations.add(item.id)
+        item = item.model_copy(update={"simple_search_tool": selected, "tool_egress": egress or {}})
+        resolved.append(item)
         if item.binding and item.design != "simple":
             raise ValueError("Only Simple accepts a per-invocation binding")
         role = f"general-agents.simple.{item.binding}" if item.binding else "general"
@@ -355,7 +550,8 @@ async def run_v1_batch(
                 raise ValueError("Simple binding conflicts with a reserved static role")
             roles[role] = item.binding
         selected_roles.append(role)
-    effective = config.model_copy(update={"role_bindings": roles})
+    invocations = resolved
+    effective = config.model_copy(update={"role_bindings": roles, "builtin_web_search": use_builtin})
     for item, role in zip(invocations, selected_roles):
         _validate_bindings(item.design, effective, simulated_local, role)
 
@@ -364,10 +560,19 @@ async def run_v1_batch(
             return {"id": item.id, "status": "completed", **await _invoke(io)}
         except Exception as exc:
             return {"id": item.id, "status": "failed", "variant": item.design, "error": str(exc)}
+        finally:
+            await io.runtime.close_mcp_invocation(item.id)
 
     runtime = KernelRuntime(effective)
     try:
+        if chatgpt_invocations:
+            egress = install_chatgpt(runtime, enrollment_path(effective))
+            invocations = [item.model_copy(update={"tool_egress": egress})
+                           if item.id in chatgpt_invocations else item
+                           for item in invocations]
         await runtime.open()
+        if chatgpt_invocations:
+            _pin_search_launch(runtime)
         manifest = {"digest": digest(canonical({
             "simulated_local": simulated_local,
             "invocations": [item.model_dump(mode="json") for item in invocations],
@@ -378,7 +583,9 @@ async def run_v1_batch(
         runtime.records.put_once("general-agents/batch", manifest)
         drivers = [
             V1AgentIO(runtime, item.design, item.task, item.documents,
-                      simulated_local=simulated_local, invocation_id=item.id, general_role=role)
+                      simulated_local=simulated_local, invocation_id=item.id, general_role=role,
+                      simple_search_tool=item.simple_search_tool, task_classification=item.task_classification,
+                      tool_egress=item.tool_egress)
             for item, role in zip(invocations, selected_roles)
         ]
         return await asyncio.gather(*(run(item, io) for item, io in zip(invocations, drivers)))

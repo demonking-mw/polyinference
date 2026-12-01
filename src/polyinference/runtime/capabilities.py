@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -27,23 +28,29 @@ class Capability:
     effect_class: Literal["read", "private_write", "shared_write", "external_write"]
     workspace: bool
     description: str
+    schema: dict | None = None
+    validate: Any = None
 
     @property
     def adapter(self):
         return TypeAdapter(self.input_type)
 
     def arguments(self, value):
+        if self.validate is not None:
+            self.validate(value)
+            return value
         result = self.adapter.validate_python(value, strict=True)
         return result.model_dump(exclude_unset=True) if hasattr(result, "model_dump") else result
 
     def descriptor(self):
         return {"name": self.name, "description": self.description,
-                "input_schema": self.adapter.json_schema(), "effect_class": self.effect_class,
+                "input_schema": deepcopy(self.schema) if self.schema is not None else self.adapter.json_schema(),
+                "effect_class": self.effect_class,
                 "workspace": self.workspace}
 
     @property
     def schema_digest(self):
-        return digest(canonical(self.adapter.json_schema()))
+        return digest(canonical(self.schema if self.schema is not None else self.adapter.json_schema()))
 
 
 class Capabilities:
@@ -52,11 +59,11 @@ class Capabilities:
         self.definitions = {}
 
     def register(self, name, handler, *, input_type=dict[str, Any], effect_class="read",
-                 workspace=False, description=""):
+                 workspace=False, description="", schema=None, validate=None):
         TypeAdapter(Identifier).validate_python(name)
         if effect_class not in {"read", "private_write", "shared_write", "external_write"}:
             raise ValueError("Unknown capability effect class")
-        capability = Capability(name, handler, input_type, effect_class, workspace, description)
+        capability = Capability(name, handler, input_type, effect_class, workspace, description, deepcopy(schema), validate)
         existing = self.definitions.get(name)
         if existing and existing.descriptor() != capability.descriptor():
             raise ValueError("Capability already registered with another definition: " + name)

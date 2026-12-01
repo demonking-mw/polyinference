@@ -4,6 +4,14 @@ These dated reports preserve observations, hypotheses and limits. They do not
 authorize a live run or Resume. Keep supporting data with its report, and keep
 accepted behavior and current settings in the maintained guides.
 
+- [Verify PolyInference MCP on feature/mcp](2026-11-18-mcp-tester-handoff.md)
+- [Concurrent workspace integration test log and scheduler readiness](2026-11-24-concurrent-workspace-qualification.md)
+- [Agent MCP integration and long-running tool calls](2026-11-19-agent-mcp-integration.md)
+- [MCP pool contention across supervised processes](2026-11-19-mcp-pool-contention.md)
+- [Concurrent agents, MCP queue decisions and ChatGPT Search evidence](2026-11-20-mcp-implementation-qualification.md)
+- [Compare the terminal ChatGPT test with the MCP Search path](2026-11-20-terminal-mcp-search-comparison.md)
+- [How the standalone ChatGPT CLI works](2026-11-20-standalone-chatgpt-cli.md)
+
 - [Run analysis: 8e83ed155ae2](2026-10-19-run-8e83ed155ae2.md)
 - [Empty model response in run d434799ad8e4](2026-10-19-run-d434799ad8e4.md)
 - [Build outputs and native harness boundary â€” 19 October 2026](2026-10-19-workspace-output-and-native-boundary.md)
