@@ -32,14 +32,14 @@
       }
     },
     {
-      "query": "path:/^docs\\/temporary\\/(proposals\\/2026-11-08-(standalone-scheduler-design|scheduler-(os-support|process-policy))|investigations\\/2026-11-09-scheduler-os-impact)\\.md$/",
+      "query": "path:/^docs\\/temporary\\/(proposals\\/2026-11-08-(standalone-scheduler-design|scheduler-(os-support|process-policy))|proposals\\/2026-11-19-scheduler-queue-selection|investigations\\/2026-11-09-scheduler-os-impact)\\.md$/",
       "color": {
         "a": 1,
         "rgb": 9987531
       }
     },
     {
-      "query": "path:/^(codex-haiku-setup|docs\\/modules\\/(inference(-simulation)?|context|retries)|docs\\/guides\\/(inference-controls|context-measurement|endpoint-(testing|probes)|model-fallback|sim-inference|local-token-limits|strata-startup-config|providers|setup-providers|anthropic-key|codex-login|cloud-codex-default|cloud-agent-timeouts)|design-docs\\/simplified-os\\/boundary\\/(inference|retries)|design-docs\\/implementation\\/PROVIDER_SETUP)\\.md$/",
+      "query": "path:/^(codex-haiku-setup|docs\\/modules\\/(inference(-simulation)?|context|retries)|docs\\/guides\\/(inference-controls|context-measurement|endpoint-(testing|probes)|model-fallback|sim-inference|local-token-limits|strata-startup-config|providers|setup-providers|anthropic-key|codex-login|cloud-codex-default|chatgpt-search-mcp-setup|cloud-agent-timeouts)|design-docs\\/simplified-os\\/boundary\\/(inference|retries)|design-docs\\/implementation\\/PROVIDER_SETUP)\\.md$/",
       "color": {
         "a": 1,
         "rgb": 2530441
@@ -60,7 +60,7 @@
       }
     },
     {
-      "query": "path:/^(docs\\/modules\\/(runtime|sdk|kernel|processes|capabilities|storage|workspaces|commands|settings)\\.md|docs\\/(guides\\/os-tuning|os-config-inventory)\\.md|design-docs\\/simplified-os\\/(?!boundary\\/(inference|retries|repository)\\.md$).+\\.md|design-docs\\/os-v1-prompt\\.md)$/",
+      "query": "path:/^(docs\\/modules\\/(runtime|sdk|kernel|processes|capabilities|mcp|storage|workspaces|commands|settings)\\.md|docs\\/(guides\\/os-tuning|os-config-inventory)\\.md|design-docs\\/simplified-os\\/(?!boundary\\/(inference|retries|repository)\\.md$).+\\.md|design-docs\\/os-v1-prompt\\.md)$/",
       "color": {
         "a": 1,
         "rgb": 4688848
@@ -81,7 +81,7 @@
       }
     },
     {
-      "query": "path:/^(docs\\/temporary\\/(?!(proposals\\/2026-11-08-|proposals\\/2026-11-04-agent-prompting-|investigations\\/2026-11-09-scheduler-os-impact\\.md$)).+|references\\/(README|codex-agent-proxy-brief|docs\\/.+)|development-docs\\/(?!(README|FIXES|current-iter-issues|next-iteration|tasks\\/agent-workflow|tasks\\/qualification)\\.md$).+|design-docs\\/(polyinference-design\\/.+|visuals\\/README|INTEGRATION_AUDIT)|IMPLEMENTATION_PLAN|PROJECT_BRIEF)\\.md$/",
+      "query": "path:/^(docs\\/temporary\\/(?!(proposals\\/2026-11-19-scheduler-queue-selection\\.md$|proposals\\/2026-11-08-|proposals\\/2026-11-04-agent-prompting-|investigations\\/2026-11-09-scheduler-os-impact\\.md$)).+|references\\/(README|codex-agent-proxy-brief|docs\\/.+)|development-docs\\/(?!(README|FIXES|current-iter-issues|next-iteration|tasks\\/agent-workflow|tasks\\/qualification)\\.md$).+|design-docs\\/(polyinference-design\\/.+|visuals\\/README|INTEGRATION_AUDIT)|IMPLEMENTATION_PLAN|PROJECT_BRIEF)\\.md$/",
       "color": {
         "a": 1,
         "rgb": 8030104

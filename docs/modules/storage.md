@@ -13,6 +13,9 @@ Durable generic records/artifacts and bounded host resource ownership underpin r
 Records own versions and atomic batches; applications validate their own record
 semantics. Artifacts are content-addressed. Exclusive resource keys coordinate
 cooperating runtimes; filesystem work is serialized off the event loop.
+Artifact writers can supply a trusted classification and scoped chunk reads
+verify the original digest. The MCP broker commits its principal conflict
+permits with endpoint admission and releases them using its settlement path.
 
 Retention/page defaults, SQLite busy timeout and exclusive lock polling now come from
 central OS configuration (`docs/guides/os-tuning.md`). Independent record writers inherit

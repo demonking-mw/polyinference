@@ -699,6 +699,13 @@ def make_server(manager, port=8765, *, workspace=None):
                 return self.respond(200, Path(__file__).with_name(name).read_text(encoding="utf-8"), content_type)
             if path == "/api/workspace":
                 return self.respond(200, workspace.index())
+            if "state_root_id" in query and (
+                not workspace.host or query["state_root_id"] != [workspace.host.store.root_id]
+            ):
+                return self.respond(409, {"error": "This request belongs to another workspace",
+                                          "code": "state_root_changed"})
+            if path == "/api/workspace/runs":
+                return self.respond(200, workspace.run_page(query.get("before", [None])[0]))
             if path == "/api/workspace/chat":
                 return self.respond(200, workspace.chat(query["id"][0]))
             if path == "/api/workspace/invocation":
@@ -783,7 +790,7 @@ def make_server(manager, port=8765, *, workspace=None):
             }
             if not self.allowed_host() or self.headers.get("Origin") not in expected:
                 return self.respond(403, {"error": "Use the local test page"})
-            routes = ({"/api/workspace/send"} if workspace is not None
+            routes = ({"/api/workspace/send", "/api/workspace/confirm"} if workspace is not None
                       else {"/api/run", "/api/steer", "/api/resume", "/api/endpoint-test"})
             if self.path not in routes:
                 return self.respond(404, {"error": "Not found"})
@@ -796,7 +803,16 @@ def make_server(manager, port=8765, *, workspace=None):
                 if not isinstance(data, dict):
                     raise ValueError("Expected an object")
                 if workspace is not None:
-                    return self.respond(202, workspace.start(data))
+                    from .ui_workspace_store import WorkspaceRequestError
+
+                    try:
+                        if self.path == "/api/workspace/confirm":
+                            return self.respond(200, workspace.confirm(data))
+                        return self.respond(202, workspace.start(data))
+                    except WorkspaceRequestError as exc:
+                        return self.respond(exc.status, {"error": str(exc), "code": exc.code})
+                    except (OSError, sqlite3.Error):
+                        return self.respond(503, {"error": "Workspace persistence unavailable", "code": "unavailable"})
                 if self.path == "/api/endpoint-test":
                     return self.respond(202, manager.test_endpoint(data.get("endpoint_profile")))
                 if self.path == "/api/resume":
@@ -827,10 +843,13 @@ def make_server(manager, port=8765, *, workspace=None):
     return ThreadingHTTPServer(("127.0.0.1", port), Handler)
 
 
-def serve_workspace(config_path, port=8765, *, sim_haiku=False):
+def serve_workspace(config_path, port=8765, *, sim_haiku=False, web_search_provider=None):
     from .ui_workspace import Workspace
 
-    workspace = Workspace(load_runtime_config(config_path), sim_haiku=sim_haiku)
+    config = load_runtime_config(config_path)
+    if web_search_provider:
+        config = config.model_copy(update={"web_search_provider": web_search_provider})
+    workspace = Workspace(config, sim_haiku=sim_haiku)
     try:
         with make_server(None, port, workspace=workspace) as server:
             print(f"PolyInference workspace: http://localhost:{server.server_port}", flush=True)

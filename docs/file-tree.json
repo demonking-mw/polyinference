@@ -63,7 +63,15 @@
                     "id": "doc-docs-guides-cloud-codex-default",
                     "title": "Default cloud model for PolyInference agents",
                     "doc": "docs/guides/cloud-codex-default.md",
-                    "files": []
+                    "files": [],
+                    "children": [
+                      {
+                        "id": "doc-docs-guides-chatgpt-search-mcp-setup",
+                        "title": "Set up ChatGPT Search MCP",
+                        "doc": "docs/guides/chatgpt-search-mcp-setup.md",
+                        "files": []
+                      }
+                    ]
                   }
                 ]
               },
@@ -462,6 +470,30 @@
                         ]
                       },
                       {
+                        "id": "feature-mcp-tools",
+                        "title": "MCP tools for PolyInference processes",
+                        "doc": "docs/modules/mcp.md",
+                        "files": [
+                          "src/polyinference/mcp_contracts.py",
+                          "src/polyinference/builtin_web_search.py",
+                          "src/polyinference/exa-search-v1.json",
+                          "src/polyinference/chatgpt_search/__init__.py",
+                          "src/polyinference/chatgpt_search/__main__.py",
+                          "src/polyinference/chatgpt_search/browser.py",
+                          "src/polyinference/chatgpt_search/ledger.py",
+                          "src/polyinference/chatgpt_search/operator.py",
+                          "src/polyinference/chatgpt_search/protocol.py",
+                          "examples/builtin_web_search.py",
+                          "src/polyinference/runtime/mcp.py",
+                          "src/polyinference/runtime/mcp_deadline.py",
+                          "src/polyinference/runtime/mcp_transport.py",
+                          "src/polyinference/runtime/tool_client.py",
+                          "examples/mcp_search_server.py",
+                          "examples/mcp-search.v1.json",
+                          "examples/mcp-search-batch.json"
+                        ]
+                      },
+                      {
                         "id": "storage",
                         "title": "Persistence, exclusive resources and blocking I/O",
                         "doc": "docs/modules/storage.md",
@@ -572,6 +604,8 @@
                           "src/polyinference/ui.py",
                           "src/polyinference/ui.html",
                           "src/polyinference/ui_workspace.py",
+                          "src/polyinference/ui_workspace_host.py",
+                          "src/polyinference/ui_workspace_store.py",
                           "src/polyinference/ui-workspace.html",
                           "src/polyinference/ui-workspace.css",
                           "src/polyinference/ui-workspace.js",
@@ -697,6 +731,20 @@
                         "title": "Workspace authority and publication",
                         "doc": "design-docs/simplified-os/boundary/workspaces.md",
                         "files": []
+                      },
+                      {
+                        "id": "os-mcp-implementation",
+                        "title": "Implement MCP tool calls for PolyInference agents",
+                        "doc": "design-docs/simplified-os/boundary/mcp.md",
+                        "files": [],
+                        "children": [
+                          {
+                            "id": "mcp-handoff-review-20261118",
+                            "title": "MCP implementation handoff review",
+                            "doc": "docs/temporary/investigations/2026-11-18-mcp-handoff-review.md",
+                            "files": []
+                          }
+                        ]
                       },
                       {
                         "id": "doc-design-docs-simplified-os-boundary-continuation",
@@ -1018,6 +1066,16 @@
                   "tests/test_inference_retry.py",
                   "tests/test_inference_simulation.py",
                   "tests/test_model_fallback.py",
+                  "tests/test_mcp_base_install.py",
+                  "tests/test_builtin_web_search.py",
+                  "tests/test_mcp_everything.py",
+                  "tests/test_mcp_transport.py",
+                  "tests/mcp_support.py",
+                  "tests/fixtures/mcp-everything/package.json",
+                  "tests/fixtures/mcp-everything/package-lock.json",
+                  "tests/fixtures/mcp-everything/echo-input.json",
+                  "tests/fixtures/mcp-everything/requirements-linux-py310.txt",
+                  ".github/workflows/mcp.yml",
                   "tests/test_model_retries.py",
                   "tests/test_module_planning.py",
                   "tests/test_native_events.py",
@@ -1045,6 +1103,12 @@
                   "tests/test_ui_frontend.py",
                   "tests/test_ui_os.py",
                   "tests/test_ui_workspace.py",
+                  "tests/test_ui_workspace_browser.py",
+                  "tests/workspace_qualification_host.py",
+                  "tests/workspace_qualification_client.py",
+                  "tests/workspace_qualification_edges.py",
+                  "tests/workspace_qualification_soak.py",
+                  "tests/coding_sim_qualification.py",
                   "tests/test_user_briefs.py",
                   "tests/test_validation_feedback.py",
                   "tests/test_workspace_outputs.py",
@@ -1220,6 +1284,12 @@
                     "title": "Process scheduler / OS resource boundary and compatibility audit",
                     "doc": "docs/temporary/investigations/2026-11-09-scheduler-os-impact.md",
                     "files": []
+                  },
+                  {
+                    "id": "scheduler-queue-selection-20261119",
+                    "title": "Implement work-conserving queue selection and bounded waiting",
+                    "doc": "docs/temporary/proposals/2026-11-19-scheduler-queue-selection.md",
+                    "files": []
                   }
                 ]
               },
@@ -1275,13 +1345,59 @@
                 "id": "mcp-support-design-20261113",
                 "title": "MCP support design and investigation journal",
                 "doc": "docs/temporary/proposals/2026-11-13-mcp-support-design.md",
+                "files": [],
+                "children": [
+                  {
+                    "id": "mcp-os-syscall-review-20261118",
+                    "title": "OS syscall scope and first-release questions",
+                    "doc": "docs/temporary/proposals/2026-11-18-mcp-os-syscall-review.md",
+                    "files": []
+                  }
+                ]
+              },
+              {
+                "id": "mcp-default-web-search-20261118",
+                "title": "Implement the built-in web search default",
+                "doc": "docs/temporary/proposals/2026-11-18-mcp-default-web-search.md",
+                "files": []
+              },
+              {
+                "id": "chatgpt-web-search-20261119",
+                "title": "ChatGPT web Search MCP provider history",
+                "doc": "docs/temporary/proposals/2026-11-19-chatgpt-web-search.md",
                 "files": []
               },
               {
                 "id": "chat-workspace-design-20261116",
                 "title": "Workspace UI for chat, OS monitoring, and agent monitoring (proposed)",
                 "doc": "docs/temporary/proposals/2026-11-16-chat-workspace-design.md",
-                "files": []
+                "files": [],
+                "children": [
+                  {
+                    "id": "ui-v2-concurrency-mod-proposal-20261122",
+                    "title": "UI v2 modification proposal for concurrent chats",
+                    "doc": "docs/temporary/proposals/2026-11-22-ui-v2-concurrency-mod-proposal.md",
+                    "files": [],
+                    "children": [
+                      {
+                        "id": "ui-v2-concurrent-chat-implementation-20261122",
+                        "title": "Implement concurrent chats and the compact v2 composer",
+                        "doc": "docs/temporary/proposals/2026-11-22-ui-v2-concurrent-chat-implementation.md",
+                        "files": [
+                          "docs/temporary/proposals/2026-11-22-ui-v2-composer-reference.svg"
+                        ],
+                        "children": [
+                          {
+                            "id": "ui-v2-concurrent-chat-review-20261123",
+                            "title": "UI v2 concurrent-chat handoff verdict",
+                            "doc": "docs/temporary/investigations/2026-11-23-ui-v2-concurrent-chat-review.md",
+                            "files": []
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
               }
             ]
           },
@@ -1291,6 +1407,48 @@
             "doc": "docs/temporary/investigations/README.md",
             "files": [],
             "children": [
+              {
+                "id": "concurrent-workspace-qualification-20261124",
+                "title": "Concurrent workspace integration test log and scheduler readiness",
+                "doc": "docs/temporary/investigations/2026-11-24-concurrent-workspace-qualification.md",
+                "files": []
+              },
+              {
+                "id": "standalone-chatgpt-cli-20261120",
+                "title": "How the standalone ChatGPT CLI works",
+                "doc": "docs/temporary/investigations/2026-11-20-standalone-chatgpt-cli.md",
+                "files": []
+              },
+              {
+                "id": "terminal-mcp-search-comparison-20261120",
+                "title": "Compare the terminal ChatGPT test with the MCP Search path",
+                "doc": "docs/temporary/investigations/2026-11-20-terminal-mcp-search-comparison.md",
+                "files": []
+              },
+              {
+                "id": "mcp-implementation-qualification-20261120",
+                "title": "Concurrent agents, MCP queue decisions and ChatGPT Search evidence",
+                "doc": "docs/temporary/investigations/2026-11-20-mcp-implementation-qualification.md",
+                "files": []
+              },
+              {
+                "id": "agent-mcp-integration-20261119",
+                "title": "Agent MCP integration and long-running tool calls",
+                "doc": "docs/temporary/investigations/2026-11-19-agent-mcp-integration.md",
+                "files": []
+              },
+              {
+                "id": "mcp-pool-contention-20261119",
+                "title": "MCP pool contention across supervised processes",
+                "doc": "docs/temporary/investigations/2026-11-19-mcp-pool-contention.md",
+                "files": []
+              },
+              {
+                "id": "mcp-tester-handoff-20261118",
+                "title": "Verify PolyInference MCP on feature/mcp",
+                "doc": "docs/temporary/investigations/2026-11-18-mcp-tester-handoff.md",
+                "files": []
+              },
               {
                 "id": "workspace-research-haiku-failure-20261116",
                 "title": "Workspace Research run rejected by Haiku",

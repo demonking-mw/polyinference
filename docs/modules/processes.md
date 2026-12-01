@@ -17,9 +17,18 @@ resume-outcome/ remain exportable.
 
 ## Interface and ownership
 
+`Processes.start` can reject admission with `ResidentCapacityFull`, a
+`RuntimeError` subclass. The workspace host waits for capacity and keeps the
+same process and original deadline. The OS releases a paused resident
+through its settlement-checked hibernation path.
+
 Applications supply ProcessSpec and an async continuation; the OS does not
 decompose objectives. Resident worker capacity and model endpoint admission are
 independent. Control/management treatment is explicit rather than inferred from roles.
+
+MCP tool waits retain process residency. A known-unsent terminal result
+counts as settled for parking and hibernation. Unresolved MCP controls,
+possible tool sends and attached conflict permits retain their holds.
 
 Resume text/request-ID bounds share canonical definitions with CLI/UI control
 validation. See central OS configuration (`docs/guides/os-tuning.md`); process state

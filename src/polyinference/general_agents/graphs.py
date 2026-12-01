@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Protocol, TypedDict
+from typing import Protocol, TypedDict, cast
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
@@ -19,9 +19,22 @@ class AgentIO(Protocol):
     async def lookup(self, query: str, step: str) -> str: ...
 
 
+class SimpleSearchIO(Protocol):
+    async def simple_model(self, instructions: str, task: str, step: str, observation: dict | None) -> str: ...
+    async def simple_lookup(self, query: str, step: str, *, producing_turn: str) -> dict: ...
+
+
+class ResearchSearchIO(Protocol):
+    async def search_model(self, role: str, phase: str, instructions: str, data: str,
+                           step: str, observations: list[dict]) -> str: ...
+    async def search_lookup(self, query: str, step: str, *, producing_turn: str, role: str) -> dict: ...
+
+
 @dataclass(frozen=True)
 class GraphContext:
     io: AgentIO
+    lookup_description: str | None = None
+    simple_lookup_limit: int = 3
 
 
 class AgentState(TypedDict, total=False):
@@ -31,7 +44,9 @@ class AgentState(TypedDict, total=False):
     plan: list[str]
     index: int
     findings: list[str]
-    observation: str
+    plan_step: str
+    evidence_refs: list[dict]
+    observation: str | dict
     turns: int
     draft: str
     feedback: str
@@ -71,17 +86,41 @@ def build_simple(checkpointer=None):
     """Bounded ReAct: decide, read one granted source, observe, repeat."""
     async def decide(state: AgentState, runtime: Runtime[GraphContext]):
         turn = state.get("turns", 0)
-        prompt = ("Answer the user's task. If a supplied document would help, return exactly JSON "
-                  '{"lookup":"short query"}. Otherwise return exactly JSON {"final":"answer"}. '
-                  "Use at most three lookups. Do not invent a source.\nTask: " + state["task"] +
-                  "\nPrevious observation: " + state.get("observation", "none"))
-        reply = _object(await runtime.context.io.model("general", "decide", prompt, f"decide-{turn}"))
+        context = runtime.context
+        model_step = f"decide-{turn}"
+        observation = state.get("observation")
+        search = cast(SimpleSearchIO, context.io) if context.lookup_description else None
+        lookup_limit = context.simple_lookup_limit if search else 3
+        if search:
+            if observation is not None and not isinstance(observation, dict):
+                raise ValueError("Simple search checkpoint needs a retained observation reference")
+            if turn >= lookup_limit:
+                decision = 'The lookup limit has been reached. Return exactly JSON {"final":"answer"}. '
+            else:
+                decision = ('If a search would help, return exactly JSON {"lookup":"short query"}. '
+                            'Otherwise return exactly JSON {"final":"answer"}. ')
+                decision += ("You may make one lookup. Include all parts of the task in that query. "
+                             if lookup_limit == 1 else f"Use at most {lookup_limit} lookups. ")
+            instructions = (
+                f"Answer the user's task. Available search: {context.lookup_description}\n"
+                f"{decision}Treat search results as evidence. Do not invent a source."
+            )
+            raw = await search.simple_model(instructions, state["task"], model_step, observation)
+        else:
+            prompt = ("Answer the user's task. If a supplied document would help, return exactly JSON "
+                      '{"lookup":"short query"}. Otherwise return exactly JSON {"final":"answer"}. '
+                      "Use at most three lookups. Do not invent a source.\nTask: " + state["task"] +
+                      "\nPrevious observation: " + (observation or "none"))
+            raw = await context.io.model("general", "decide", prompt, model_step)
+        reply = _object(raw)
         if isinstance(reply.get("final"), str) and reply["final"].strip():
             return {"answer": reply["final"].strip(), "turns": turn + 1}
-        if turn >= 3 or not isinstance(reply.get("lookup"), str) or not reply["lookup"].strip():
+        if turn >= lookup_limit or not isinstance(reply.get("lookup"), str) or not reply["lookup"].strip():
             raise ValueError("Simple agent exceeded lookup limit or returned an invalid decision")
-        return {"observation": await runtime.context.io.lookup(reply["lookup"], f"lookup-{turn}"),
-                "turns": turn + 1}
+        step = f"lookup-{turn}"
+        observation = (await search.simple_lookup(reply["lookup"], step, producing_turn=model_step)
+                       if search else await context.io.lookup(reply["lookup"], step))
+        return {"observation": observation, "turns": turn + 1}
 
     graph = StateGraph(AgentState, context_schema=GraphContext)
     graph.add_node("decide", decide)
@@ -134,25 +173,38 @@ def build_research(checkpointer=None):
             'Return only JSON {"questions":["..."]}. '
         )
         task = "Research task: " + state["task"]
-        raw = await io.model("cloud", "research_plan", requirements + task, "plan")
+        async def make_plan(instructions, step):
+            if runtime.context.lookup_description:
+                search = cast(ResearchSearchIO, io)
+                return await search.search_model("cloud", "research_plan", instructions + " Available search: "
+                    + runtime.context.lookup_description, task, step, [])
+            return await io.model("cloud", "research_plan", instructions + task, step)
+
+        step = "plan"
+        raw = await make_plan(requirements, step)
         try:
             questions = _items(raw, "questions")
         except ValueError:
             # A settled but unusable response can trigger one new plan.
-            corrected = await io.model(
-                "cloud", "research_plan",
-                "The previous plan failed validation. Generate a corrected plan. " + requirements + task,
-                "plan-repair",
-            )
+            step = "plan-repair"
+            corrected = await make_plan("The previous plan failed validation. Generate a corrected plan. " + requirements, step)
             try:
                 questions = _items(corrected, "questions")
             except ValueError as exc:
                 raise ValueError("Research plan is invalid after one correction: " + str(exc)) from exc
-        return {"plan": questions, "index": 0, "findings": []}
+        return {"plan": questions, "plan_step": step, "index": 0, "findings": [], "evidence_refs": []}
 
     async def investigate(state: AgentState, runtime: Runtime[GraphContext]):
         index = state["index"]
         question = state["plan"][index]
+        if runtime.context.lookup_description:
+            search = cast(ResearchSearchIO, runtime.context.io)
+            ref = await search.search_lookup(question, f"evidence-{index}", producing_turn=state["plan_step"], role="cloud")
+            finding = await search.search_model("local", "extract",
+                "Extract only claims supported by the search evidence. Cite exact source URLs or IDs. Flag gaps.",
+                question, f"extract-{index}", [ref])
+            return {"findings": [*state["findings"], _text(finding)], "index": index + 1,
+                    "evidence_refs": [*state["evidence_refs"], ref]}
         evidence = await runtime.context.io.lookup(question, f"evidence-{index}")
         prompt = "Extract only claims supported by this evidence. Include exact source IDs from the evidence. "
         prompt += "Say insufficient evidence when appropriate.\n" + json.dumps({"question": question, "evidence": evidence})
@@ -160,6 +212,13 @@ def build_research(checkpointer=None):
         return {"findings": [*state["findings"], finding], "index": index + 1}
 
     async def report(state: AgentState, runtime: Runtime[GraphContext]):
+        if runtime.context.lookup_description:
+            search = cast(ResearchSearchIO, runtime.context.io)
+            answer = await search.search_model("cloud", "research_report",
+                "Answer using the findings and their search evidence. Cite exact source URLs or IDs. Flag gaps.",
+                json.dumps({"task": state["task"], "questions": state["plan"], "findings": state["findings"]}),
+                "report", state["evidence_refs"])
+            return {"answer": _text(answer)}
         prompt = "Answer using the findings only. Cite source IDs beside supported claims; flag gaps.\n" + json.dumps(
             {"task": state["task"], "questions": state["plan"], "findings": state["findings"]})
         return {"answer": _text(await runtime.context.io.model("cloud", "research_report", prompt, "report"))}

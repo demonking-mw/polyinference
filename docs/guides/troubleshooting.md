@@ -2,7 +2,7 @@
 
 | Symptom | What to check |
 | --- | --- |
-| `polyinference: command not found` | Activate the virtual environment and install this checkout with `python -m pip install -e '.[test]'`. |
+| `polyinference: command not found` | Activate the virtual environment and install this checkout with `python -m pip install -e '.[mcp,test]'`. |
 | `venv` creation fails on Ubuntu | Install `python3-venv` for the Python version you are using. |
 | `codex` executable not found | Run `command -v codex` in the backend's Linux terminal. Fix PATH or set the endpoint's `command[0]` to the absolute Linux executable path. A Windows-only installation is insufficient. |
 | Codex is not authenticated | Run `codex login status` and, if needed, `codex login` in that same Linux environment. Check account/workspace access and allowance. |

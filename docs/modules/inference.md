@@ -8,7 +8,7 @@ Raw inference and native tool-using jobs have different wire/effect behavior and
 
 | File | Responsibility |
 | --- | --- |
-| [src/polyinference/runtime/inference.py](../../src/polyinference/runtime/inference.py) | Async FIFO admission/reservations, prepared HTTP payloads, provider normalization, input counting and completion/usage/error facts. |
+| [src/polyinference/runtime/inference.py](../../src/polyinference/runtime/inference.py) | Size-aware admission and durable reservations, prepared HTTP payloads, provider normalization, input counting and completion/usage/error facts. |
 | [src/polyinference/runtime/inference_stream.py](../../src/polyinference/runtime/inference_stream.py) | Incremental UTF-8/SSE framing, provider terminal assembly and meaningful-progress facts without delivering partial output. |
 | [src/polyinference/runtime/codex.py](../../src/polyinference/runtime/codex.py) | Native app-server stdio jobs, broker callbacks, read-only input verification, bounded telemetry and optional query proxy. |
 
@@ -60,6 +60,17 @@ helpers and kernel-created primary/fallback clients share the canonical defaults
 - Local completed overages retain complete output as CompletedBudgetExceeded, without smaller-response replay.
 - Local raw adapters submit the canonical output cap; strict native enforcement requirements reject.
 - Provider token/GPU scheduling is outside the OS.
+
+Fixed-route admission scans both ordinary and finishing lanes for fitting
+requests. After three younger token-fit bypasses, protect the oldest
+qualified waiter while existing owners drain. Kernel-owned native jobs retain
+the reservation until the result and release commit together. A durable
+terminal reply lets startup finish accounting and publication without
+resubmitting. A stopped job with a verified violation confined to its disposable
+input directory follows that receipt path as a non-retryable failure. Reported
+usage is retained and generated text is suppressed. Acceptance cases and the
+remaining managed scheduling proposal
+are in `docs/temporary/proposals/2026-11-19-scheduler-queue-selection.md`.
 
 ## Verification and related reading
 

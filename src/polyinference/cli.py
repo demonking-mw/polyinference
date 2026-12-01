@@ -49,7 +49,7 @@ def load_saved_credentials():
 
 def load_config(path, *, context=None):
     source = Path(path).resolve()
-    text = source.read_text()
+    text = _config_text(source)
     model = AgentConfig
     document = json.loads(text) if '"inference_simulation"' in text else None
     if isinstance(document, dict) and "inference_simulation" in document:
@@ -72,11 +72,25 @@ def load_config(path, *, context=None):
 
 def load_runtime_config(path):
     source = Path(path).resolve()
-    config = RuntimeConfig.model_validate_json(source.read_text(encoding="utf-8"))
+    config = RuntimeConfig.model_validate_json(_config_text(source))
     return config.model_copy(update={
         "repository": str((source.parent / config.repository).resolve()),
         "state_directory": str((source.parent / config.state_directory).resolve()),
     })
+
+
+def _config_text(source):
+    text = source.read_text(encoding="utf-8")
+
+    def unique_fields(items):
+        fields = dict(items)
+        if len(fields) != len(items):
+            raise ValueError("Duplicate field in runtime configuration")
+        return fields
+
+    # Pydantic's default JSON parser keeps the last value for duplicate keys.
+    json.loads(text, object_pairs_hook=unique_fields)
+    return text
 
 
 async def apply_resume(engine, request_ref):
@@ -241,12 +255,19 @@ def main():
     item.add_argument("design", choices=["simple", "supervisor", "research", "writer"])
     item.add_argument("task")
     item.add_argument("--documents", help="JSON object mapping source IDs to supplied document text")
+    item.add_argument("--search-tool", "--simple-search-tool", dest="simple_search_tool", help="MCP read alias for Simple or Research")
+    item.add_argument("--web-search-provider", choices=["auto", "exa", "chatgpt"])
+    item.add_argument("--task-classification", choices=["public", "project", "restricted"], default="project",
+                      help="Public Simple and Research tasks without supplied documents can search the web via anonymous MCP")
+    item.add_argument("--tool-egress", help="Trusted launch JSON mapping tool aliases to egress grants")
     item = sub.add_parser("run-agents", help="Run a concurrent general-agent batch on one OS kernel")
     item.add_argument("config", help="OS-only RuntimeConfig JSON; use fresh state for a new batch")
     item.add_argument("manifest", help="JSON array of invocation objects; set max_workers for the batch size")
+    item.add_argument("--web-search-provider", choices=["auto", "exa", "chatgpt"])
     item.add_argument("--sim-haiku", action="store_true", help="Use remote Haiku for the local role")
     item = sub.add_parser("workspace", help="Open the local chat and monitoring workspace")
     item.add_argument("config", help="OS-only RuntimeConfig JSON for general agents")
+    item.add_argument("--web-search-provider", choices=["auto", "exa", "chatgpt"])
     item.add_argument("--port", type=int, default=8765)
     item.add_argument("--sim-haiku", action="store_true", help="Use remote Haiku for the local role")
     item = sub.add_parser("ui")
@@ -306,15 +327,36 @@ def main():
     item = sub.add_parser("retry-output")
     item.add_argument("config")
     item.add_argument("--reason", required=True)
+    search = sub.add_parser("search", help="Inspect or reconcile a ChatGPT Search enrollment")
+    search_commands = search.add_subparsers(dest="search_command", required=True)
+    for command in ("setup", "status", "disconnect", "reconcile"):
+        action = search_commands.add_parser(command)
+        action.add_argument("config")
+        if command == "reconcile":
+            action.add_argument("operation_id")
     args = parser.parse_args()
     try:
         load_saved_credentials()
+        if args.command == "search":
+            from .chatgpt_search.operator import operate
+
+            result = asyncio.run(operate(load_runtime_config(args.config), args.search_command,
+                                         getattr(args, "operation_id", None)))
+            print(json.dumps(result, indent=2))
+            return
         if args.command == "run-agent":
             from .general_agents.os_v1 import run_v1
 
             config = load_runtime_config(args.config)
-            documents = json.loads(Path(args.documents).read_text()) if args.documents else {}
-            result = asyncio.run(run_v1(args.design, config, args.task, documents))
+            if args.web_search_provider:
+                config = config.model_copy(update={"web_search_provider": args.web_search_provider})
+            documents = json.loads(Path(args.documents).read_text()) if args.documents else None
+            if args.documents and not isinstance(documents, dict):
+                raise ValueError("Documents must be a JSON object")
+            tool_egress = json.loads(Path(args.tool_egress).read_text()) if args.tool_egress else None
+            result = asyncio.run(run_v1(args.design, config, args.task, documents,
+                                        simple_search_tool=args.simple_search_tool,
+                                        task_classification=args.task_classification, tool_egress=tool_egress))
             print(json.dumps(result, indent=2))
             return
         if args.command == "run-agents":
@@ -323,6 +365,8 @@ def main():
             from .general_agents.os_v1 import BatchInvocation, run_v1_batch
 
             config = load_runtime_config(args.config)
+            if args.web_search_provider:
+                config = config.model_copy(update={"web_search_provider": args.web_search_provider})
             if args.sim_haiku:
                 from .agent.system_settings import general_agent_haiku_simulation
 
@@ -336,7 +380,8 @@ def main():
         if args.command == "workspace":
             from .ui import serve_workspace
 
-            serve_workspace(args.config, args.port, sim_haiku=args.sim_haiku)
+            serve_workspace(args.config, args.port, sim_haiku=args.sim_haiku,
+                            web_search_provider=args.web_search_provider)
             return
         if args.command == "configure-local":
             from .agent.local_provider import sync_local_provider

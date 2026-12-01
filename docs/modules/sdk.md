@@ -16,6 +16,9 @@ The packaged boundary between agent programs and replaceable OS implementations.
 Applications call `RuntimePorts`; `KernelRuntime` is one implementation. Bootstrap
 registers explicit capabilities and native protocols. A native protocol may
 require the Codex ChatGPT subscription with `codex_subscription=True`.
+`MCPToolPorts` is the optional bootstrap protocol for `runtime/mcp-tools`
+version 1. It binds a process and invocation to `BoundToolPorts`. Applications
+use `ToolObservation` and `ObservationRef` without importing the wire SDK.
 OperationPorts.prepare_resume(request_ref)
 is the generic asynchronous execution-preparation boundary; caller-owned workflow
 policy consumes its ready state and retained results. InferencePolicy is a generic caller declaration in runtime/inference-policy

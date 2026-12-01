@@ -17,19 +17,38 @@ any saved commit as final success.
 | `polyinference configure-local CONFIG [--strata-config FILE]` | Derive Strata startup context from the local token pair (`docs/guides/local-token-limits.md`), preserving the original file. Restart Strata before running. Makes no inference request. |
 | `polyinference probe CONFIG --endpoint local` | Make one readiness request to the worker lane. Use `cloud` for the other lane. |
 | `polyinference run CONFIG` | Start/drive a run in the configured state directory. Use fresh state for a new run. |
-| `polyinference run-agent CONFIG DESIGN TASK [--documents JSON]` | Run `simple`, `supervisor`, `research` or `writer` with generic OS settings and a fresh state per task. `research` reads only supplied documents. See `docs/modules/general-agents.md`. |
+| `polyinference run-agent CONFIG DESIGN TASK [--documents JSON]` | Run `simple`, `supervisor`, `research` or `writer` with generic OS settings and a fresh state per task. Simple and Research can use public web search. See `docs/modules/general-agents.md`. |
 | `polyinference run-agents CONFIG MANIFEST [--sim-haiku]` | Run a JSON batch of general-agent invocations concurrently on one kernel. Set `max_workers` for the batch size. The manifest format and replay rules are in `docs/modules/general-agents.md`. |
-| `polyinference workspace CONFIG [--port PORT] [--sim-haiku]` | Open chat and monitoring with a generic OS configuration. The flag assigns two remote Haiku slots to the local binding. The bundled launcher is `./scripts/launch-v2.sh`. See `docs/guides/ui.md`. |
+| `polyinference workspace CONFIG [--port PORT] [--sim-haiku] [--web-search-provider PROVIDER]` | Open concurrent chats and monitoring on one kernel. Use the original config to reopen queued work. The simulation flag assigns two remote Haiku slots to the local binding. The bundled launcher defaults public search to ChatGPT Search. See `docs/guides/ui.md`. |
 | `polyinference status STATE` | Inspect application status, task reports, heads and uncertain effects. |
 | `polyinference steer STATE 'Updated instructions'` | Record steering for the running coordinator to consume. |
 | `polyinference resume CONFIG [--text "Instructions"]` | Record a run-level Resume request and continue through the same agent/OS recovery service as the UI. |
 | `polyinference operation STATE OPERATION_ID` | Inspect one journaled operation. |
+| `polyinference search setup CONFIG` | Open ordinary Google Chrome on the dedicated profile for sign-in and record browser-session enrollment. |
+| `polyinference search status CONFIG` | Inspect Search enrollment readiness without opening a browser. |
+| `polyinference search disconnect CONFIG` | Revoke fresh sends from the dedicated enrollment and retain outstanding evidence. |
+| `polyinference search reconcile CONFIG OPERATION_ID` | Import exact private terminal proof into the original journal using its effective configuration. |
 | `polyinference export STATE OUTPUT.patch` | Export the initial-to-provisional code diff. |
 | `polyinference ui --state STATE` | View a persisted run in the UI. |
 | `polyinference ui --sim-batch N` | New-run remote Haiku simulation with N workers/slots (1..16), scoped to this server invocation. Works with --port/--config/--state; explicit resume keeps old state's saved settings. |
 | `polyinference ui --sim-inference` | Reveal per-run normal/buggy/slow-buggy controls. TPS, batch, bug rate and optional seed are selected before Start. Details (`docs/guides/sim-inference.md`). |
 
 Run `polyinference --help` or `polyinference COMMAND --help` for argument syntax.
+
+With the standard install and a configured model, try
+`polyinference run-agent examples/general-agents.v1.json simple "Search for Python zip strict and cite a source" --task-classification public`
+in fresh state. Omit `--documents` for automatic web search. Supplying
+even an empty JSON object selects the corpus. Batch entries use the same
+rules. A host can disable automatic selection with `builtin_web_search: false`.
+
+For Simple or Research, select a configured read alias with
+`run-agent CONFIG research TASK --search-tool web.search
+--task-classification public --tool-egress GRANTS.json`. The grant file maps
+each approved alias to its server, principal and classification ceiling.
+Use the task's actual classification. Batch entries also accept these fields
+as `search_tool`, `task_classification` and `tool_egress`. The original
+`--simple-search-tool` and `simple_search_tool` spellings remain supported. See the
+ready-to-adapt launch in `docs/modules/mcp.md`.
 `ui --state` imports an existing run for inspection; **Start run** still creates a
 new run rather than resuming that imported run. To continue it explicitly, select
 the run, optionally add instructions and click Resume. Supply its matching

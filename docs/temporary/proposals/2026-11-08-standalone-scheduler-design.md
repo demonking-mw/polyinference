@@ -3,6 +3,13 @@
 Research and design report · 8 November 2026 · authority corrected 9 November 2026
 · **Standalone scheduler proposed**
 
+The 18 November MCP integration uses process eligibility at two boundaries,
+tool dispatch and continuation delivery. The kernel collects a reply even
+while a process is deferred. The scheduler observes queue, reply, settlement
+and checkpoint state and may subsequently admit that same process. Part 1
+defines the OS transitions and Part 2 defines the scheduler response.
+The implementation contract is `design-docs/simplified-os/boundary/mcp.md`.
+
 **V1 authority rule:** the standalone scheduler controls only whether an individual
 OS process may run, must wait, or must be preempted from the running set. **The OS
 distributes resources.** It selects authorized execution destinations, allocates
@@ -37,7 +44,9 @@ independently manages a shared resource broker across all managed runs and all
 their operations. Start with cooperative process preemption at safe boundaries.
 Only the OS may use an adapter's verified interruption/checkpoint capability.
 
-**Fidelity: future feature.** Version 1 does not optimize fidelity or change model
+The November 19 queue handoff below specifies a later, separately negotiated managed profile. It assigns quality ranking to the OS allocator and retains strict fidelity as a hard constraint.
+
+**Original V1 fidelity scope.** Version 1 does not optimize fidelity or change model
 quality, reasoning effort, execution distribution or harness to improve a score.
 PolyInference currently defines fidelity as adherence to a declared execution
 distribution, independently of model quality. Existing hard distribution, data,
@@ -48,3 +57,4 @@ must be rejected. See the agent design (`design-docs/langgraph-agent/README.md#7
 
 - [Proposed OS support for process scheduling](2026-11-08-scheduler-os-support.md)
 - [Proposed scheduler process policy](2026-11-08-scheduler-process-policy.md)
+- [Implement work-conserving queue selection and bounded waiting](2026-11-19-scheduler-queue-selection.md)

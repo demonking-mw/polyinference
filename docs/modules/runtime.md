@@ -7,6 +7,7 @@ accounting. General programs can use it without the coding workflow.
 - [Kernel and durable effect execution](kernel.md)
 - [Process lifecycle](processes.md)
 - [Capability registration and tool ABI](capabilities.md)
+- [MCP tools for PolyInference processes](mcp.md)
 - [Persistence, exclusive resources and blocking I/O](storage.md)
 - [Endpoint admission and provider adapters](inference.md)
 - [Optional workspaces and source classification](workspaces.md)

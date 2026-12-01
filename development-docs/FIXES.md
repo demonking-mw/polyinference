@@ -255,6 +255,44 @@ not cover the later provider's enclosing-repository trigger.
 | [FIX-0209](#fix-0209) | 2026-11-18 | Bound Research plan validation and correction |
 | [FIX-0210](#fix-0210) | 2026-11-18 | Return evidence around matching terms |
 | [FIX-0211](#fix-0211) | 2026-11-18 | Identify where agent graphs spend cloud turns |
+| [FIX-0212](#fix-0212) | 2026-11-18 | Define the questions for an OS syscall surface over MCP |
+| [FIX-0213](#fix-0213) | 2026-11-18 | Specify agent-initiated MCP and scheduler integration |
+| [FIX-0214](#fix-0214) | 2026-11-18 | Return the MCP design for four contract decisions |
+| [FIX-0215](#fix-0215) | 2026-11-18 | Resolve MCP write identity, classification, session ownership and last-slot recovery |
+| [FIX-0216](#fix-0216) | 2026-11-18 | Approve the revised MCP design for engineering |
+| [FIX-0217](#fix-0217) | 2026-11-18 | Identify upstream reuse for the MCP implementation |
+| [FIX-0218](#fix-0218) | 2026-11-18 | Select verified upstream components for MCP |
+| [FIX-0219](#fix-0219) | 2026-11-18 | Specify how to integrate and qualify the selected MCP dependencies |
+| [FIX-0220](#fix-0220) | 2026-11-18 | Implement process-bound MCP tools and durable outbound dispatch |
+| [FIX-0221](#fix-0221) | 2026-11-18 | Specify the key-free built-in web search default |
+| [FIX-0222](#fix-0222) | 2026-11-19 | Specify installation, SDK behavior and acceptance for built-in search |
+| [FIX-0223](#fix-0223) | 2026-11-19 | Verify coding file and shell compatibility after MCP integration |
+| [FIX-0224](#fix-0224) | 2026-11-19 | Clarify MCP pool capacity and process concurrency |
+| [FIX-0225](#fix-0225) | 2026-11-19 | Inventory the process-visible MCP tools |
+| [FIX-0226](#fix-0226) | 2026-11-19 | Ship and qualify anonymous MCP web search |
+| [FIX-0227](#fix-0227) | 2026-11-19 | Verify MCP progress under multi-process contention |
+| [FIX-0232](#fix-0232) | 2026-11-19 | Verify a third-party ChatGPT web CLI from Windows |
+| [FIX-0234](#fix-0234) | 2026-11-19 | Specify account-backed ChatGPT Search as a second MCP provider |
+| [FIX-0240](#fix-0240) | 2026-11-20 | Verify ChatGPT Search setup and the offline terminal path |
+| [FIX-0241](#fix-0241) | 2026-11-20 | Prepare ChatGPT sign-in in ordinary Ubuntu Chrome |
+| [FIX-0242](#fix-0242) | 2026-11-20 | Verify standalone ChatGPT CLI with the saved Ubuntu session |
+| [FIX-0243](#fix-0243) | 2026-11-20 | Trace the standalone CLI and live MCP Search boundaries |
+| [FIX-0244](#fix-0244) | 2026-11-20 | Reuse the signed-in Linux Chrome profile for MCP Search |
+| [FIX-0245](#fix-0245) | 2026-11-20 | Require approval of the exact MCP ChatGPT Search prompt |
+| [FIX-0246](#fix-0246) | 2026-11-20 | Diagnose the live MCP browser interstitial before Send |
+| [FIX-0247](#fix-0247) | 2026-11-20 | Document the standalone ChatGPT CLI request and result flow |
+| [FIX-0248](#fix-0248) | 2026-11-20 | Clarify the scope of the ChatGPT Search documentation |
+| [FIX-0249](#fix-0249) | 2026-11-20 | Use the standalone CLI flow for ChatGPT Search MCP |
+| [FIX-0250](#fix-0250) | 2026-11-20 | Specify native snapshot settlement and an elapsed MCP deadline |
+| [FIX-0251](#fix-0251) | 2026-11-20 | Add the ChatGPT Search MCP setup route |
+| [FIX-0252](#fix-0252) | 2026-11-20 | Use the caller's deadline for MCP tool exchanges |
+| [FIX-0253](#fix-0253) | 2026-11-20 | Remove the MCP-only prompt approval hook |
+| [FIX-0254](#fix-0254) | 2026-11-20 | Verify the MCP deadline fix and the open native snapshot regression |
+| [FIX-0255](#fix-0255) | 2026-11-20 | Refine the native snapshot settlement proposal |
+| [FIX-0256](#fix-0256) | 2026-11-20 | Settle verified disposable native workspace violations |
+| [FIX-0266](#fix-0266) | 2026-11-24 | Qualify concurrent users and retain the scheduler test handoff |
+| [FIX-0267](#fix-0267) | 2026-11-24 | Exercise concurrent recovery, search evidence and coding readiness |
+| [FIX-0268](#fix-0268) | 2026-11-24 | Qualify workspace history, private documents and monitoring under load |
 
 
 ## Entry template
@@ -10478,3 +10516,2039 @@ latency including queueing, and fallback rate on matched prompts and corpora.
 Cascades have research support, but the prior ledger prompts and lookup journals
 do not establish equivalence for general tasks.
 [FrugalGPT](https://arxiv.org/abs/2305.05176)
+
+<a id="fix-0212"></a>
+
+## FIX-0212 — 2026-11-18 — Define the questions for an OS syscall surface over MCP
+
+Status: investigation and design review. No implementation changed.
+Related: [FIX-0032](#fix-0032), [FIX-0117](#fix-0117),
+[FIX-0135](#fix-0135), [FIX-0183](#fix-0183), [FIX-0189](#fix-0189),
+[FIX-0190](#fix-0190) and [FIX-0208](#fix-0208).
+
+### Trigger and owning cause
+
+The requested MCP syscall surface brings existing OS services such as files and
+shell to MCP callers. The previous proposal primarily addresses the OS as a
+client of external tool servers. The OS integration design owns the choice of
+direction, launch operations, identity mapping and reuse of existing grants.
+
+### Findings and proposed scope
+
+At `66a9bd33`, the source still places direct capability execution outside
+inference admission and awaits native broker callbacks inside the admitted job.
+Existing fenced parking and settled hibernation can release process residency
+with confirmed settlement. The public start path rejects paused processes.
+Scheduler-driven preemption, same-process readmission and provider suspension
+remain design work. The CLI batch shares one kernel and provides no evidence
+about MCP endpoint capacity.
+
+Recorded eleven owner questions, seven proposed capability families and the
+scheduler reading route in
+`docs/temporary/proposals/2026-11-18-mcp-os-syscall-review.md`. The first batch
+includes existing file and shell handlers through their existing authority.
+The batch and the inbound-first launch order are recommendations for review.
+
+### Design principle
+
+Keep capability authorization and effect settlement in the OS. A deterministic
+syscall can validate, wait and deliver with no model operation. The scheduler
+can request eligibility changes for individual processes using OS observations.
+Provider evidence establishes provider release. Preserve original grants,
+accounts, deadlines and durable effects across waits, reconnects and recovery.
+
+### Verification and limits
+
+Reviewed the current kernel, process lifecycle, native callback, tool contract
+and adjacent module guides. Read the relevant fix entries and scanned archival
+history for related decisions. The full archival prose was not reread. Refreshed
+the retained project checklist in `AGENTS.md` from `docs/project-memory.md`
+and read it back. No runtime tests or live MCP/provider calls were made.
+Ran `python3 scripts/project_docs.py` and its `--check` mode in WSL. Both
+verified 413 files, 209 notes and 208 tree links. The Windows attempt could
+not read the WSL working directory through Git. In WSL,
+`python3 scripts/obsidian_graph.py --check` verified 209 notes and 10 groups,
+and `git diff --check` passed.
+The proposal tree, graph search, reading map and existing runtime backlog
+now expose the new review. The current module, runtime boundary, scheduler
+contract, setup, usage and configuration guides describe existing behavior and
+need no edits for this open review.
+
+<a id="fix-0213"></a>
+
+## FIX-0213 — 2026-11-18 — Specify agent-initiated MCP and scheduler integration
+
+Status: implementation design. No runtime implementation changed.
+Corrects launch direction in [FIX-0212](#fix-0212). Builds on
+[FIX-0190](#fix-0190), [FIX-0183](#fix-0183), [FIX-0189](#fix-0189)
+and [FIX-0208](#fix-0208).
+
+### Trigger and owning gap
+
+An agent author needs to call external tools from a PolyInference process.
+The earlier inbound-first recommendation and open questions left the first
+release, caller interface and scheduler integration unspecified.
+
+### Decision and design principle
+
+Specified the scoped agent SDK, built-in projection, outbound MCP tools
+profile, journaling, resource admission, egress, recovery and acceptance in
+`design-docs/simplified-os/boundary/mcp.md`. Simple gains a selectable search
+implementation at its lookup boundary. A travel application supplies domain
+tools and interpretation. The OS executes granted calls and resolves effects.
+Updated all three scheduler proposal parts to fence tool dispatch and
+continuation delivery on eligibility while keeping physical settlement with
+the kernel. The implementation can ship without a scheduler. Historical
+proposal decisions are explicitly superseded where their scope differs.
+
+### Verification and limits
+
+Traced the Simple graph, V1 adapter, capability registry, kernel and process
+contracts. Reviewed relevant fixes, the travel reference and the selected
+wire specification. The complete archival prose was not reread. Reused the
+retained checklist in AGENTS.md for the same checkout and review date.
+WSL documentation generation and check passed for 414 files, 210 notes and
+209 links. The graph check passed for 10 groups, all 26 project documentation
+regressions passed and the diff whitespace check passed. These verify
+documentation structure. Wire behavior, provider
+execution, crash recovery and scheduling scenarios are implementation
+acceptance criteria. The shipped module, setup, usage, settings and onboarding
+guides describe current behavior and needed no changes.
+
+<a id="fix-0214"></a>
+
+## FIX-0214 — 2026-11-18 — Return the MCP design for four contract decisions
+
+Status: design handoff review. No implementation changed. Revisits
+[FIX-0213](#fix-0213) following [FIX-0190](#fix-0190).
+
+### Trigger and owning cause
+
+Engineering handoff required a decision on the working-tree build specification.
+The proposal defines per-process authority and tool dispatch precisely, but
+some guarantees span fresh journals, graph checkpoints, server sessions and
+maintenance traffic. An implementation choice at each boundary affects
+observable behavior or another invocation's authority.
+
+### Findings and design principle
+
+Returned the proposal to its designer. Specify externally unique write identity,
+retained Simple observation provenance and classification, isolation of session
+state, and durable admission/release for discovery and reconciliation. Preserve
+the outbound-first release, existing built-in grants, dispatch-intent fence and
+process-only scheduler boundary. Evidence and expected fixture outcomes are in
+`docs/temporary/investigations/2026-11-18-mcp-handoff-review.md`.
+The identity and data-label examples describe consequences of applying today's
+primitives to the target. Cross-invocation exposure and stalled recovery are
+conditional scenarios for the designer to resolve.
+
+### Checks and limits
+
+Traced Simple, process data policy, storage, kernel dispatch and Resume against
+the active design, its predecessors and the pinned MCP transport. A local check
+confirmed identical keys for the proposed name triple across two journal
+scenarios and the default project label on freshly stored text. Saved the
+retained checklist in `AGENTS.md` and verified it against project memory.
+Documentation generation and check verified 415 files, 211 notes and 210 tree
+links. The graph check verified 10 groups, all 26 tests in
+`tests/test_project_docs.py` passed, and the whitespace check passed.
+The build spec links the review and the runtime backlog records the handoff
+gate. The module, setup, usage, configuration, onboarding and scheduler guides
+describe existing behavior or retained decisions. Their contracts needed no
+edit. No runtime implementation or live interoperability test was performed.
+
+<a id="fix-0215"></a>
+
+## FIX-0215 — 2026-11-18 — Resolve four MCP handoff contracts
+
+Status: specification revision. No runtime implementation changed. Resolves
+the findings of [FIX-0214](#fix-0214) in the design from [FIX-0213](#fix-0213).
+
+### Trigger and owning cause
+
+The proposed write key could collide across independent journals. Simple's
+string observation lost its trusted provenance and label. Session lifetime
+and discovery/probe ownership were specified at incompatible scopes.
+
+### Change and design principle
+
+The kernel persists a fresh journal namespace and provider write key. The
+adapter carries scoped labelled artifacts through Simple's next decision.
+Each invocation owns its sessions while the physical pool counts all owners.
+Discovery and probes claim durable slots. At capacity one, only verified
+evidence or an independently admissible status exchange can settle a lost
+call. The implementation guide defines release fixtures for each case and
+the HTTP expiry/stream behavior. FIX-0214 remains the historical assessment.
+
+### Verification and limits
+
+Traced the current graph, model adapter, artifact writer and data policy.
+Reviewed the pinned transport and relevant ledger entries. Shipped module,
+setup, usage, configuration and scheduler guides needed no edits because
+their contracts are unchanged. No new note, graph route or memory rule
+was introduced. The fixtures specify expected future runtime behavior.
+WSL documentation generation and check verified 415 files, 211 notes and
+210 links. Graph validation verified 10 groups, the 26 project documentation
+tests passed, and Git's diff whitespace check passed. The retained checklist
+in `AGENTS.md` matched `docs/project-memory.md` on readback. No runtime
+fixture or live MCP call ran for this design revision.
+
+<a id="fix-0216"></a>
+
+## FIX-0216 — 2026-11-18 — Approve the revised MCP design for engineering
+
+Status: independent design review. No implementation changed. Reassesses
+[FIX-0214](#fix-0214) after [FIX-0215](#fix-0215).
+
+The four earlier findings required the designer to define observable outcomes
+across journal, checkpoint, session and capacity boundaries. The revised build
+specification assigns each decision an owner and a fixture. Approve SWE handoff.
+Keep the separate provider key across restarts, verify labels on checkpoint
+replay, partition sessions while sharing physical capacity, and preserve
+uncertain control holds until matching evidence permits release. The second
+review in `docs/temporary/investigations/2026-11-18-mcp-handoff-review.md`
+records an additional backend isolation qualification case.
+
+Compared the revised specification and fixture table to the original handoff
+criteria and the existing context, policy and storage contracts. The existing
+unknown-external-effect regression and all 26 project documentation tests
+passed. The proposed MCP fixtures remain engineering acceptance work. No live
+transport or provider was exercised. The runtime backlog and build guide already
+request implementation. Module, setup, usage, configuration and scheduler
+guides needed no edits because the shipped interfaces and ownership are unchanged.
+
+<a id="fix-0217"></a>
+
+## FIX-0217 — 2026-11-18 — Identify upstream reuse for the MCP implementation
+
+Status: reviewer recommendation following [FIX-0216](#fix-0216).
+No implementation changed.
+
+The build specification assigns wire I/O and interoperability fixtures to the
+project. The user asked how to reduce that maintenance cost. Reviewed the
+official Python SDK's tagged metadata, session and HTTP transport, the
+conformance runner and the Everything reference server. The SDK can issue
+schema refresh and reconnect traffic internally. Recommend qualifying a
+pinned subset, with independent protocol checks and a two-transport smoke
+test. Keep durable dispatch, authority and evidence with the kernel.
+The proposed bounded evaluation and source links are in
+`docs/temporary/investigations/2026-11-18-mcp-handoff-review.md`.
+
+Compared published sources against the approved profile and dependency pins.
+Package resolution, interoperability, time savings and crash behavior were
+not measured. The build guide and backlog remain approved pending the
+designer's adoption decision. Existing module, setup, usage, configuration,
+navigation and scheduler guides already describe their respective contracts.
+Documentation generation and check verified 415 files, 211 notes and 210
+tree links. The graph check verified 10 groups and the whitespace check
+passed. The retained checklist in `AGENTS.md` matched project memory.
+
+<a id="fix-0218"></a>
+
+## FIX-0218 — 2026-11-18 — Select verified upstream components for MCP
+
+Status: design revision and dependency evaluation. No runtime implementation
+changed. Resolves the recommendation in [FIX-0217](#fix-0217) and preserves
+the engineering handoff in [FIX-0216](#fix-0216).
+
+### Trigger and owning cause
+
+The implementation guide assigned protocol records and first-party happy-path
+peers to engineering despite independently maintained implementations. Some
+upstream convenience clients also generate traffic outside OS dispatch.
+
+### Decision and design principle
+
+Select optional MCP Python SDK 1.30.0 public message models and the Everything
+2.3.1 independent Echo fixture. Keep kernel-owned sends, bounds, grants,
+accounting and uncertainty tests. Defer the conformance runner at the reviewed
+commit given its limited incremental coverage, launch permissions and advisory
+matches in its locked dependencies. The guide records pins, sources, stars,
+upgrade checks and the runtime/test split.
+
+### Verification and limits
+
+Inspected the three pinned source trees, GitHub metadata and published
+advisories. Queried OSV for the resolved packages and the conformance lock.
+On WSL Python 3.10.12, resolved the 60 wheels, verified the SDK wheel against
+PyPI, installed the set offline in a temporary environment, passed pip check
+and exercised typed initialize/call/result models. On Node 24.22.1 the
+published Everything server returned the expected Echo text over stdio and
+loopback HTTP with a small review client. npm audit reported zero fixture
+findings. These are upstream probes. PolyInference adapter interoperability,
+runtime fault cases and the conformance scenario were not executed.
+The build specification, recommendation disposition and runtime backlog
+changed. Setup, module, configuration, scheduler, navigation and onboarding
+contracts needed no changes for this design-only selection.
+Documentation generation and check verified 415 files, 211 notes and 210
+links. The graph check verified 10 groups, all 26 documentation regressions
+passed and Git's whitespace check passed. The retained checklist matched
+`docs/project-memory.md` on readback in `AGENTS.md`. The review used the
+related ledger entries without rereading every archival entry in full.
+
+<a id="fix-0219"></a>
+
+## FIX-0219 — 2026-11-18 — Specify how to integrate and qualify the selected MCP dependencies
+
+Status: design handoff clarification. No runtime implementation changed.
+Extends [FIX-0218](#fix-0218).
+
+### Trigger and owning cause
+
+The package selections and review probes left engineering to choose where
+to load the SDK, how to match typed replies, and how to prove that the
+production broker exercises the independently implemented Echo server.
+
+### Decision and design principle
+
+The build specification now fixes the optional extra, import boundary,
+method/type mapping, encode/decode order and transport ownership. It gives
+the fixture manifest and schema, child launch arguments, receipt assertions,
+lock locations, CI commands and base-install test. Keep third-party models
+passive so the OS controls when a send can occur. Measure replay at the
+transport write boundary as well as in the journal.
+
+### Verification and limits
+
+Executed the documented encoder against the pinned Python 3.10 SDK install,
+decoded a matching synthetic reply, and checked every method table symbol.
+Checked the installed fixture's launch modes, host/port handling and Echo
+argument description. Actual adapter I/O and the proposed CI jobs depend
+on runtime implementation. The earlier two-transport upstream smoke is
+recorded in FIX-0218. Setup, usage, configuration, module, scheduler, backlog
+and navigation guides still describe the same contracts. The retained
+checklist matched the project rules in `AGENTS.md` on readback.
+Documentation generation and check verified 415 files, 211 notes and 210
+tree links. The graph check verified 10 groups, all 26 documentation tests
+passed, and Git's tracked-diff whitespace check passed.
+
+<a id="fix-0220"></a>
+
+## FIX-0220 — 2026-11-18 — Implement process-bound MCP tools and durable outbound dispatch
+
+Status: standalone implementation and local engineering verification.
+Implements the design in [FIX-0213](#fix-0213), the recovery decisions in
+[FIX-0215](#fix-0215), and the dependency integration in [FIX-0219](#fix-0219).
+Independent and deployment verification remain open.
+
+### Trigger and owning cause
+
+Agents could use registered host capabilities but had no process-bound
+MCP client or OS-owned admission and recovery path for external tools.
+Simple's string lookup could not carry trusted provenance or classification
+from a remote tool to the next model input.
+
+### Implementation
+
+Added the optional SDK and an in-process projection of local capabilities.
+The broker validates schemas and egress, assigns invocation-owned sessions
+to shared physical endpoint pools, and journals each possible tool or
+control send. The tool and conflict holds release with the applicable
+terminal evidence. Writes get a stable provider key from a persisted
+journal namespace. Explicit Resume can use one pinned status exchange,
+and a lost exchange remains held. Simple can select a search alias and carries
+the labelled observation and paired call through the graph checkpoint.
+
+### Design principle
+
+The kernel owns grants, packet admission, receipts and physical settlement.
+Waiting for a tool leaves inference capacity available. Process eligibility
+gates new dispatch and delivery. The application owns tool choice, provider
+proof interpretation and search semantics. The managed scheduler remains a
+separate service with its own continuation qualification.
+
+### Verification and limits
+
+Used the pinned Python SDK and Everything fixture. Both Echo transports
+passed against the production broker on WSL Python 3.10 and Node 24.22.1.
+The scripted loopback model exercised installed CLI single and batch Simple
+search and completed batch replay. Controlled tests cover independent write
+identities, lost discovery and checkout replies, same-pool and independent
+status, cancellation, classification and a model turn during a tool wait.
+Deployment endpoints, real coordinator kill cases and full scheduler
+readmission remain for the independent tester. The dated tester instructions
+record the installed environment and additional qualification.
+
+The WSL runtime and adjacent regression run passed 175 tests. The final
+39-test MCP and lifecycle run checked the fixture write boundary against its
+committed fingerprint and verified that unresolved discovery blocks finish.
+The separate base install and 26 documentation regressions
+passed. Python wheel hashes, the package environment, Ruff, settings export,
+documentation generation/check, graph and whitespace checks passed.
+The doc tree contains 433 files and 213 notes with 212 parent links. The
+retained checklist in `AGENTS.md` matched `docs/project-memory.md`.
+UI and provider guides keep their existing launch and inference contracts.
+The settings reference, kernel and module guides, setup, CLI, design,
+tracker, generated tree and Obsidian reading routes cover the MCP addition.
+
+<a id="fix-0221"></a>
+
+## FIX-0221 — 2026-11-18 — Specify the key-free built-in web search default
+
+Status: implementation brief. No runtime implementation changed.
+Builds on [FIX-0220](#fix-0220).
+
+Search requires an operator-configured alias today. Anonymous Exa can supply
+results, but its Draft 7 schema and required objective differ from Simple’s
+query-only lookup and the broker’s existing validator. The brief in
+`docs/temporary/proposals/2026-11-18-mcp-default-web-search.md` assigns those
+wire adaptations to a pinned built-in profile. Keep the agent-facing search
+contract stable. Keep egress, dispatch, certainty and evidence with the OS.
+
+A public anonymous Exa probe confirmed text records with a title, URL and
+highlights. The preceding three-query provider comparison motivated the
+choice. The proposed adapter and launch behavior were not exercised.
+The task tracker and documentation navigation expose the design. Setup,
+CLI and module guides continue to describe the shipped implementation.
+Documentation generation and check verified 434 files, 214 notes and 213
+parent links. Graph validation, all 26 documentation tests and the tracked
+diff whitespace check passed.
+
+<a id="fix-0222"></a>
+
+## FIX-0222 — 2026-11-19 — Specify installation, SDK behavior and acceptance for built-in search
+
+Status: engineering guide. No runtime implementation changed.
+Expands [FIX-0221](#fix-0221). Its brief left the public SDK result,
+empty-corpus precedence and release quality threshold underspecified.
+The broker currently registers and compares one schema, and the tool
+client drops oversized structured results. These constraints determine
+where the adapter maps arguments and how it bounds its public output.
+
+The existing dated proposal now specifies standard installation, catalog
+and grant resolution, wire and public identities, raw and normalized
+evidence, error settlement, sample calls and release tests. Application
+bootstrap selects search. The kernel enforces authority and effect
+certainty. Direct SDK qualification establishes reuse beyond Simple.
+
+Documentation generation and check passed for 434 files and 214 notes
+with 213 parent links. Graph validation, the 26 documentation tests and
+diff whitespace checks passed. The install, CLI and module guides describe
+shipped behavior. The implementation, hosted adapter and proposed relevance
+gate await engineering.
+
+<a id="fix-0223"></a>
+
+## FIX-0223 — 2026-11-19 — Verify coding file and shell compatibility after MCP integration
+
+Status: investigation. No implementation changed. Examines [FIX-0220](#fix-0220)
+against the typed capability and native broker contracts in
+[FIX-0032](#fix-0032) and [FIX-0036](#fix-0036).
+
+### Trigger and owning boundary
+
+The process-bound MCP client can project local tools, so its introduction raised
+the question of whether coding file and shell calls now use MCP. The application
+selects its granted tools and the kernel owns dispatch and effect certainty.
+
+### Findings and design principle
+
+Compared `85e1f30` with its parent and traced the coding application, native
+callback, registry and kernel. The coding agent still submits `CapabilityCall`
+and native workers still use `polyinference_tool`. They reach the existing file,
+shell and check handlers with the existing grants and execution settings. The
+MCP projection is opt-in and reuses those handlers. Simple selects the outbound
+search alias. The shared kernel can block new coding operations if it has an
+uncertain MCP exchange. The MCP module guide now describes that distinction.
+
+### Verification and limits
+
+The WSL runtime, setup, native-worker, base-startup and MCP transport tests
+reported 60 passes and one failure. The initial check discovery test raised
+`KeyError: 'assignment'` during fixture process registration. The same test
+failed with the same error in a temporary copy of `85e1f30`'s parent. Three
+existing file replay, shell scope and native worker tests passed with an
+enabled empty MCP catalog. The base-startup test passed in an environment
+without the optional SDK. The effect of a shared-kernel MCP hold on new
+coding calls was traced in source.
+No live provider or full coding qualification ran. Read the related fix
+entries and scanned archival headings. Read back the existing `85e1f30`
+checklist in `AGENTS.md` against `docs/project-memory.md`.
+
+Documentation generation and check verified 434 files, 214 notes and 213
+parent links. The graph check verified 10 groups. All 26 documentation tests
+and Git's whitespace check passed.
+
+The adjacent coding, command and workspace guides already describe the same
+interfaces and grants. Setup, CLI, settings and the runtime backlog needed no
+edits because this review changed no launch options or acceptance work. No
+note or navigation route changed, so the Obsidian preset and map needed no edit.
+
+<a id="fix-0224"></a>
+
+## FIX-0224 — 2026-11-19 — Clarify MCP pool capacity and process concurrency
+
+Status: investigation. No implementation changed. Follows [FIX-0220](#fix-0220).
+
+The default one-slot MCP pool raised a question about how many processes
+can run. The kernel accounts separately for process residency, model
+reservations and endpoint slots. The module guide now gives the capacity
+range, session serialization, and the write conflict scope. The endpoint
+limit counts outstanding exchanges across its sessions. Waiting for a
+tool leaves model capacity available to other admitted processes.
+
+All 19 MCP transport tests passed on WSL, including eight invocations
+reaching a peak of three concurrent fixture calls and another process
+finishing a model turn during a tool wait. These tests used local fixtures.
+The setup, CLI, settings, design, task and navigation docs needed no edit
+because the interfaces, limits, outstanding work and note tree are unchanged.
+Graph and whitespace checks passed. Both documentation generation and
+check reported two files from concurrent web-search work missing from the
+inventory: `src/polyinference/builtin_web_search.py` and
+`src/polyinference/exa-search-v1.json`.
+
+Follow-up on pool count: kernel startup creates one record per distinct
+pool name across server and optional status profiles. The empty catalog
+has zero and the committed search fixture has one. The concurrent,
+uncommitted built-in search profile selects `exa-public` with capacity one
+when enabled. Checked the configuration and startup source. This follow-up
+did not inspect a running kernel.
+
+<a id="fix-0225"></a>
+
+## FIX-0225 — 2026-11-19 — Inventory the process-visible MCP tools
+
+Status: investigation. No implementation changed. Follows [FIX-0223](#fix-0223).
+
+The question about available MCP features required distinguishing registered
+kernel services, process-visible tools and configured remote aliases. Checked
+kernel registration, SDK filtering, MCP operation controls and the example
+search server. The primary guide now names the standard local capabilities.
+Process and workspace grants determine what each caller sees. Setup, CLI,
+settings and design already describe their respective interfaces, and the
+inventory adds no new task or navigation route.
+
+All 19 transport tests passed. The concurrent built-in Exa work added six
+fixture cases. Five passed and one failed while registering a process with
+restricted input under a project-classification ceiling. No live search ran.
+
+<a id="fix-0226"></a>
+
+## FIX-0226 — 2026-11-19 — Ship and qualify anonymous MCP web search
+
+Status: implemented in the working tree based on `85e1f30`. Implements
+[FIX-0222](#fix-0222) on the broker in [FIX-0220](#fix-0220).
+
+### Symptom and root cause
+
+Getting web results required an operator-supplied server, descriptor and
+egress settings. The broker presented the wire schema to its caller.
+Exa's hosted search requires an objective in addition to a query, and
+its output consists of ranked text records.
+
+### Change and design principle
+
+The standard installation includes the MCP extra. Simple selects the
+bundled profile for an explicitly public task with omitted documents.
+An SDK host can register it and grant one process public egress.
+The adapter pins the descriptor and transformation, supplies the
+objective, preserves raw evidence and presents bounded titles, URLs and
+snippets. The OS owns dispatch, receipts, replay and uncertain holds.
+One application cannot grant web access to another entry in its batch.
+
+### Verification and limits
+
+Tested the installed wheel outside the checkout in a clean Python 3.10
+environment with the MCP extra, credentials cleared and Node absent from
+PATH. The three public release queries each returned five structured
+results including a relevant primary source. A separate live Simple run
+with the configured Codex model made one successful MCP call and cited
+a URL from that receipt. The dated implementation guide records the
+descriptor hash and individual results. This sample measures basic
+usability and leaves provider availability and ranking quality variable.
+
+The MCP, general-agent and interoperability suites cover real broker
+dispatch against scripted peers, public versus wire schemas, output
+and permission bounds, terminal failures, unknown sends, single and
+mixed batch launch, and replay. A historical-state test checks a new
+grant and a changed adapter pin fail before any network activity.
+The minimal environment started without the MCP dependency. Settings
+export, documentation generation and check, graph validation, 26 docs
+tests, Ruff and whitespace checks passed. The UI and model-provider
+guides retain their existing launch and inference contracts.
+
+<a id="fix-0227"></a>
+
+## FIX-0227 — 2026-11-19 — Verify MCP progress under multi-process contention
+
+Status: investigation. No implementation changed. Extends
+[FIX-0224](#fix-0224) and corrects the assumption that synchronous
+three-minute tool calls can complete under v1's fixed 60-second cutoff.
+
+Testing multiple supervised callers showed why endpoint capacity alone
+does not determine progress. The broker keeps the head ticket during
+discovery and selects the head before checking session availability.
+Processes waiting for a tool retain residency. An unresolved reply
+retains the affected slot and activates the kernel's reconciliation rule.
+Preserve resource and effect ownership while allowing dispatchable
+sessions to use the pool's available capacity.
+
+Eight distinct callers reached peaks of one and three at the respective
+pool capacities. A fourth caller finished on an independent pool while
+three calls were outstanding. Other probes reproduced two idle-slot
+cases, resident admission refusal and a real 60.1-second mock timeout.
+All 19 transport tests passed. The dated report
+`docs/temporary/investigations/2026-11-19-mcp-pool-contention.md`
+records the conditions and limits. Production throughput and coordinator
+crash behavior were outside this investigation. The MCP guide and task
+tracker record the constraints and the progress defect. Setup, CLI,
+settings and the runtime design already specify these interfaces and limits.
+Documentation generation and check verified 439 files and 215 notes.
+The graph check, 26 documentation tests and tracked whitespace check passed.
+
+<a id="fix-0228"></a>
+
+## FIX-0228 — 2026-11-19 — Bring receipt-backed search to Research and the workspace
+
+Status: implemented and tested. Extends [FIX-0226](#fix-0226) using the
+process and provenance boundaries in [FIX-0220](#fix-0220).
+
+Research always queried the supplied corpus. The workspace always supplied
+a document object and had no choice for public egress. The application now
+selects the same built-in profile for explicitly public, document-free Simple
+and Research invocations. The CLI and manifest accept a configured read
+alias as well as the previous Simple spelling. The workspace offers a
+standalone public-message choice, binds it to Send's identity, and rejects
+attempts to combine it with attachments or a prior exchange.
+
+Research derives queries from the completed plan or corrected plan. Each
+extraction uses its own receipt and the cloud report resolves all pairs.
+The output inherits their maximum classification. Keep selection, prompting
+and citation policy in the application. Keep egress, receipts and resource
+admission in the OS.
+
+A live concurrent CLI batch used the configured Codex subscription, the
+Haiku stand-in and hosted Exa. Both agents completed and cited the first URL
+in their respective search receipts. The project-only model policy withheld
+a restricted result from extraction. An authorized run retained the higher
+label through the report and replay. Chromium verified a fixture-backed
+Research Send. The workspace and CLI test suites cover multiple receipts,
+plan repair, document precedence and request identity. The dated findings
+note records the exact working tree and the single-topic live sample.
+
+<a id="fix-0229"></a>
+
+## FIX-0229 — 2026-11-19 — Include MCP pool holds in workspace admission and monitoring
+
+Status: fixed during integration testing. Extends [FIX-0220](#fix-0220)
+and the workspace monitoring in [FIX-0201](#fix-0201).
+
+When a discovery reply was lost, the parent tool call had never been sent.
+The workspace saw a settled tool failure, omitted the discovery owner's
+durable pool hold, and allowed a fresh submission. Its hold list also
+omitted the pool while the kernel awaited reconciliation.
+
+The Send check now includes MCP pool holds. OS Monitoring reads those
+owners from the same snapshot and displays the pool, stage and owning
+process separately from inference reservations. A UI projection must
+preserve the ownership decision already recorded by the kernel.
+
+Observed the regression first as an empty blocked-run field, then in the
+monitor as an empty hold list. The corrected HTTP test sees a blocked run,
+rejects another Send, shows the discovery holder, and observes zero tool
+sends. A Chromium run showed the retained Exa hold. These tests used a
+controlled loss, with no provider recovery assertion.
+
+<a id="fix-0230"></a>
+
+## FIX-0230 — 2026-11-19 — Independently qualify agent progress under long MCP waits
+
+Status: investigation. No broker or scheduler implementation changed for
+these findings. Agent integration and the workspace fixes are recorded in
+[FIX-0228](#fix-0228) and [FIX-0229](#fix-0229). Retests [FIX-0227](#fix-0227).
+
+A shared endpoint limit, a session lock, a resident worker and an inference
+reservation have separate owners. The queue checks session readiness after
+selecting its head. Waiting processes retain residency. A sent call has no
+termination proof solely because its synchronous reply deadline elapsed.
+
+Eight supervised callers reached peaks of one and three. A four-agent CLI
+batch finished the independent Research report during three slow reads.
+Both idle-slot cases recurred, and two resident waiters exhausted a
+two-worker configuration while reserving zero inference tokens. A peer
+finished its three-minute read after the CLI had returned uncertainty.
+A queued 35-second request also timed out after dispatch because the wait
+used part of its deadline. A Research workflow completed three separate
+42-second calls. Two explicit CLI status reads retrieved a pending and
+then ready result for an externally started three-minute job. Killing a
+coordinator after send and restarting the same manifest made no duplicate
+slow submission. A settled tool error left a failed invocation's worker paused.
+
+The oldest dispatchable session should receive a usable slot. Future
+asynchronous tools need explicit job identity, resource ownership and
+completion evidence. A matching terminal read failure can support a
+separate agent decision on recovery or termination. Preserve unknown-send
+holds across all of these changes.
+
+The full evidence and limits are in
+`docs/temporary/investigations/2026-11-19-agent-mcp-integration.md`.
+Coverage includes controlled HTTP and stdio, single-kernel CLI concurrency,
+browser interaction and one hosted public topic. Multi-host throughput,
+physical GPU utilization and external-write crash windows remain open.
+
+The combined targeted suite passed 140 cases, including 26 documentation
+tests. One additional base-only startup test passed without the MCP SDK.
+The combined process emitted an unconsumed native Codex interruption
+exception. Five isolated timeout-policy cases passed without reproducing
+that diagnostic. The two Chromium runs covered the successful Send and
+retained discovery hold. Documentation generation/check covered 440 files,
+216 notes and 215 tree links. The graph check covered 10 groups. Exported
+settings, scoped Ruff, JavaScript syntax and whitespace checks passed.
+Setup, CLI, workspace, MCP, agent, settings, test, task and navigation
+guides reflect the launch and evidence changes. The coding, provider-login
+and scheduler guides retain the same permissions, login and scheduling
+contracts. The new report fits the existing investigations graph group
+and reading route. The refreshed checklist was read back from `AGENTS.md`.
+
+<a id="fix-0231"></a>
+
+## FIX-0231 — 2026-11-19 — Specify runnable queue selection and reproduce inference admission faults
+
+Status: investigation and implementation guide. No runtime implementation
+changed. Extends [FIX-0227](#fix-0227) and [FIX-0230](#fix-0230) within
+the authority boundary from [FIX-0183](#fix-0183).
+
+MCP tested the FIFO head before session availability. A separate inference
+probe found the same progress symptom with a different owner. With two slots
+and ten tokens, a seven-token holder left room for a three-token request.
+An older six-token request blocked it both inside the ordinary lane and
+across the finishing/ordinary lanes. A synthetic error immediately before
+publishing a held reservation left a waiting journal row, an empty queue
+and phantom counters of one slot and three tokens. No provider was contacted
+by either inference probe.
+
+The dated guide `docs/temporary/proposals/2026-11-19-scheduler-queue-selection.md`
+specifies separate broker and fixed-route admission changes, journal-first
+accounting, bounded backfill, and the managed process-control and OS placement
+contracts. Rank eligible work using the bottleneck it can use. Protect
+original mutexes, strict fidelity and unresolved ownership. Eligibility,
+OS allocation, actual service and provider execution remain distinct facts.
+
+Reran the seven supervised broker scenarios, including both idle-slot
+cases, eight callers at two capacities, resident refusal and a real 60.06 s
+uncertain send. The existing MCP, agent, endpoint, fallback and retry suites
+passed 115 tests. The proposed behavior, fairness defaults, managed
+preemption and throughput improvements are acceptance targets. Their
+implementation and performance remain unverified.
+
+The scheduler design, OS module references, task tracker, note inventory,
+graph group and reading map now expose the handoff. Install, CLI, settings
+and provider guides still describe the shipped interfaces. Documentation
+generation and check cover 441 files, 217 notes and 216 parent links.
+All 26 documentation tests, the ten-group graph check and tracked whitespace
+check passed. Read back the retained project checklist in `AGENTS.md`.
+
+<a id="fix-0232"></a>
+
+## FIX-0232 — 2026-11-19 — Verify a third-party ChatGPT web CLI from Windows
+
+Status: investigation. No implementation changed. Related to
+[FIX-0065](#fix-0065) and [FIX-0200](#fix-0200).
+
+### Trigger and owning boundary
+
+The user asked whether `paakjong/chatgpt-session-cli` could send a prompt to
+their ChatGPT account and return the reply in the terminal. The upstream CLI
+requires a signed-in Chromium session over CDP. The user signed in to a
+separate Chrome profile for the test.
+
+### Findings and design principle
+
+Upstream revision `9423fbf` made one conversation POST from Windows using
+the browser session. HTTP 200 and `posted_user_found: true` confirmed the
+write. The CLI printed the assistant's forecast as widget markup in JSON.
+Tie account and delivery claims to the actual authentication source and
+read-back evidence. This result covers the ChatGPT web session path.
+
+### Verification and limits
+
+The live test covered a single new conversation using the account default
+model. Of 60 upstream unit tests, 58 passed and two failed on Windows. The
+failures concern `less` pager invocation and macOS Dia browser discovery.
+The forecast itself was not independently verified. PolyInference's setup,
+CLI, settings, provider, design and task guides needed no edits because the
+test used a separate upstream checkout. The note tree and Obsidian routes
+continue to use this existing history note.
+
+Documentation generation and check passed for 441 files, 217 notes and
+216 parent links. The ten-group graph and scoped whitespace checks passed.
+The retained checklist for `85e1f30` was read back from `AGENTS.md` and
+matched `docs/project-memory.md`.
+
+<a id="fix-0233"></a>
+
+## FIX-0233 — 2026-11-19 — Specify grant turns, drain placement and MCP deferral
+
+Status: design review and proposal revision. No implementation changed. This refines [FIX-0231](#fix-0231).
+
+### Trigger and ownership
+
+Independent review of the scheduler handoff found that a two-slot wave could give both turns to one root, a flexible guard could idle the only pool a strict caller could use, and a generic timeout could remove a deferred MCP ticket. The fixed-route finishing lane also lacked evidence that a new model request could consume protected headroom.
+
+### Design change and principle
+
+The revised handoff in `docs/temporary/proposals/2026-11-19-scheduler-queue-selection.md` specifies per-grant root rotation, physical drain pins, evidence for in-grant settlement, and separate OS transitions for inference parking, MCP deferral and acknowledged suspension. Bound fairness against committed resource turns. Release a ticket, mutex, physical slot or resident only at the transition that owns it.
+
+### Verification and limits
+
+The guide adds four acceptance traces with expected winners, credits, pool ownership and sends. They are specifications for the implementing engineer. Documentation generation and check covered 441 files, 217 notes and 216 links. All 26 documentation tests and the ten-group graph check passed. The review used repository sources and prior integration evidence. No runtime or provider experiments were run for this revision. Existing scheduler, MCP and inference module, setup, API, settings, task and graph routes already describe the shipping boundaries or lead to this proposal. The retained project checklist was verified in `AGENTS.md`.
+
+### Second independent review
+
+The native kernel can exit its inference reservation before persisting the complete native reply. The context preparer can count remotely or execute charged compaction while preparing a single binding. A one-guard-per-root rule could also leave an unrelated second pool unable to drain for an overdue sibling. The guide now specifies native receipt, replay and release boundaries, route-local rendering and single-owner effectful preparation, one guard per physical pool, and one managed credit rule for sibling overtakes. Three further acceptance gates cover the native crash window, contested pools and preparation across a failed grant. These are proposed contracts. Existing context preparation, native execution and scheduler module guides describe the current implementation. Runtime recovery and placement still require executable evidence when implemented.
+
+### Third review and release disposition
+
+The third reviewer recommended sending the MCP and fixed-route inference stages to engineering, with a gated close/retirement trace for MCP. The managed scheduler was returned because independent physical pools can spend one shared allowance, immediate protected placement can strand a strict caller, and the native continuation sends different semantic frames from a fresh thread. The guide incorporates those corrections and expected traces. Managed scheduling remains pending independent approval at the three-review limit. No implementation or runtime test changed during these reviews.
+
+<a id="fix-0234"></a>
+
+## FIX-0234 — 2026-11-19 — Specify account-backed ChatGPT Search as a second MCP provider
+
+Status: investigation and implementation plan. No implementation changed.
+Builds on [FIX-0226](#fix-0226), [FIX-0228](#fix-0228), [FIX-0230](#fix-0230) and [FIX-0232](#fix-0232).
+
+The request for a better-performing search option exposed two integration gaps. The current lookup adapter accepts only reads. ChatGPT creates an account-side turn, and Codex subscription authentication establishes no browser session for it. The earlier Windows experiment established a reply to one prompt. Better search quality and citation fidelity remain hypotheses.
+
+The build plan in `docs/temporary/proposals/2026-11-19-chatgpt-web-search.md` specifies enrollment, provider routing, a dedicated pinned lookup program, structured evidence, durable write verification and a paired release comparison. Application bootstrap owns provider choice. The broker must retain grants, certainty and capacity across a possible remote Send. A completed turn can establish a write while providing insufficient evidence for a successful lookup.
+
+Reviewed the working-tree Exa mapper, process selection, MCP dispatch, verifier binding, workspace launch, Codex login and upstream documentation. The plan defines offline, live and comparison gates for implementation. No account was accessed, provider call made or search benchmark run for this handoff.
+
+Documentation generation and check covered 442 files, 218 notes and 217 parent links. The ten-group graph check, all 26 documentation tests and tracked whitespace check passed. Setup, usage, configuration, module and runtime boundary guides continue to describe shipped behavior. The new proposal fits the existing records group and reading route. The project checklist for the current checkout was saved and read back in `AGENTS.md`.
+
+<a id="fix-0235"></a>
+
+## FIX-0235 — 2026-11-19 — Integrate account-backed search into the queue implementation order
+
+Status: design reconciliation. No implementation changed. Follows [FIX-0233](#fix-0233) and [FIX-0234](#fix-0234).
+
+### Trigger and owning boundary
+
+The scheduler and ChatGPT Search handoffs both change the broker. Kernel-local FIFO and pool limits cannot enforce a shared browser account's single-write constraint across processes on different kernels. The MCP tool frame and the browser click also have different evidence boundaries.
+
+### Change and design principle
+
+Stage D of `docs/temporary/proposals/2026-11-19-scheduler-queue-selection.md` orders the provider work alongside stage A. It specifies a per-account owner, conditional claims in the private ledger and kernel journal, a single enqueue-to-reply cutoff, proof-first settlement and concurrent process acceptance traces. The provider proposal remains authoritative for prompt, schema, enrollment and qualification. Bootstrap pins search selection. Inference scheduling cannot change it. The third scheduler review paragraph now sits under its owning FIX-0233 entry.
+
+### Verification and limits
+
+Reviewed the provider and scheduler handoffs against the broker, runtime boundary and current Simple/Research search contracts. The proposed browser, contention and 180-second traces remain implementation acceptance tests. No provider or runtime experiment was run. Existing setup, usage, configuration and module guides describe shipping behavior. The same proposal nodes retain their existing navigation, graph and reading-map routes.
+
+Documentation generation and check covered 442 files, 218 notes and 217 parent links. All 26 documentation tests, the ten-group graph check and scoped whitespace checks passed. Verified the retained project checklist in `AGENTS.md`.
+
+<a id="fix-0236"></a>
+
+## FIX-0236 — 2026-11-19 — Admit the oldest runnable MCP ticket
+
+Status: implemented. Follows [FIX-0227](#fix-0227) and [FIX-0233](#fix-0233).
+
+In a multi-slot pool, discovery or a busy canonical session could keep
+unrelated waiters idle. Selection now requires an attached dispatch driver
+and skips a held discovery, a locked session and a retiring owner. Pool
+and process revisions still guard the claim before a send. Wake selectors
+on local readiness changes and retain the original cutoff and recovery
+holds. The existing 19 transport tests passed. The dedicated tester owns
+the full concurrent, retirement and crash matrix.
+
+<a id="fix-0237"></a>
+
+## FIX-0237 — 2026-11-19 — Fit inference waiters and settle native results durably
+
+Status: implemented. Follows [FIX-0231](#fix-0231) and [FIX-0233](#fix-0233).
+
+A larger lane head could strand available tokens. A reservation write
+could also leave memory and journal disagreeing. Scan both lanes for
+fitting work, protect the oldest qualifying ticket after three bypasses
+and publish reservation transitions before changing counters. Store
+matched native terminal evidence before finalizing, commit its result
+and release together, and replay settlement after restart under the same
+attempt and budget. Reconcile individual reservations inside a live
+coordinator. Endpoint, fallback and workspace regressions passed, along
+with targeted tests for the third bypass and recovery after a failed
+native release. Managed scheduling remains pending independent approval.
+
+<a id="fix-0238"></a>
+
+## FIX-0238 — 2026-11-19 — Install the credential-free ChatGPT Search MCP path
+
+Status: installed fixture path and launch integration. Follows
+[FIX-0234](#fix-0234) and [FIX-0235](#fix-0235).
+
+An account-backed lookup creates a remote conversation. A kernel pool
+alone cannot serialize that account across journals. The packaged peer
+uses a private SQLite owner, persists the browser send boundary and
+returns only normalized citation evidence backed by a protected proof.
+The broker authenticates the write outcome before releasing ownership.
+The application pins the explicit provider and delegates to a dedicated
+program. The result label is at least project. Automatic selection uses
+Exa. The live qualification registry has no entries. Codex identity
+pairing, full MCP acceptance and live comparison are open.
+
+The installed stdio SDK fixture returned one cited result with a verified
+known write. The focused MCP, Exa, general-agent, endpoint, fallback and
+workspace regression suites passed. No live account was accessed.
+Documentation generation and check covered 448 files, 218 notes and 217
+parent links. Settings exports, graph and whitespace checks passed. The
+retained project checklist was verified in `AGENTS.md`.
+
+<a id="fix-0239"></a>
+
+## FIX-0239 — 2026-11-20 — Qualify runnable queues and account-backed search under concurrent agents
+
+Status: investigation. No implementation changed. Uses [FIX-0236](#fix-0236), [FIX-0237](#fix-0237) and [FIX-0238](#fix-0238).
+
+Five simultaneous CLI invocations and three independent coordinator
+processes exercised dispatch, account serialization and independent
+progress. The Search peer and broker agreed on the exact Unicode prompt
+and wire fingerprints. A 180-second fixture exercised the 60-second
+cutoff, and an actual coordinator kill left the same Send recoverable
+from late private proof. MCP tool waiters consumed residency and zero
+inference reservations. Under a tighter test-only aggregate ceiling the
+inference queue allowed three fitting bypasses, then served the older
+request ahead of the fourth younger caller.
+
+The observed native regression is separate from successful reply
+recovery. The finalizer maps a terminal native response accompanied by
+an unbrokered snapshot mutation to `UncertainEffect`. The existing test
+expects a non-retryable failure with settled inference capacity. Keep
+provider termination distinct from the workspace effect disposition.
+The investigation records the expected behavior and recommends
+resolving that contract before release.
+
+The main regression suite had 192 passes and one native failure. The
+locked Everything fixture passed over stdio and HTTP. The report in
+`docs/temporary/investigations/2026-11-20-mcp-implementation-qualification.md`
+records the CLI journals, simulation boundaries and outstanding work.
+Live browser qualification and managed scheduling were unavailable.
+The setup, usage, configuration, runtime and module guides retain their
+current shipping descriptions. The new report uses the existing
+investigations parent and graph group.
+
+Paired clock samples in the third long run explained the wall-time
+cutoff discrepancy. WSL wall time advanced 2.305 seconds relative to
+monotonic time while the sent exchange was waiting. Preserve one elapsed
+budget across queue and reply and enforce the original process/account
+deadline separately. A workspace Send also passed with the synthetic
+provider. Its monitor still titles the operation “Document lookup 1”.
+
+<a id="fix-0240"></a>
+
+## FIX-0240 — 2026-11-20 — Verify ChatGPT Search setup and the offline terminal path
+
+Status: setup investigation. No implementation changed. Follows
+[FIX-0232](#fix-0232), [FIX-0238](#fix-0238) and [FIX-0239](#fix-0239).
+
+### Trigger and owning boundary
+
+The user wanted to repeat the Windows CLI prompt through the installed
+PolyInference MCP provider. The built-in owns a separate Playwright profile
+and requires a qualified browser UI contract and verified enrollment. The empty
+qualification registry stops live setup before browser startup.
+
+### Findings and design principle
+
+The existing WSL MCP environment returned `qualification_required` for both
+`search status` and `search setup`. The standalone SDK example sent the exact
+weather prompt to the packaged MCP peer using a private synthetic enrollment.
+It printed one labelled synthetic citation. The ledger showed a single
+terminal fixture receipt and released the account owner. Keep enrollment
+authority and delivery claims tied to the actual provider and evidence.
+
+### Verification and limits
+
+The fixture configuration is local and explicit. The live account was not
+accessed and no weather forecast was retrieved. The MCP guide now explains
+the live setup result. The setup, usage, configuration, design and task
+guides already describe the same settings and qualification gate. The note
+tree, graph groups and reading routes did not change.
+
+All 56 focused MCP, built-in search and documentation tests passed.
+Documentation generation and check verified 449 files, 219 notes and
+218 parent links. The ten-group graph and scoped whitespace checks passed.
+The refreshed `85e1f30` project checklist was verified in `AGENTS.md`.
+
+<a id="fix-0241"></a>
+
+## FIX-0241 — 2026-11-20 — Prepare ChatGPT sign-in in ordinary Ubuntu Chrome
+
+Status: implemented for manual Linux and WSLg profile preparation. Updates
+the setup behavior observed in [FIX-0240](#fix-0240) and follows the provider
+boundary in [FIX-0234](#fix-0234).
+
+### Trigger and owning cause
+
+The empty qualification registry also blocked opening a profile for manual
+sign-in. The first interactive attempt encountered a synchronous Playwright
+call on the CLI event loop. After that was corrected, Google rejected the
+Playwright-launched browser during OAuth.
+
+### Change and design principle
+
+Explicit setup can open ordinary Google Chrome on Linux while qualification
+is pending. It uses a private WSL profile and leaves authentication to the
+user in the browser. Synchronous setup runs off the event loop. Preparing
+a profile does not grant live enrollment or account-write authority. The
+qualified browser transport and proof check still own automated Search.
+
+### Verification and limits
+
+Installed Google's Chrome package in the user's private WSL setup directory.
+The user confirmed ChatGPT sign-in using Chrome 158 on Ubuntu 22.04 WSLg.
+The profile remained on disk under a mode-0700 parent. Search status still
+reported `qualification_required` and no live enrollment record was created.
+No account output was read and no MCP prompt was sent. The MCP, CLI, install
+and provider guides describe manual setup. Configuration, runtime, task and
+navigation docs retain the same settings, grants, pending qualification and
+note routes.
+
+Normal Chrome shutdown returned `profile_prepared: true`. The focused
+MCP, built-in search and documentation suites passed all 58 tests. Scoped
+Ruff and whitespace checks passed. Documentation generation and check
+verified 449 files, 219 notes and 218 parent links. The graph check verified
+10 groups. Read back the `85e1f30` checklist from `AGENTS.md`.
+
+<a id="fix-0242"></a>
+
+## FIX-0242 — 2026-11-20 — Verify standalone ChatGPT CLI with the saved Ubuntu session
+
+Status: investigation. No implementation changed. Builds on
+[FIX-0232](#fix-0232) and [FIX-0241](#fix-0241).
+
+The user requested a terminal-only repeat of the Waterloo weather prompt
+using the saved Ubuntu sign-in and the standalone `chatgpt-session-cli`.
+The previous Chrome process had exited and its lock remained. The launcher
+checked the former owner and let Chrome reopen the profile. Revision
+`9423fbf` attached to Chrome on loopback with auth-file injection disabled.
+One headed run and one separately authorized headless run each returned
+HTTP 200, `posted_user_found: true` and nonempty assistant text with a
+three-day forecast. The headless run needed no browser window or interactive
+sign-in. The temporary Chrome processes were closed after the respective runs.
+
+Keep account and delivery claims tied to the browser session and verified
+read-back. The checks establish two standalone CLI sends and replies. They
+do not independently validate the forecast or cover PolyInference MCP.
+Setup, configuration, operator, runtime and navigation guides describe
+their existing contracts. This external CLI trial changes none of them.
+
+Documentation generation and check passed for 449 files, 219 notes and
+218 links. The ten-group graph and scoped whitespace checks passed.
+The retained `85e1f30` checklist in `AGENTS.md` matched its source.
+
+<a id="fix-0243"></a>
+
+## FIX-0243 — 2026-11-20 — Trace the standalone CLI and live MCP Search boundaries
+
+Status: investigation. No implementation changed. Compares
+[FIX-0240](#fix-0240), [FIX-0241](#fix-0241) and [FIX-0242](#fix-0242).
+
+The terminal test used the existing `chrome/` login through CDP and ChatGPT
+web requests. Live MCP first tries to install an enrolled provider. The
+private enrollment file is absent and the browser qualification registry is
+empty. Its live driver would use `chromium/` and require verified UI Search,
+turn proof and attributable citation evidence. Account access, brokered
+delivery and source evidence each need their own verification.
+
+Read back the prior fixture journal and ledger. The synthetic tool call
+succeeded with one verified result and released its account slot. The
+terminal output establishes a live send and reply through the standalone
+CLI. No new live prompt or runtime test ran during this investigation.
+`docs/temporary/investigations/2026-11-20-terminal-mcp-search-comparison.md`
+preserves the step-by-step comparison and evidence limits. The installed
+setup, usage, configuration, runtime, task and module behavior is unchanged.
+The new note uses the existing investigations parent and graph group.
+
+Documentation generation and check verified 450 files, 220 notes and
+219 parent links. All 26 documentation tests, the ten-group graph check
+and scoped whitespace checks passed. The retained `85e1f30` checklist
+in `AGENTS.md` matched `docs/project-memory.md`.
+
+<a id="fix-0244"></a>
+
+## FIX-0244 — 2026-11-20 — Reuse the signed-in Linux Chrome profile for MCP Search
+
+Status: browser transport updated. Follows [FIX-0241](#fix-0241) and
+[FIX-0243](#fix-0243).
+
+### Trigger and owning cause
+
+Manual Linux sign-in prepared `chrome/` while the MCP browser driver opened
+the bundled `chromium/` profile. The user's standalone terminal test had
+already established that the prepared Chrome profile could reopen headlessly.
+
+### Change and design principle
+
+Qualified Linux setup reopens the ordinary Chrome profile headlessly and
+records the profile choice after the account checks. The live Search worker
+uses that choice. Older enrollments keep the bundled Chromium profile.
+Keep browser preparation distinct from enrollment, and keep Send proof,
+source validation, account ownership and settlement on the installed MCP path.
+The standalone CLI web transport is outside this change.
+
+### Verification and limits
+
+Under Ubuntu WSL, Playwright opened the installed Linux Chrome twice with a
+fresh private profile and sandbox enabled. The second launch read the first
+launch's local storage from a loopback test site. The 59 focused MCP, search
+and documentation tests and scoped Ruff checks passed. Live qualification is
+still pending. No account was accessed and no weather prompt was sent.
+The module, install and design guides document the browser choice. The task
+tracker retains live qualification. The CLI syntax, configuration fields,
+runtime contracts and note navigation require no edits for this change.
+
+Operator status returned `qualification_required`. Documentation generation
+and check verified 450 files, 220 notes and 219 parent links. The ten-group
+graph and scoped whitespace checks passed. The `85e1f30` project checklist
+was read back from `AGENTS.md`.
+
+<a id="fix-0245"></a>
+
+## FIX-0245 — 2026-11-20 — Require approval of the exact MCP ChatGPT Search prompt
+
+Status: application approval hook and offline stand-in implemented. Builds on
+[FIX-0238](#fix-0238) and [FIX-0244](#fix-0244).
+
+### Trigger and owning cause
+
+The operator asked for consent to the specific outgoing prompt before an
+agent creates a ChatGPT conversation. Enrollment and egress authorize a
+class of operations. They do not establish a user decision for this text.
+
+### Change and design principle
+
+The Search peer passes the validated complete message to `queryuser(prompt)`
+before browser startup or Send intent. Literal `True` permits the operation
+within its original deadline. Denial, an invalid return or an approval error
+settles `never_sent` with `user_denied`. Replaying retained proof does not
+request approval a second time. The fixture branch uses an always-true
+stand-in. The live implementation denies until the separately owned UI
+integration supplies a decision. Keep per-prompt consent in the application
+peer and preserve the broker's grants, account holds and proof checks.
+
+### Verification and limits
+
+Tested affirmative and negative approval, a truthy non-boolean reply and
+an approval exception against a temporary real ledger and a synthetic turn
+driver. A fresh stdio broker run used the built-in fixture approval and
+printed one synthetic Waterloo result. All 63 focused tests and scoped
+Ruff checks passed. No live account was contacted. Browser qualification
+and the live approval UI remain pending. The module guide, design and task
+tracker explain the hook. Installation, CLI syntax, configuration and OS
+contracts retain their current interfaces. The source inventory gains the
+hook under the existing MCP guide and graph route.
+
+Documentation generation and check verified 451 files, 220 notes and
+219 parent links. The ten-group graph and scoped whitespace checks passed.
+The `85e1f30` project checklist was read back from `AGENTS.md`.
+
+<a id="fix-0246"></a>
+
+## FIX-0246 — 2026-11-20 — Diagnose the live MCP browser interstitial before Send
+
+Status: investigation. No implementation changed. Follows
+[FIX-0242](#fix-0242), [FIX-0244](#fix-0244) and [FIX-0245](#fix-0245).
+
+The operator requested one live development lookup with a temporary approval
+stand-in.
+Before Send, the Playwright-owned Chrome context reopened the saved Ubuntu
+profile but the composer failed to appear. The headless landing returned
+HTTP 403 with `Just a moment...`. A visible launch first returned HTTP 200
+without the composer. A repeat with extra hydration time received the same
+403 interstitial. The exact provider decision signals were unavailable.
+
+The earlier terminal runner launched Chrome independently and attached the
+CLI. Its successful web request flow did not depend on a rendered Search
+composer. The MCP browser driver needs that UI and its verified Search
+state before Send. Keep browser reachability, provider qualification and
+user approval as independent checks. None of these preflights reached a
+prompt submission or enrolled the browser.
+
+The local operator command still returned `qualification_required`. No
+ChatGPT prompt was sent and no approval stand-in was installed or pushed.
+The MCP, configuration, usage, design and task guides already describe the
+browser and enrollment requirements. The existing note navigation and
+graph routes cover this investigation.
+
+Documentation generation and check verified 451 files, 220 notes and
+219 links. The graph and scoped whitespace checks passed. The retained
+`85e1f30` checklist in `AGENTS.md` matched `docs/project-memory.md`.
+
+<a id="fix-0247"></a>
+
+## FIX-0247 — 2026-11-20 — Document the standalone ChatGPT CLI request and result flow
+
+Status: explanation. No implementation changed. Expands
+[FIX-0242](#fix-0242), [FIX-0243](#fix-0243) and [FIX-0246](#fix-0246).
+
+The earlier reports preserved test outcomes and the MCP comparison. The
+user requested the complete standalone flow. Reviewed the upstream entry
+point and browser module at `9423fbf`. The dated note
+`docs/temporary/investigations/2026-11-20-standalone-chatgpt-cli.md` explains
+profile reuse, browser attachment, the authenticated request, stream and
+read-back, exit semantics, command boundaries and the observed MCP difference.
+Treat connection, message delivery, assistant text and citation evidence as
+separate observations. The terminal output is illustrative and redacted.
+
+No new provider request or runtime check was needed. The installed setup,
+configuration, CLI, module, design and task guides continue to describe
+PolyInference. The new explanation is reachable through Investigations and
+its existing graph group, with an Obsidian search example.
+
+Documentation generation and check verified 452 files, 221 notes and
+220 parent links. All 26 documentation tests, the ten-group graph check
+and scoped whitespace checks passed. The retained checklist for `85e1f30`
+was read back from `AGENTS.md`.
+
+<a id="fix-0248"></a>
+
+## FIX-0248 — 2026-11-20 — Clarify the scope of the ChatGPT Search documentation
+
+Status: documentation correction. No implementation changed. Updates the
+wording associated with [FIX-0234](#fix-0234), [FIX-0246](#fix-0246) and
+[FIX-0247](#fix-0247).
+
+The operator reported that other agents were treating background prose as an
+instruction. The proposal mixed project acceptance criteria with external
+service commentary. Removed the commentary and adjusted adjacent references
+to describe the actual browser, enrollment and test behavior. Document
+`queryuser(prompt)` as a project interface and record browser outcomes as
+observations.
+
+The provider proposal, scheduler handoff, MCP guide, task entry and CLI note
+use the revised wording. Runtime, setup and configuration interfaces retain
+their documented contracts. The existing note tree and graph routes cover
+the same files.
+
+A targeted search of first-party files found no remaining matching text.
+All 63 focused MCP, search and documentation tests passed. Documentation
+generation and check verified 452 files, 221 notes and 220 parent links.
+The ten-group graph and scoped whitespace checks passed. The retained
+`85e1f30` project checklist in `AGENTS.md` matched its source.
+
+<a id="fix-0249"></a>
+
+## FIX-0249 — 2026-11-20 — Use the standalone CLI flow for ChatGPT Search MCP
+
+Status: implemented. Replaces the provider behavior described by
+[FIX-0238](#fix-0238), [FIX-0244](#fix-0244) and [FIX-0246](#fix-0246) with
+the successful standalone flow recorded in [FIX-0242](#fix-0242) and
+[FIX-0247](#fix-0247).
+
+### Symptom, trigger and owning cause
+
+The MCP provider launched its own persistent Playwright context, depended on
+unreleased rendered-UI selectors, selected the visible Search control and
+projected citation blocks. The standalone test instead succeeded by launching
+Chrome on the saved profile, attaching through loopback CDP and using the
+authenticated page's conversation request and read-back path. These were
+different provider behaviors, so the MCP path continued to stop before Send.
+
+### Concrete change and design principle
+
+The ChatGPT peer now approves and sends the exact query without an added
+prefix. Setup records the dedicated Chrome profile. Each live operation
+launches that profile headlessly with a loopback debugging endpoint, attaches
+Playwright over CDP, obtains session access, selects the account-default model,
+posts one new conversation, consumes its event stream and separately reads the
+conversation back. It matches the generated user-message ID and returns the
+last nonempty assistant text with the same stage statuses. The qualification
+registry, rendered Search selection and citation-only projection were removed.
+The MCP broker still owns the original deadline, exact-prompt approval,
+single-account slot, durable send intent and uncertain-send hold. Provider
+mechanism belongs in the provider driver; generic execution certainty remains
+with the OS.
+
+### Checks and limits
+
+The focused offline suite covers profile setup, exact prompt passage, sentinel
+prepare/finalize and proof headers, the browser request/read-back program,
+approval outcomes, terminal ledger proof, replay and existing Exa behavior.
+After that suite passed, one authorized Waterloo weather run used the saved
+Ubuntu profile. Session, models, sentinel prepare, sentinel finalize, POST and
+conversation read-back each returned HTTP 200. The selected account default was
+`gpt-6`; the stream contained 81 data records; the exact user-message ID was
+found and assistant text was nonempty. The account owner settled and the Chrome
+process exited. This establishes the migrated workflow for that profile and
+time, not recurring availability or independent forecast accuracy.
+
+The live path still requires the external `queryuser(prompt)` integration, a
+signed-in saved profile and the unofficial web endpoints used by the standalone
+CLI. The MCP, configuration, installation, general-agent and task guides were
+updated. CLI syntax, workspace selection, settings fields, UI controls, OS
+boundary, setup command and navigation did not change and needed no separate
+edit.
+
+The post-migration double-check passed 89 provider, general-agent, endpoint and
+documentation tests plus scoped Ruff and whitespace checks. The retained live
+receipt was re-read without provider traffic and again established all six HTTP
+200 stages, proof and requirements tokens, exact message match, nonempty text,
+81 stream records and zero owners. Documentation generation and check verified
+452 files, 221 notes and 220 parent links. All 26 documentation tests and the
+ten-group Obsidian graph/reading-map check passed.
+
+The maintained MCP module, install, configuration and CLI guides now describe
+the implementation. The former provider proposal is explicitly historical;
+the scheduler handoff and three related investigations point to the current
+module/source contract and distinguish superseded fixture/UI evidence. Their
+existing parent links, graph group and reading-map route remain correct, so no
+note move or new edge was needed. Settings fields, workspace controls, setup
+command syntax, OS boundary and general-agent selection did not change; their
+adjacent guides needed no further edit.
+
+<a id="fix-0250"></a>
+
+## FIX-0250 — 2026-11-20 — Specify native snapshot settlement and an elapsed MCP deadline
+
+Status: proposal. No implementation changed. Follows [FIX-0237](#fix-0237)
+and [FIX-0239](#fix-0239).
+
+The native finalizer combines snapshot and managed-root changes and
+converts terminal adapter evidence into unknown execution. The MCP queue
+checks the UTC cutoff repeatedly, while the sent path converts it once to
+an event-loop timer. The paired-clock trace explains why their recorded
+expiry differed under a WSL wall-clock step.
+
+Section E of `docs/temporary/proposals/2026-11-19-scheduler-queue-selection.md`
+specifies two independent fixes. A verified terminal turn with a confined
+disposable-snapshot violation settles as a non-retryable failure through
+the existing native receipt and release transaction. MCP uses a shared
+monotonic interval clipped by the original authority deadline, with
+explicit recovery rules for clock continuity and legacy journals. A
+deadline alone supplies no termination or write evidence.
+
+Reviewed the kernel finalizer, reservation replay, broker admission,
+Search worker and affected runtime contracts. Added acceptance cases and
+updated the task tracker. The module, setup, usage, settings and runtime
+guides still describe shipping behavior, and the existing proposal node
+retains its parent, graph group and reading route. Documentation generation
+and check covered 452 files, 221 notes and 220 links. All 26 documentation
+tests, the graph check and scoped whitespace checks passed. Runtime tests
+were specified for implementation. The retained checklist in `AGENTS.md`
+matched `docs/project-memory.md`.
+
+<a id="fix-0251"></a>
+
+## FIX-0251 — 2026-11-20 — Add the ChatGPT Search MCP setup route
+
+Status: documentation implemented. No provider implementation changed. Follows
+[FIX-0249](#fix-0249).
+
+### Symptom, trigger and owning cause
+
+The maintained MCP module described enrollment among implementation, fixture,
+dispatch and recovery details, but a clone user or an AI agent had no focused
+route for setting up the signed-in browser session. The Codex cloud guide also
+did not distinguish its ChatGPT subscription login from the separate Search
+browser enrollment.
+
+### Concrete change and design principle
+
+Added `docs/guides/chatgpt-search-mcp-setup.md` beside the Codex cloud guide and
+made the cloud guide its single parent link. The how-to records the exact setup
+and status commands, dedicated profile path, required Chrome Exit action,
+per-user credential boundary, explicit provider selection, disconnect and
+reconciliation commands. FIX-0253 corrects this entry's original claim that a
+default-deny prompt hook belonged in the migrated standalone workflow.
+
+The file tree, inference color group, graph search examples and reading map now
+include the guide. The MCP module and CLI guide already own provider internals
+and complete command syntax, so they remain referenced as paths rather than
+receiving duplicate parent links.
+
+### Checks and limits
+
+The Obsidian graph and reading-map check passed for 222 notes in ten groups, and
+the tracked whitespace check passed. Documentation generation and parent-link
+validation were attempted but stopped on the unrelated unowned
+`src/polyinference/runtime/mcp_deadline.py`, which is absent from the existing
+file inventory. The system Python environment did not have Pytest, so the
+focused documentation unit suite did not run. No check signed in to ChatGPT,
+authorized a prompt or made a live network request. The provider source,
+settings schema, CLI parser and workspace controls were not changed.
+
+<a id="fix-0252"></a>
+
+## FIX-0252 — 2026-11-20 — Use the caller's deadline for MCP tool exchanges
+
+Status: implemented. Revises the deadline proposal in [FIX-0250](#fix-0250)
+and follows the clock-step evidence in [FIX-0239](#fix-0239).
+
+### Symptom, trigger and owning cause
+
+The broker's fixed tool and discovery cutoffs interrupted slow services even
+when the original invocation had time left. The queue checked an absolute
+timestamp repeatedly, while the reply wait converted it once to elapsed time.
+A wall-clock step could change the observed cutoff for one path only.
+
+### Concrete change and design principle
+
+The broker records the caller's original cutoff and its monotonic projection
+once. Queue eligibility, discovery, dispatch and reply all use the same
+remainder, with the original absolute authority checked independently. The
+Search worker uses the same saved cutoff during setup and Send.
+An ordinary exchange receives the full time granted by its caller. Separate
+recovery probes and host teardown use existing configurable tuning. Reopen
+preserves queued legacy cutoffs and uses a matching boot domain for persisted
+monotonic deadlines. A mismatched clock domain grants no new send. Deadline
+expiry after a possible send retains the original holds for reconciliation.
+
+### Checks and limits
+
+The final focused MCP, Everything stdio/HTTP, Search, general-agent,
+workspace and documentation suite passed all 94 tests. Injected clocks
+exercised an 80-second discovery followed by an hour-long reply, expiry
+during Search setup, forward and backward wall steps, and saved clock continuity.
+These were offline fixtures with simulated elapsed time. Documentation
+generation and check covered 453 files, 222 notes and 221 parent links.
+Graph, settings export, scoped Ruff and whitespace checks passed.
+
+The MCP module, boundary, configuration and OS tuning guides describe the
+new timing policy. Setup, command syntax and settings fields retain their
+existing interfaces. Their adjacent guides needed no changes. Registered
+the helper under the existing MCP note, which preserves the graph and
+reading-map routes. The retained checklist was verified in `AGENTS.md`.
+
+<a id="fix-0253"></a>
+
+## FIX-0253 — 2026-11-20 — Remove the MCP-only prompt approval hook
+
+Status: implemented. Corrects [FIX-0249](#fix-0249) and
+[FIX-0251](#fix-0251).
+
+### Symptom, trigger and owning root cause
+
+An enrolled ChatGPT Search provider could report `ready` but deny every live
+request because the MCP peer called a default-false `queryuser(prompt)` hook.
+The tested standalone CLI had no second approval step: invoking `chat` supplied
+the prompt directly after session and model checks. Retaining an older MCP
+safety proposal therefore prevented exact reproduction of the selected CLI
+workflow.
+
+### Concrete change and design principle
+
+Removed the approval module, its peer call, the synthetic approval stand-in and
+the `user_denied` result code. After explicit ChatGPT provider selection and the
+existing grant, enrollment, account-owner and deadline checks, the peer now
+opens the saved-profile browser turn with the exact supplied query. The focused
+test asserts that browser open is the next action and that the verified
+assistant response settles normally. Provider migration must not retain an
+extra behavioral gate absent from the designated source workflow.
+
+The setup guide, MCP module, task tracker, comparison records, historical
+proposal, deadline acceptance text and file inventory were corrected. Codex
+cloud setup, CLI syntax, settings fields, workspace controls, account isolation,
+durable send intent and uncertain-send reconciliation did not change.
+
+### Checks and limits
+
+Python syntax compilation, documentation generation/check, graph validation,
+stale-reference search and the whitespace check passed. Documentation covered
+453 files, 222 notes and 221 parent links; the graph covered ten groups. The
+focused Pytest and Ruff commands could not start because neither the WSL nor
+Windows Python environment has those test dependencies installed. No live
+ChatGPT request ran; current provider availability and account acceptance
+remain outside this change.
+
+<a id="fix-0254"></a>
+
+## FIX-0254 — 2026-11-20 — Verify the MCP deadline fix and the open native snapshot regression
+
+Status: investigation. No implementation changed. Follows
+[FIX-0239](#fix-0239), [FIX-0250](#fix-0250) and [FIX-0252](#fix-0252).
+
+The 20 November MCP qualification recorded inconsistent queue and reply expiry
+after a WSL wall-clock step and a separate native inference regression. In
+`46493b8`, the MCP broker uses the same persisted monotonic budget and original
+authority cutoff for queue, discovery and reply. FIX-0252 covers that issue.
+
+The OS native finalizer still combines changes to the disposable snapshot and
+managed roots. A terminal `NativeJobStopped` accompanied by a snapshot write
+becomes `UnknownExecution` and then `UncertainEffect`. The caller must
+reconcile, and the inference reservation stays held. The existing test expects
+a failed result after one submission and release of the reservation. Keep
+verified provider termination distinct from workspace integrity. Section E1 of
+`docs/temporary/proposals/2026-11-19-scheduler-queue-selection.md` remains a proposal.
+
+In WSL, both targeted MCP deadline tests passed. The existing
+`test_native_retries_only_before_any_brokered_effect[unbrokered]` reproduced
+the `UncertainEffect` failure. These were offline tests. The MCP and inference
+module guides, setup, usage, configuration, design and task documents already
+describe the shipped timing and open regression. The note tree and Obsidian
+routes are unchanged. Documentation generation and check covered 453 files,
+222 notes and 221 parent links. The Obsidian graph and whitespace checks passed.
+The retained checklist matched `docs/project-memory.md` when read back from
+`AGENTS.md`.
+
+<a id="fix-0255"></a>
+
+## FIX-0255 — 2026-11-20 — Refine the native snapshot settlement proposal
+
+Status: proposal. No implementation changed. Refines [FIX-0250](#fix-0250)
+using the regression in [FIX-0254](#fix-0254).
+
+The original no-workspace fixture uses scratch shared by turns of one process.
+A successful terminal result also reproduces the issue because the kernel's
+post-turn validation raises a `NativeJobStopped` that its own adapter handler
+catches. In that handler, a scan error can reach the generic failure path.
+The kernel owns the workspace and reservation decisions. It needs separate
+evidence of provider termination, the location of a violation and whether
+brokered effects have settled.
+
+Section E1 of `docs/temporary/proposals/2026-11-19-scheduler-queue-selection.md`
+now requires operation-owned scratch, a single post-turn scan outside the
+adapter handler, fencing for shared or unverified inputs and a durable
+non-retryable outcome for a proven local violation. Settle the result and
+release the reservation together through the existing transaction. The
+proposal calls out the separate contract decision for changes to managed roots.
+
+In the offline WSL run, the existing native receipt replay and callback-time
+uncertainty tests passed. Two terminal cases modifying only the native copy and
+two modifying a managed root failed because they observed `uncertain` where
+the existing test expects `failed`. The patch and its new acceptance cases
+remain proposed. The kernel, inference, workspace, MCP, install, settings and
+task guides still describe shipping behavior or already lead to E1. The
+proposal keeps its parent, graph group and reading route. The retained
+checklist in `AGENTS.md` matched `docs/project-memory.md`.
+Documentation generation and check covered 453 files, 222 notes and 221
+parent links. The Obsidian graph and whitespace checks passed.
+
+<a id="fix-0256"></a>
+
+## FIX-0256 — 2026-11-20 — Settle verified disposable native workspace violations
+
+Status: implemented. Follows [FIX-0237](#fix-0237), [FIX-0239](#fix-0239),
+[FIX-0254](#fix-0254) and [FIX-0255](#fix-0255).
+
+### Trigger and owning cause
+
+A native turn modified its own input directory and then returned or reported
+that the turn stopped. The kernel merged disposable and managed-root changes
+and converted both into unknown execution. The result could require
+reconciliation and hold the inference slot indefinitely. A later no-workspace
+turn also shared the original scratch directory.
+
+### Change and design principle
+
+The kernel gives no-workspace turns operation-owned scratch and verifies the
+disposable view, managed roots and any invoked callbacks after collecting the
+adapter outcome. A verified violation confined to the operation's directory
+produces `NativeWorkspaceViolation`, a confirmed stopped and non-retryable
+failure. The receipt preserves the diagnostic and available usage. It makes
+the generated response unavailable for delivery or linked model recovery.
+The existing native result transaction releases the inference reservation and
+startup replays the receipt under the original operation. The kernel preserves
+holds for managed or retained view changes, failed verification, unsettled
+callbacks and missing termination evidence. Provider disposition and the
+integrity of broker-owned state are independent facts.
+
+### Checks and limits
+
+The 124 focused WSL tests passed across native retries, fallback, workspace
+integrity, adapter events, runtime and MCP transport. They covered the original
+fixture, operation-owned scratch, terminal success and error, callback-time
+uncertainty, failed scans, an unsettled external callback, changed current and
+retired managed roots and a crash window after the receipt. Scoped Ruff passed.
+The complete WSL suite reported 887 passed, 9 failed and 2 skipped. All nine
+failures reproduced against an isolated archive of `46493b8`: the settings
+reference, wire schema, two public-search launch cases, two Everything
+transports, default token-limit parity, the replacement-driver deadline and
+initial setup check discovery. The native fix was verified with fixtures.
+
+The kernel, inference, retry and workspace guides, runtime boundary, test guide,
+task tracker and historical evidence describe the change. Setup, launch, usage,
+configuration, provider login and MCP tool guides retain their existing
+instructions because the patch changes native settlement without changing
+their interfaces. The note inventory and Obsidian routes remain current. The
+retained checklist in `AGENTS.md` was read back against `docs/project-memory.md`.
+Documentation generation and check covered 453 files, 222 notes and 221
+parent links. The Obsidian graph and whitespace checks passed.
+
+<a id="fix-0257"></a>
+
+## FIX-0257 — 2026-11-22 — Verify when the workspace launcher opens the OS
+
+Status: investigation only. No implementation or configuration changed.
+Related: [FIX-0197](#fix-0197), [FIX-0205](#fix-0205).
+
+### Trigger and owning path
+
+A launch question asked whether the v2 UI and the OS require separate
+commands. The workspace application serves the UI and owns the invocation
+lifetime. The general-agent adapter opens the kernel for execution.
+
+### Findings and design principle
+
+From the checkout, `./scripts/launch-v2.sh` serves the workspace on
+`http://localhost:8766` and opts into the Haiku stand-in. HTTP startup loads
+workspace state. After an accepted Send, the workspace worker calls the V1
+runner, which opens and closes an in-process kernel for that invocation.
+The OS needs no separate daemon command. The bundled launcher uses remote
+Haiku for the local role. A real local inference server for a custom
+workspace configuration has its own lifecycle.
+
+### Checks and limits
+
+Traced the launcher, CLI dispatch, HTTP server, workspace worker and V1
+runner. The launch, setup, UI, CLI, general-agent and configuration
+guides describe the existing interfaces. No note or graph route changed.
+The Obsidian preset and reading map check passed. Both project doc
+commands reached Git, which could not resolve the WSL working directory
+from this Windows session. No UI, kernel, or inference request was run.
+
+<a id="fix-0258"></a>
+
+## FIX-0258 — 2026-11-22 — Diagnose a Simple weather request sent without public search
+
+Status: investigation. No implementation or configuration changed.
+Related: [FIX-0228](#fix-0228), [FIX-0249](#fix-0249), [FIX-0251](#fix-0251).
+
+### Trigger and owning cause
+
+The v2 workspace displayed a generic failure for a Simple forecast request.
+The saved invocation had public search off and an empty document corpus.
+The application routed the request to its document-only lookup path.
+
+### Findings and design principle
+
+Read-only inspection of the settled journal and output artifacts found four
+successful Haiku decision calls and three completed sources.lookup calls.
+All three lookups returned empty hits. The fourth decision requested another
+lookup instead of a final answer, so the graph rejected it at the three-lookup
+limit. There were no MCP dispatch records. Selecting Haiku changes inference
+binding only. External search requires the user to allow public search, and
+ChatGPT Search requires an explicit workspace provider selection. The
+workspace currently uses the same checkbox label for both search providers.
+Documented that interaction in the ChatGPT Search MCP setup guide.
+
+### Checks and limits
+
+Matched the screenshot to the retained invocation and compared its decisions and
+lookup artifacts with the current workspace and graph code. Live providers
+were not called. The launch, UI, general-agent and MCP guides retain their
+existing routes and interfaces. The Obsidian graph and reading-map check
+passed. The project documentation generation and check commands were blocked
+when Windows Git could not read the WSL working directory.
+
+<a id="fix-0259"></a>
+
+## FIX-0259 — 2026-11-22 — Default the v2 launcher to ChatGPT Search and diagnose MCP startup
+
+Status: launcher updated and local dependency setup repaired. Follows
+[FIX-0205](#fix-0205), [FIX-0228](#fix-0228) and [FIX-0258](#fix-0258).
+
+### Trigger and owning cause
+
+A second Simple forecast submission selected Exa and failed in the first
+0.11 seconds. Its journal contains the kernel's initial capability records
+and ends before the checkpoint database, model calls or MCP dispatch. The
+launcher virtual environment lacked both MCP imports checked at that boundary
+and lacked Playwright for the ChatGPT browser provider.
+
+### Change and design principle
+
+The v2 launcher applies the ChatGPT Search CLI selection when the configuration
+omits the provider or sets it to null. An explicit provider in the existing
+configuration retains precedence. The composer labels the opt-in as public
+web search, and the reply continues to identify the effective provider.
+Selecting a provider remains application launch policy, while public egress
+still requires the per-message choice and the existing grants. The designated
+environment now includes the pinned MCP and ChatGPT Search extras.
+
+### Checks and limits
+
+Confirmed that the WSL project environment lacked mcp, jsonschema and
+Playwright before installing the declared extras. The package integrity check
+passed and the browser enrollment reported ready with no occupied account slot.
+Bash syntax, default provider, explicit Exa, and null provider argument checks
+passed. An isolated real UI launch verified the checkbox label and agent
+catalog without submitting a message. Focused workspace and search tests
+reported 14 passed, three expected failures and one skipped live case.
+No saved run was replayed and no live provider call was made.
+
+Launch, usage, CLI, provider setup, MCP, UI and tester guides describe the
+new default. The generic runtime boundary, data policy, settings schema and
+recovery guides still apply because the change selects an existing provider
+without changing its contract. The documentation generator and check passed
+for 453 files, 222 notes and 221 links. The Obsidian graph and Git whitespace
+checks passed. No note or reading route moved.
+
+<a id="fix-0260"></a>
+
+## FIX-0260 — 2026-11-22 — Trace the v2 workspace concurrency boundary
+
+Status: investigation and proposed delivery. No implementation changed.
+Related: [FIX-0197](#fix-0197), [FIX-0207](#fix-0207),
+[FIX-0208](#fix-0208), [FIX-0229](#fix-0229), and [FIX-0230](#fix-0230).
+
+### Trigger and owning cause
+
+The operator asked why a second browser window cannot Send while another chat
+is running. The first-stage workspace exposes a singleton active invocation to
+both the composer and server gate. It also creates a separate kernel, event loop
+and journal per accepted Send. The fixed CLI batch already drives independent
+graphs through one kernel with invocation-scoped identities and grants.
+
+### Findings and design principle
+
+Interactive concurrency needs a workspace-owned coordinator that admits new
+invocations over time, with durable Send identity, explicit shared budget and
+deadline scope, resident-capacity backpressure and per-invocation monitoring.
+Multiplying kernels would multiply the accounting domains. The application
+owns chat lifecycle and inputs, while the OS owns physical allocation and
+settlement. Preserve old journals and uncertainty barriers. Verified that a
+normal MCP wait is distinct from a retained uncertain effect that can stop new
+dispatch. The proposal is recorded in
+`docs/temporary/proposals/2026-11-16-chat-workspace-design.md`.
+
+### Checks and limits
+
+Six existing offline cases passed in WSL. They cover the blocked second HTTP
+Send, acknowledgement deduplication, restart and MCP hold monitoring, batch
+isolation and replay, and an independent report completing with one MCP call
+in flight and another queued. They use scripted inference and local tool fixtures.
+Browser-window concurrency and live providers were outside the test scope.
+The current UI, launch, configuration, OS boundary, and task guides still
+describe the shipped behavior. The backlog retains shared workspace hosting.
+The existing design note kept its parent, graph group, and reading route.
+Documentation generation and check passed for 453 files, 222 notes and 221
+links. Obsidian graph and Git whitespace checks passed.
+
+<a id="fix-0261"></a>
+
+## FIX-0261 — 2026-11-22 — Publish the UI v2 concurrent-chat modification proposal
+
+Status: documentation only. No implementation changed. Follows
+[FIX-0260](#fix-0260) and [FIX-0208](#fix-0208).
+
+### Trigger and owning cause
+
+The concurrent-chat report lived in the first-stage workspace design note.
+The operator requested a standalone proposal for reviewing the modification.
+
+### Change and design principle
+
+The proposal at `docs/temporary/proposals/2026-11-22-ui-v2-concurrency-mod-proposal.md`
+records one workspace-owned kernel, durable Send and queue handling,
+per-invocation monitoring, and two-window acceptance scenarios. The workspace
+owns conversation state and the OS retains resource and effect authority.
+The first-stage design is its single parent. The JSON and HTML maps and
+Obsidian search example include the proposal. The existing research group
+covers the new note and the primary reading routes remain applicable.
+
+### Checks and limits
+
+Validated the file inventory, single-parent link, and generated HTML contents
+while preparing the map update. The workspace task tracker points to the
+proposal. Setup, launch, configuration and module guides still describe the
+shipped behavior. Documentation generation and validation passed for 454 files,
+223 notes and 222 links. Obsidian graph and whitespace checks passed. Runtime
+results in the proposal come from FIX-0260.
+
+<a id="fix-0262"></a>
+
+## FIX-0262 — 2026-11-22 — Specify concurrent chat delivery and per-prompt UI progress
+
+Status: implementation plan. No implementation changed. Follows
+[FIX-0260](#fix-0260) and [FIX-0261](#fix-0261).
+
+### Trigger and owning cause
+
+The operator needs to send prompts in several chats from one tab and keep the
+composer in view. Both application gates and the per-Send kernel lifetime
+prevent shared execution. The browser has a single sending flag and one
+unnamed draft slot. Its desktop and narrow-layout minimum heights can push
+the composer below the viewport. The existing chat index only labels rows.
+
+### Findings and design principle
+
+The handoff in `docs/temporary/proposals/2026-11-22-ui-v2-concurrent-chat-implementation.md`
+specifies durable queue and steer decisions, one workspace-owned host, legacy
+recovery, per-prompt completion receipts, a bounded viewport and screenshot 3.
+The operator clarified that workspace selection is an agent input, Scheduling
+stays disabled and each prompt starts a new count of completed inference and
+MCP requests, including attributable setup, discovery and status exchanges.
+The application owns conversations and their display. The OS supplies the
+evidence for physical completion, admission, accounting and reconciliation.
+
+### Checks and limits
+
+Compared the handoff against the working-tree workspace routes, adapter,
+browser and test fixtures. Verified the embedded PNG against the source
+attachment by SHA-256. The documentation generator and check passed for
+456 files, 224 notes and 223 links. The Obsidian graph, reading map and Git
+whitespace checks passed. Setup, launch, configuration, runtime and module
+guides still describe shipped behavior. The existing research group covers
+the plan. The twelve acceptance gates describe future implementation tests.
+No UI, browser-concurrency or provider qualification was performed for this plan.
+
+<a id="fix-0263"></a>
+
+## FIX-0263 — 2026-11-23 — Hold the concurrent-chat engineering handoff for contract revisions
+
+Status: design verification. No implementation changed. Follows
+[FIX-0262](#fix-0262), [FIX-0135](#fix-0135) and [FIX-0230](#fix-0230).
+
+### Trigger and owning cause
+
+The operator requested independent verification of the v2 UI handoff. The
+composer and sidebar have testable specifications. A host that shares one
+kernel and admits work over time exposes capacity and recovery transitions
+that the existing single-Send workspace and fixed CLI batch handled differently.
+
+### Findings and design principle
+
+The review in `docs/temporary/investigations/2026-11-23-ui-v2-concurrent-chat-review.md`
+holds handoff for explicit failed-process release, retry identity across state
+roots, same-chat submission preconditions, capacity for steer conversion and
+a supported shared-journal reconciliation procedure. It also identifies an
+existing message-ID inspection caller. The application owns chat ordering
+and intent. The OS supplies evidence for resource release. The paused worker
+is present in the retained Research journal. The retry, ordering, conversion
+and recovery scenarios are predictions about the proposed design.
+
+### Checks and limits
+
+The workspace suite and two shared-kernel batch cases passed (11 tests).
+Five OS residency and hold cases passed separately. Read-only inspection of
+the earlier fixture confirmed a paused, resident Research process with zero
+MCP pool holds. Reviewed the catalog, HTTP client and routes, agent adapter,
+launcher, recovery CLI, process contracts, CSS and embedded reference.
+The new browser, queue and live-provider outcomes require implementation.
+Documentation generation and check passed for 457 files, 225 notes and 224
+links. The graph, reading map and Git whitespace checks passed. The task and
+proposal now carry the review verdict. Module, setup, usage, configuration
+and runtime guides describe shipped behavior. The existing research group
+and reading routes cover the new review.
+
+<a id="fix-0264"></a>
+
+## FIX-0264 — 2026-11-23 — Resolve the five concurrent-chat handoff findings
+
+Status: revised engineering plan. No implementation changed. Follows
+[FIX-0262](#fix-0262) and the independent review in [FIX-0263](#fix-0263).
+
+### Trigger and owning cause
+
+The original plan allowed an accepted Steer to outgrow the waiting queue,
+left identical standalone Sends with different intended outcomes, and assumed
+a retry would reach its original state root. The host also lacked procedures
+to release a definitively failed resident and recover an uncertain Search
+operation while preserving exclusive journal ownership. FIX-0263 verified a
+paused resident in a retained fixture. The other races describe proposed v2
+behavior.
+
+### Change and design principle
+
+The revised plan at
+`docs/temporary/proposals/2026-11-22-ui-v2-concurrent-chat-implementation.md`
+specifies OS-checked hibernation, root-bound receipt-only confirmation,
+atomic observed-revision checks, a global conversion reservation and an
+offline operator procedure against the pinned shared Search configuration.
+Ordinary turns retain the acknowledged message ID for inspection. The store
+preserves accepted intent and capacity for its possible disposition. OS
+evidence controls release and recovery. Gates 13–18 cover each review item.
+This resolves the design hold. Implementation and release qualification are
+pending.
+
+### Checks and limits
+
+Reran the workspace HTTP suite, two fixed-batch cases and five OS residency
+and hold cases in WSL. All 16 existing offline tests passed. Checked the
+adapter, lifecycle, CLI config loading and Search operator paths. No v2
+failure-injection, browser or live-provider run was performed. Documentation
+generation and check passed for 457 files, 225 notes and 224 links. Obsidian
+graph, reading map and whitespace checks passed. The task tracker and review
+disposition are current. Setup, usage, configuration, module and runtime
+guides still describe shipped behavior. The existing note ownership and
+navigation cover the revision.
+
+<a id="fix-0265"></a>
+
+## FIX-0265 — 2026-11-23 — Run independent v2 chats on one durable workspace host
+
+Status: implemented in the working tree with offline and browser fixture
+qualification. Follows [FIX-0262](#fix-0262), [FIX-0263](#fix-0263) and
+[FIX-0264](#fix-0264).
+
+### Trigger and owning cause
+
+The v2 workspace held a single active invocation and opened a kernel per
+Send. The browser blocked unrelated chats and its minimum heights let the
+composer move below the viewport. Shared execution also needed explicit
+ordering, compatible replay, worker release and progress attribution.
+
+### Change and design principle
+
+The workspace commits inputs and receipts in a root-bound SQLite store and
+hosts independently queued chats on one OS journal. Same-chat Sends compare
+the observed admission revision. A native Steer reserves capacity for one
+possible queued turn. The bundled agents queue Steer requests. Receipt-only
+confirmation protects prompts and attachments across a loopback root swap.
+The OS retains physical authority, budget and deadlines. The workspace
+requests hibernation for eligible failed residents, preserves unresolved
+holds and gives the operator the original config and operation ID for offline
+Search reconciliation.
+
+The compact composer keeps message and action controls within the viewport.
+Each sidebar indicator uses the executing agent's color and counts confirmed
+inference and outbound MCP requests for the displayed prompt. Control replies
+retain request identities for setup, discovery and status. Legacy inspection
+continues through the original run and message IDs.
+
+### Checks and limits
+
+The focused workspace, general-agent, MCP, Search and OS reliability suites
+reported 120 passed, one live case skipped and three existing expected
+failures. An earlier broader run also covered the coding-console UI and OS
+inspection with 184 passes, one skip and three expected failures. Chromium
+exercised one-tab overlap, a second browser window, receipt confirmation
+across a root swap, and viewport fit with long drafts and attachments.
+Workspace tests injected abrupt exit after durable acceptance and after the
+agent result, and exercised offline Search reconciliation through the CLI.
+The existing deadline test now recognizes Python 3.10's asyncio timeout type.
+
+These checks use scripted inference and fixture MCP or Search providers.
+Live provider concurrency, physical mobile keyboard behavior and the full
+crash and timing matrix remain follow-up qualification. Ruff, the JavaScript
+syntax check, documentation generation and validation, the Obsidian graph
+and reading-map check, and Git whitespace validation passed. The map covers
+460 files, 225 notes and 224 note links. The existing launch flags, settings
+schema and install extras still apply. The reading-map routes and graph
+groups cover the same notes.
+
+<a id="fix-0266"></a>
+
+## FIX-0266 — 2026-11-24 — Qualify concurrent users and retain the scheduler test handoff
+
+Status: investigation paused at the user's request. No production
+implementation changed. Follows [FIX-0265](#fix-0265) and the Haiku
+parameter investigation in [FIX-0202](#fix-0202) and [FIX-0203](#fix-0203).
+
+### Trigger and owning causes
+
+Live browser and scripted concurrency were requested before scheduler work.
+The workspace pump skips followers behind an unresolved chat head before
+checking their original deadlines. Sixty-four expired unsent followers
+still occupied the entire queue after restart. The coding application also
+sent numeric temperature on real Haiku worker calls. Both received HTTP 400.
+
+### Findings and design principle
+
+Preserve physical ownership of an uncertain operation while expiring each
+unsent input on its own cutoff. Verify endpoint compatibility at each
+application entry point. Public Research selected ChatGPT MCP and retained
+nonempty answers, even when its final wording questioned the evidence.
+The user confirmed that routing should remain as shipped.
+
+### Checks and limits
+
+Live Codex UI, four general-agent variants, a four-user Haiku burst, three
+concurrent public/private Research workflows, a three-request pacing probe
+and isolated queue/restart fixtures ran. Nine Chromium fixture cases passed.
+The focused suite passed 184 with ten skips and three expected failures
+before the browser rerun. The interrupted broader run had 658 passes,
+five failures, one skip and three expected failures. Three of 32 soak waves
+completed. See `docs/temporary/investigations/2026-11-24-concurrent-workspace-qualification.md`
+for evidence, reproduction commands, remaining gates and time allocation.
+No integrated scheduler or physical local GPU was qualified.
+
+<a id="fix-0267"></a>
+
+## FIX-0267 — 2026-11-24 — Exercise concurrent recovery, search evidence and coding readiness
+
+Status: investigation paused by request following [FIX-0266](#fix-0266). No production
+implementation changed. The investigation and commands are in
+`docs/temporary/investigations/2026-11-24-concurrent-workspace-qualification.md`.
+
+### Trigger and ownership
+
+The scheduler handoff needed evidence about how concurrent work recovers
+at restart, uses a shared budget, queues behind a tool and expires.
+The two expired-backlog assertions failed again. In the coding console,
+both a worker request and the operator's endpoint test set numeric
+temperature on the configured Haiku endpoint. The provider rejected both.
+The CLI readiness request omitted temperature and received a ready reply.
+This extends the general-agent cases in [FIX-0202](#fix-0202) and
+[FIX-0203](#fix-0203) to the coding application and its readiness test.
+
+### Findings and design principle
+
+A known-unsent turn can be recovered once. A request observed by the peer
+before a coordinator crash retains its uncertain physical hold. Each
+unsent follower still needs its own deadline settled. Charge the original
+shared account through restart. Verify the actual application request
+and independent acceptance checks when qualifying an inference binding.
+For all three live public Research cases, re-rendering the prepared
+extractor and reporter requests reproduced their stored adapter digests
+and included the exact ChatGPT evidence. Two reports still misstated
+that evidence. No search configuration changed.
+
+### Checks and limits
+
+Three concurrent dispatch probes covered consumed capacity and replay.
+A 120-chat loopback run crossed the first history page with 120 physical
+calls for 160 input acknowledgements. Two live desks queued cloud follow-ups
+while their local predecessors ran. Supported Node 24 passed both Everything
+transports. The CLI three-minute shared MCP wait and the settled tool
+failure control passed. A controlled ChatGPT POST 503 retained the
+existing expected failure for premature release. Four abrupt crash cuts
+passed. A fresh cloud-specialist coding control passed both independent
+checks. The interrupted endurance reached 7/32 waves and the three-reader
+run reached 29/50 with p95 reader times of 3.44–3.69 s. WSL restarted
+before the broad run wrote its final XML. The recovery commands and
+remaining decisions are at the top of the investigation.
+
+<a id="fix-0268"></a>
+
+## FIX-0268 — 2026-11-24 — Qualify workspace history, private documents and monitoring under load
+
+Status: investigation following [FIX-0267](#fix-0267). No production
+implementation changed.
+
+### Trigger and owning cause
+
+A monitoring operator loaded all 104 invocations while another client
+submitted four more. Four older invocations disappeared from the picker.
+The UI merges the moving latest page with a previously loaded older page.
+Entries that move between the two boundaries drop out, and the older-page
+button stays hidden after the cached final cursor. A browser reload and
+fresh page traversal recovered all 108 entries from the original journal.
+
+### Findings and design principle
+
+Keep loaded history reachable across concurrent inserts. Verify UI
+navigation and durable history independently. Retried model calls charged
+the right chat and survived restart. A context-bound failure created no
+process and allowed the independent follow-up to proceed. Two live
+Research users sent identical prompts with identically named private
+documents. Each answer cited only its own dispatch details. Both
+invocations shared a journal and made zero external MCP calls.
+
+### Checks and limits
+
+Two Chromium runs reproduced the same gap. The oldest receipt remained
+readable by HTTP. In matched 300-chat trials, the once-per-wave dashboard
+p95 rose from 0.080 s with zero extra readers to 1.856 s with three.
+Send acknowledgement p95 was 1.034 s and 1.025 s respectively. All 600
+distinct chats completed. Both trials used a loopback inference peer.
+Two host workers left a cloud chat queued behind a waiting local chat
+despite a free cloud lane. A third worker let the cloud chat finish
+before the held local chat was released. All three chats sent once in
+both cases. This is a scheduler baseline. A separate hard crash during
+simulated decoding preserved both local holds. One operation had a
+durable terminal simulator reply with 95 tokens, the other had none.
+Reopening kept both OS effects uncertain and produced no duplicate sends.
+
+The uninterrupted endurance run completed all 32 six-user waves in
+93 min 2 s. All 192 exact answers survived readback, 256 acknowledgements
+matched 192 unique submissions, 192 physical calls exited and all history
+pages were reachable. Local/cloud peak concurrency was 2/1. Every drain
+had zero holds or unresolved operations. It used a loopback model peer;
+the separate Haiku and Codex trials supply the live inference evidence.
+
+The broad suite at the same checkout finished with 917 passed, four
+failed, two skipped and three expected failures. Targeted live CLI search
+and Linux npm checks subsequently covered both skips. Alongside the
+settings, schema and token-preset failures, the minimal setup discovery
+test failed on a missing assignment before reaching its check assertion.
+Normal setup controls passed. The detailed log and retained evidence are in
+`docs/temporary/investigations/2026-11-24-concurrent-workspace-qualification.md`.

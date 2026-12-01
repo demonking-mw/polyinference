@@ -8,6 +8,7 @@ from pydantic import AliasChoices, ConfigDict, Field, ValidationInfo, model_seri
 
 from .contracts import DataPolicy, Limits, Wire
 from .execution_contracts import Check
+from .mcp_contracts import MCPConfig
 from .os_config import BOUNDS, LocalTokenLimits, OSTuning, default
 from .primitives import runtime_limits
 from .workspace_contracts import RelativePath
@@ -130,6 +131,10 @@ class RuntimeConfig(OSSettings):
     """OS resources and optional file capabilities; no coding-agent requirements."""
 
     repository: str
+    builtin_web_search: bool | None = Field(default=None, strict=True, exclude_if=lambda value: value is None)
+    web_search_provider: Literal["auto", "exa", "chatgpt"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    chatgpt_search_enrollment: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    mcp: MCPConfig | None = Field(default=None, exclude_if=lambda value: value is None)
     tuning: OSTuning = Field(default_factory=OSTuning)
     local_token_limits: LocalTokenLimits = Field(default_factory=LocalTokenLimits)
     state_directory: str = default("RuntimeConfig", "state_directory")

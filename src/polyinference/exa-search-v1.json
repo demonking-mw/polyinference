@@ -1,0 +1,32 @@
+{
+  "protocol": "2025-11-25",
+  "remote": "web_search_exa",
+  "version": 1,
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "query": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Natural language search query. Should be a semantically rich description of the ideal page, not just keywords. Optionally include category:<type> (company, people) to focus results \u2014 e.g. 'category:people John Doe software engineer'."
+      },
+      "numResults": {
+        "type": "number",
+        "description": "Number of search results to return (default: 10)."
+      },
+      "objective": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4096,
+        "description": "Goal for this search turn; say which documents should rank first, which should be excluded, and what specific facts or figures to pull from them."
+      }
+    },
+    "required": [
+      "query",
+      "objective"
+    ],
+    "additionalProperties": false,
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "output_schema": null
+}

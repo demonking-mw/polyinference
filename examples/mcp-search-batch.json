@@ -1,0 +1,12 @@
+[
+  {
+    "id": "field-guide",
+    "design": "simple",
+    "task": "Use the field guide search to find out when the example trailhead opens. Cite the returned source.",
+    "task_classification": "public",
+    "simple_search_tool": "web.search",
+    "tool_egress": {
+      "web.search": {"server": "fixture", "principal": "fixture-search", "max_classification": "public"}
+    }
+  }
+]

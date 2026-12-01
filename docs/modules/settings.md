@@ -33,6 +33,9 @@ are unchanged.
 
 JSON groups OS preferences under `system`; workflow fields stay at the top level.
 Legacy flat input remains accepted, but duplicate placements are rejected.
+`system.mcp` is optional. Omission keeps the direct runtime configuration
+digest compatible. A configured catalog pins trusted server profiles and
+tool schemas on open. See `docs/modules/mcp.md` for the fields and test profile.
 `system.cloud_agent_timeout_interrupt` defaults false in canonical RuntimeConfig
 DEFAULTS and is inherited by AgentConfig; cloud native timeouts warn and continue.
 The coding UI preset uses a 1800-second cloud threshold and does not override
@@ -88,3 +91,10 @@ and [endpoints](../../tests/test_endpoints.py) cover settings and provider behav
 Read the field tables in `design-docs/simplified-os/AGENT_SETTINGS.md` and the
 agent policy settings in `docs/guides/agent-reliability.md`. Use
 `docs/guides/configuration.md` to configure a fresh run.
+
+## Packaged public search
+
+`RuntimeConfig.builtin_web_search` accepts true, false or omission.
+True installs the packaged MCP profile for an SDK host. False suppresses
+automatic selection. When omitted, public Simple and Research invocations can select
+the built-in tool at launch. See `docs/modules/mcp.md` for process grants.

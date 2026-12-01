@@ -1,0 +1,45 @@
+{
+  "repository": ".",
+  "state_directory": ".polyinference/mcp-search-demo",
+  "prepare_repository": false,
+  "role_bindings": {
+    "local": "local",
+    "general": "local"
+  },
+  "local": {
+    "model": "replace-with-your-model",
+    "base_url": "http://127.0.0.1:8000/v1",
+    "protocol": "chat",
+    "inference_location": "local"
+  },
+  "cloud": {
+    "model": "unused",
+    "protocol": "chat"
+  },
+  "mcp": {
+    "servers": {
+      "fixture": {
+        "transport": "stdio",
+        "argv": ["/usr/bin/python3", "/absolute/path/to/polyinference/examples/mcp_search_server.py"],
+        "pool": "fixture-search",
+        "principal": "fixture-search"
+      }
+    },
+    "tools": {
+      "web.search": {
+        "server": "fixture",
+        "remote": "search",
+        "version": 1,
+        "description": "Read the fixture field guide for trailhead information.",
+        "effect_class": "read",
+        "max_classification": "public",
+        "input_schema": {
+          "type": "object",
+          "required": ["query"],
+          "properties": {"query": {"type": "string", "maxLength": 500}},
+          "additionalProperties": false
+        }
+      }
+    }
+  }
+}

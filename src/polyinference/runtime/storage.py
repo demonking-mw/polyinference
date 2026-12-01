@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import sqlite3
@@ -123,7 +124,7 @@ class Artifacts:
         self.root, self.max_bytes = root, max_bytes
         root.mkdir(parents=True, exist_ok=True)
 
-    def put(self, data, scope, media_type="application/json"):
+    def put(self, data, scope, media_type="application/json", *, classification="project"):
         hash_value = digest(data)
         path = self.root / hash_value[7:]
         if not path.exists():
@@ -141,7 +142,7 @@ class Artifacts:
             digest=hash_value,
             media_type=media_type,
             size_bytes=len(data),
-            classification="project",
+            classification=classification,
             scope=scope,
         )
 
@@ -152,3 +153,19 @@ class Artifacts:
         if digest(content) != ref.digest or len(content) != ref.size_bytes:
             raise ValueError("Corrupt artifact")
         return content
+
+    def read_chunk(self, ref, offset, length):
+        if ref.artifact_id != ref.digest:
+            raise ValueError("Unknown artifact namespace")
+        content = bytearray()
+        verify = hashlib.sha256()
+        size = 0
+        with (self.root / ref.digest[7:]).open("rb") as stream:
+            while chunk := stream.read(65536):
+                verify.update(chunk)
+                if size < offset + length and size + len(chunk) > offset:
+                    content.extend(chunk[max(0, offset - size):offset + length - size])
+                size += len(chunk)
+        if verify.hexdigest() != ref.digest[7:] or size != ref.size_bytes:
+            raise ValueError("Corrupt artifact")
+        return bytes(content)

@@ -31,4 +31,23 @@ fi
 
 # Codex may be installed in the user bin directory on WSL.
 export PATH="$PATH:$HOME/.local/bin"
-exec "$python" -m polyinference.cli workspace "$config" --port "$port" --sim-haiku
+set -- -m polyinference.cli workspace "$config" --port "$port" --sim-haiku
+
+# Preserve explicit provider settings and leave config errors to the CLI.
+if "$python" - "$config" <<'PYCODE'
+import json
+import sys
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as config_file:
+        config = json.load(config_file)
+except (OSError, ValueError):
+    sys.exit(1)
+
+sys.exit(0 if isinstance(config, dict) and config.get("web_search_provider") is None else 1)
+PYCODE
+then
+    set -- "$@" --web-search-provider chatgpt
+fi
+
+exec "$python" "$@"

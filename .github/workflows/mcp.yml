@@ -1,0 +1,57 @@
+name: MCP tools
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  interoperability:
+    runs-on: ubuntu-latest
+    env:
+      POLYINFERENCE_MCP_FIXTURE_REQUIRED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: python -m pip install --only-binary=:all: --require-hashes -r tests/fixtures/mcp-everything/requirements-linux-py310.txt
+      - run: python -m pip install --no-deps --no-build-isolation -e .
+      - run: python -m pip check
+      - run: npm ci --prefix tests/fixtures/mcp-everything --ignore-scripts
+      - run: python -m pytest -q tests/test_mcp_everything.py tests/test_mcp_transport.py tests/test_builtin_web_search.py tests/test_general_agents.py tests/test_ui_workspace.py
+
+  workspace-browser:
+    runs-on: ubuntu-latest
+    env:
+      WORKSPACE_BROWSER_REQUIRED: '1'
+      WORKSPACE_BROWSER_ARTIFACTS: workspace-browser-artifacts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - run: python -m pip install -e '.[test,mcp,chatgpt-search]'
+      - run: python -m playwright install --with-deps chromium
+      - run: python -m pytest -q tests/test_ui_workspace_browser.py --junitxml=workspace-browser.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: workspace-browser-results
+          path: |
+            workspace-browser.xml
+            workspace-browser-artifacts/
+
+  base-install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - run: python -m pip install -e '.[test]'
+      - run: python -c "import importlib.util; assert importlib.util.find_spec('mcp') is None"
+      - run: python -m pytest -q tests/test_mcp_base_install.py

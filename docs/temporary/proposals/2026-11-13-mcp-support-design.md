@@ -7,6 +7,11 @@ unstaged changes. HEAD alone does not describe the inspected documentation.
 
 ## Handoff checkpoint
 
+Implementation follow-up, 18 November. Use
+`design-docs/simplified-os/boundary/mcp.md` for the selected release scope,
+wire revision, ownership, dispatch states, scheduling and acceptance tests.
+The alternatives and owner-review markers below preserve the original investigation.
+
 User requests an MCP design, not implementation, with careful OS source review,
 questions beyond the original four, and explicit major decisions for user review.
 Keep this document updated after each investigation phase. It records evidence,
@@ -870,3 +875,5 @@ passed in WSL: `python3 scripts/project_docs.py` and
 the maintained HTML map. No implementation tests or live qualifications were run.
 The document is ready for owner review; unresolved decisions are intentional,
 not omitted implementation. No further tool execution is required to read it.
+
+- [OS syscall scope and first-release questions](2026-11-18-mcp-os-syscall-review.md)

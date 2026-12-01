@@ -32,6 +32,11 @@ complete launch file. Omitted tuning fields keep their canonical defaults.
 
 For native cloud jobs, see [cloud agent endpoint timeouts](cloud-agent-timeouts.md).
 
+For MCP, `response_recovery_seconds` bounds a status probe on explicit
+Resume. `native_shutdown_seconds` supplies the host's grace for announcing
+cancellation, draining work and closing sessions. Tool execution and discovery
+use the original caller deadline.
+
 Resolved nested paths/collections and the environment mapping are immutable, including aliases from the
 system view. HTTP environment trust also controls proxy routing. Inspection readers inherit saved SQLite
 timeouts; a standalone database needs a default-timeout metadata lookup before its policy is known.

@@ -12,6 +12,10 @@ The wheel packages `src/polyinference`, including the coding console assets
 Documentation/navigation tooling runs from the checkout and is not a runtime
 service or dependency. No frontend build is required for the local UI.
 
+The optional `mcp` extra adds the pinned MCP wire SDK and JSON Schema
+validator. The independent Everything fixture and its lock are test inputs.
+See `docs/modules/mcp.md`.
+
 Version intentional source and evidence. Keep generated project experiments in
 `testing/`, implementation checks in `tests/`, and runtime state in ignored
 `.polyinference/`. Ignore rules do not establish source authority or override
