@@ -290,6 +290,9 @@ not cover the later provider's enclosing-repository trigger.
 | [FIX-0254](#fix-0254) | 2026-11-20 | Verify the MCP deadline fix and the open native snapshot regression |
 | [FIX-0255](#fix-0255) | 2026-11-20 | Refine the native snapshot settlement proposal |
 | [FIX-0256](#fix-0256) | 2026-11-20 | Settle verified disposable native workspace violations |
+| [FIX-0266](#fix-0266) | 2026-11-24 | Qualify concurrent users and retain the scheduler test handoff |
+| [FIX-0267](#fix-0267) | 2026-11-24 | Exercise concurrent recovery, search evidence and coding readiness |
+| [FIX-0268](#fix-0268) | 2026-11-24 | Qualify workspace history, private documents and monitoring under load |
 
 
 ## Entry template
@@ -12090,3 +12093,462 @@ guides describe the existing interfaces. No note or graph route changed.
 The Obsidian preset and reading map check passed. Both project doc
 commands reached Git, which could not resolve the WSL working directory
 from this Windows session. No UI, kernel, or inference request was run.
+
+<a id="fix-0258"></a>
+
+## FIX-0258 — 2026-11-22 — Diagnose a Simple weather request sent without public search
+
+Status: investigation. No implementation or configuration changed.
+Related: [FIX-0228](#fix-0228), [FIX-0249](#fix-0249), [FIX-0251](#fix-0251).
+
+### Trigger and owning cause
+
+The v2 workspace displayed a generic failure for a Simple forecast request.
+The saved invocation had public search off and an empty document corpus.
+The application routed the request to its document-only lookup path.
+
+### Findings and design principle
+
+Read-only inspection of the settled journal and output artifacts found four
+successful Haiku decision calls and three completed sources.lookup calls.
+All three lookups returned empty hits. The fourth decision requested another
+lookup instead of a final answer, so the graph rejected it at the three-lookup
+limit. There were no MCP dispatch records. Selecting Haiku changes inference
+binding only. External search requires the user to allow public search, and
+ChatGPT Search requires an explicit workspace provider selection. The
+workspace currently uses the same checkbox label for both search providers.
+Documented that interaction in the ChatGPT Search MCP setup guide.
+
+### Checks and limits
+
+Matched the screenshot to the retained invocation and compared its decisions and
+lookup artifacts with the current workspace and graph code. Live providers
+were not called. The launch, UI, general-agent and MCP guides retain their
+existing routes and interfaces. The Obsidian graph and reading-map check
+passed. The project documentation generation and check commands were blocked
+when Windows Git could not read the WSL working directory.
+
+<a id="fix-0259"></a>
+
+## FIX-0259 — 2026-11-22 — Default the v2 launcher to ChatGPT Search and diagnose MCP startup
+
+Status: launcher updated and local dependency setup repaired. Follows
+[FIX-0205](#fix-0205), [FIX-0228](#fix-0228) and [FIX-0258](#fix-0258).
+
+### Trigger and owning cause
+
+A second Simple forecast submission selected Exa and failed in the first
+0.11 seconds. Its journal contains the kernel's initial capability records
+and ends before the checkpoint database, model calls or MCP dispatch. The
+launcher virtual environment lacked both MCP imports checked at that boundary
+and lacked Playwright for the ChatGPT browser provider.
+
+### Change and design principle
+
+The v2 launcher applies the ChatGPT Search CLI selection when the configuration
+omits the provider or sets it to null. An explicit provider in the existing
+configuration retains precedence. The composer labels the opt-in as public
+web search, and the reply continues to identify the effective provider.
+Selecting a provider remains application launch policy, while public egress
+still requires the per-message choice and the existing grants. The designated
+environment now includes the pinned MCP and ChatGPT Search extras.
+
+### Checks and limits
+
+Confirmed that the WSL project environment lacked mcp, jsonschema and
+Playwright before installing the declared extras. The package integrity check
+passed and the browser enrollment reported ready with no occupied account slot.
+Bash syntax, default provider, explicit Exa, and null provider argument checks
+passed. An isolated real UI launch verified the checkbox label and agent
+catalog without submitting a message. Focused workspace and search tests
+reported 14 passed, three expected failures and one skipped live case.
+No saved run was replayed and no live provider call was made.
+
+Launch, usage, CLI, provider setup, MCP, UI and tester guides describe the
+new default. The generic runtime boundary, data policy, settings schema and
+recovery guides still apply because the change selects an existing provider
+without changing its contract. The documentation generator and check passed
+for 453 files, 222 notes and 221 links. The Obsidian graph and Git whitespace
+checks passed. No note or reading route moved.
+
+<a id="fix-0260"></a>
+
+## FIX-0260 — 2026-11-22 — Trace the v2 workspace concurrency boundary
+
+Status: investigation and proposed delivery. No implementation changed.
+Related: [FIX-0197](#fix-0197), [FIX-0207](#fix-0207),
+[FIX-0208](#fix-0208), [FIX-0229](#fix-0229), and [FIX-0230](#fix-0230).
+
+### Trigger and owning cause
+
+The operator asked why a second browser window cannot Send while another chat
+is running. The first-stage workspace exposes a singleton active invocation to
+both the composer and server gate. It also creates a separate kernel, event loop
+and journal per accepted Send. The fixed CLI batch already drives independent
+graphs through one kernel with invocation-scoped identities and grants.
+
+### Findings and design principle
+
+Interactive concurrency needs a workspace-owned coordinator that admits new
+invocations over time, with durable Send identity, explicit shared budget and
+deadline scope, resident-capacity backpressure and per-invocation monitoring.
+Multiplying kernels would multiply the accounting domains. The application
+owns chat lifecycle and inputs, while the OS owns physical allocation and
+settlement. Preserve old journals and uncertainty barriers. Verified that a
+normal MCP wait is distinct from a retained uncertain effect that can stop new
+dispatch. The proposal is recorded in
+`docs/temporary/proposals/2026-11-16-chat-workspace-design.md`.
+
+### Checks and limits
+
+Six existing offline cases passed in WSL. They cover the blocked second HTTP
+Send, acknowledgement deduplication, restart and MCP hold monitoring, batch
+isolation and replay, and an independent report completing with one MCP call
+in flight and another queued. They use scripted inference and local tool fixtures.
+Browser-window concurrency and live providers were outside the test scope.
+The current UI, launch, configuration, OS boundary, and task guides still
+describe the shipped behavior. The backlog retains shared workspace hosting.
+The existing design note kept its parent, graph group, and reading route.
+Documentation generation and check passed for 453 files, 222 notes and 221
+links. Obsidian graph and Git whitespace checks passed.
+
+<a id="fix-0261"></a>
+
+## FIX-0261 — 2026-11-22 — Publish the UI v2 concurrent-chat modification proposal
+
+Status: documentation only. No implementation changed. Follows
+[FIX-0260](#fix-0260) and [FIX-0208](#fix-0208).
+
+### Trigger and owning cause
+
+The concurrent-chat report lived in the first-stage workspace design note.
+The operator requested a standalone proposal for reviewing the modification.
+
+### Change and design principle
+
+The proposal at `docs/temporary/proposals/2026-11-22-ui-v2-concurrency-mod-proposal.md`
+records one workspace-owned kernel, durable Send and queue handling,
+per-invocation monitoring, and two-window acceptance scenarios. The workspace
+owns conversation state and the OS retains resource and effect authority.
+The first-stage design is its single parent. The JSON and HTML maps and
+Obsidian search example include the proposal. The existing research group
+covers the new note and the primary reading routes remain applicable.
+
+### Checks and limits
+
+Validated the file inventory, single-parent link, and generated HTML contents
+while preparing the map update. The workspace task tracker points to the
+proposal. Setup, launch, configuration and module guides still describe the
+shipped behavior. Documentation generation and validation passed for 454 files,
+223 notes and 222 links. Obsidian graph and whitespace checks passed. Runtime
+results in the proposal come from FIX-0260.
+
+<a id="fix-0262"></a>
+
+## FIX-0262 — 2026-11-22 — Specify concurrent chat delivery and per-prompt UI progress
+
+Status: implementation plan. No implementation changed. Follows
+[FIX-0260](#fix-0260) and [FIX-0261](#fix-0261).
+
+### Trigger and owning cause
+
+The operator needs to send prompts in several chats from one tab and keep the
+composer in view. Both application gates and the per-Send kernel lifetime
+prevent shared execution. The browser has a single sending flag and one
+unnamed draft slot. Its desktop and narrow-layout minimum heights can push
+the composer below the viewport. The existing chat index only labels rows.
+
+### Findings and design principle
+
+The handoff in `docs/temporary/proposals/2026-11-22-ui-v2-concurrent-chat-implementation.md`
+specifies durable queue and steer decisions, one workspace-owned host, legacy
+recovery, per-prompt completion receipts, a bounded viewport and screenshot 3.
+The operator clarified that workspace selection is an agent input, Scheduling
+stays disabled and each prompt starts a new count of completed inference and
+MCP requests, including attributable setup, discovery and status exchanges.
+The application owns conversations and their display. The OS supplies the
+evidence for physical completion, admission, accounting and reconciliation.
+
+### Checks and limits
+
+Compared the handoff against the working-tree workspace routes, adapter,
+browser and test fixtures. Verified the embedded PNG against the source
+attachment by SHA-256. The documentation generator and check passed for
+456 files, 224 notes and 223 links. The Obsidian graph, reading map and Git
+whitespace checks passed. Setup, launch, configuration, runtime and module
+guides still describe shipped behavior. The existing research group covers
+the plan. The twelve acceptance gates describe future implementation tests.
+No UI, browser-concurrency or provider qualification was performed for this plan.
+
+<a id="fix-0263"></a>
+
+## FIX-0263 — 2026-11-23 — Hold the concurrent-chat engineering handoff for contract revisions
+
+Status: design verification. No implementation changed. Follows
+[FIX-0262](#fix-0262), [FIX-0135](#fix-0135) and [FIX-0230](#fix-0230).
+
+### Trigger and owning cause
+
+The operator requested independent verification of the v2 UI handoff. The
+composer and sidebar have testable specifications. A host that shares one
+kernel and admits work over time exposes capacity and recovery transitions
+that the existing single-Send workspace and fixed CLI batch handled differently.
+
+### Findings and design principle
+
+The review in `docs/temporary/investigations/2026-11-23-ui-v2-concurrent-chat-review.md`
+holds handoff for explicit failed-process release, retry identity across state
+roots, same-chat submission preconditions, capacity for steer conversion and
+a supported shared-journal reconciliation procedure. It also identifies an
+existing message-ID inspection caller. The application owns chat ordering
+and intent. The OS supplies evidence for resource release. The paused worker
+is present in the retained Research journal. The retry, ordering, conversion
+and recovery scenarios are predictions about the proposed design.
+
+### Checks and limits
+
+The workspace suite and two shared-kernel batch cases passed (11 tests).
+Five OS residency and hold cases passed separately. Read-only inspection of
+the earlier fixture confirmed a paused, resident Research process with zero
+MCP pool holds. Reviewed the catalog, HTTP client and routes, agent adapter,
+launcher, recovery CLI, process contracts, CSS and embedded reference.
+The new browser, queue and live-provider outcomes require implementation.
+Documentation generation and check passed for 457 files, 225 notes and 224
+links. The graph, reading map and Git whitespace checks passed. The task and
+proposal now carry the review verdict. Module, setup, usage, configuration
+and runtime guides describe shipped behavior. The existing research group
+and reading routes cover the new review.
+
+<a id="fix-0264"></a>
+
+## FIX-0264 — 2026-11-23 — Resolve the five concurrent-chat handoff findings
+
+Status: revised engineering plan. No implementation changed. Follows
+[FIX-0262](#fix-0262) and the independent review in [FIX-0263](#fix-0263).
+
+### Trigger and owning cause
+
+The original plan allowed an accepted Steer to outgrow the waiting queue,
+left identical standalone Sends with different intended outcomes, and assumed
+a retry would reach its original state root. The host also lacked procedures
+to release a definitively failed resident and recover an uncertain Search
+operation while preserving exclusive journal ownership. FIX-0263 verified a
+paused resident in a retained fixture. The other races describe proposed v2
+behavior.
+
+### Change and design principle
+
+The revised plan at
+`docs/temporary/proposals/2026-11-22-ui-v2-concurrent-chat-implementation.md`
+specifies OS-checked hibernation, root-bound receipt-only confirmation,
+atomic observed-revision checks, a global conversion reservation and an
+offline operator procedure against the pinned shared Search configuration.
+Ordinary turns retain the acknowledged message ID for inspection. The store
+preserves accepted intent and capacity for its possible disposition. OS
+evidence controls release and recovery. Gates 13–18 cover each review item.
+This resolves the design hold. Implementation and release qualification are
+pending.
+
+### Checks and limits
+
+Reran the workspace HTTP suite, two fixed-batch cases and five OS residency
+and hold cases in WSL. All 16 existing offline tests passed. Checked the
+adapter, lifecycle, CLI config loading and Search operator paths. No v2
+failure-injection, browser or live-provider run was performed. Documentation
+generation and check passed for 457 files, 225 notes and 224 links. Obsidian
+graph, reading map and whitespace checks passed. The task tracker and review
+disposition are current. Setup, usage, configuration, module and runtime
+guides still describe shipped behavior. The existing note ownership and
+navigation cover the revision.
+
+<a id="fix-0265"></a>
+
+## FIX-0265 — 2026-11-23 — Run independent v2 chats on one durable workspace host
+
+Status: implemented in the working tree with offline and browser fixture
+qualification. Follows [FIX-0262](#fix-0262), [FIX-0263](#fix-0263) and
+[FIX-0264](#fix-0264).
+
+### Trigger and owning cause
+
+The v2 workspace held a single active invocation and opened a kernel per
+Send. The browser blocked unrelated chats and its minimum heights let the
+composer move below the viewport. Shared execution also needed explicit
+ordering, compatible replay, worker release and progress attribution.
+
+### Change and design principle
+
+The workspace commits inputs and receipts in a root-bound SQLite store and
+hosts independently queued chats on one OS journal. Same-chat Sends compare
+the observed admission revision. A native Steer reserves capacity for one
+possible queued turn. The bundled agents queue Steer requests. Receipt-only
+confirmation protects prompts and attachments across a loopback root swap.
+The OS retains physical authority, budget and deadlines. The workspace
+requests hibernation for eligible failed residents, preserves unresolved
+holds and gives the operator the original config and operation ID for offline
+Search reconciliation.
+
+The compact composer keeps message and action controls within the viewport.
+Each sidebar indicator uses the executing agent's color and counts confirmed
+inference and outbound MCP requests for the displayed prompt. Control replies
+retain request identities for setup, discovery and status. Legacy inspection
+continues through the original run and message IDs.
+
+### Checks and limits
+
+The focused workspace, general-agent, MCP, Search and OS reliability suites
+reported 120 passed, one live case skipped and three existing expected
+failures. An earlier broader run also covered the coding-console UI and OS
+inspection with 184 passes, one skip and three expected failures. Chromium
+exercised one-tab overlap, a second browser window, receipt confirmation
+across a root swap, and viewport fit with long drafts and attachments.
+Workspace tests injected abrupt exit after durable acceptance and after the
+agent result, and exercised offline Search reconciliation through the CLI.
+The existing deadline test now recognizes Python 3.10's asyncio timeout type.
+
+These checks use scripted inference and fixture MCP or Search providers.
+Live provider concurrency, physical mobile keyboard behavior and the full
+crash and timing matrix remain follow-up qualification. Ruff, the JavaScript
+syntax check, documentation generation and validation, the Obsidian graph
+and reading-map check, and Git whitespace validation passed. The map covers
+460 files, 225 notes and 224 note links. The existing launch flags, settings
+schema and install extras still apply. The reading-map routes and graph
+groups cover the same notes.
+
+<a id="fix-0266"></a>
+
+## FIX-0266 — 2026-11-24 — Qualify concurrent users and retain the scheduler test handoff
+
+Status: investigation paused at the user's request. No production
+implementation changed. Follows [FIX-0265](#fix-0265) and the Haiku
+parameter investigation in [FIX-0202](#fix-0202) and [FIX-0203](#fix-0203).
+
+### Trigger and owning causes
+
+Live browser and scripted concurrency were requested before scheduler work.
+The workspace pump skips followers behind an unresolved chat head before
+checking their original deadlines. Sixty-four expired unsent followers
+still occupied the entire queue after restart. The coding application also
+sent numeric temperature on real Haiku worker calls. Both received HTTP 400.
+
+### Findings and design principle
+
+Preserve physical ownership of an uncertain operation while expiring each
+unsent input on its own cutoff. Verify endpoint compatibility at each
+application entry point. Public Research selected ChatGPT MCP and retained
+nonempty answers, even when its final wording questioned the evidence.
+The user confirmed that routing should remain as shipped.
+
+### Checks and limits
+
+Live Codex UI, four general-agent variants, a four-user Haiku burst, three
+concurrent public/private Research workflows, a three-request pacing probe
+and isolated queue/restart fixtures ran. Nine Chromium fixture cases passed.
+The focused suite passed 184 with ten skips and three expected failures
+before the browser rerun. The interrupted broader run had 658 passes,
+five failures, one skip and three expected failures. Three of 32 soak waves
+completed. See `docs/temporary/investigations/2026-11-24-concurrent-workspace-qualification.md`
+for evidence, reproduction commands, remaining gates and time allocation.
+No integrated scheduler or physical local GPU was qualified.
+
+<a id="fix-0267"></a>
+
+## FIX-0267 — 2026-11-24 — Exercise concurrent recovery, search evidence and coding readiness
+
+Status: investigation paused by request following [FIX-0266](#fix-0266). No production
+implementation changed. The investigation and commands are in
+`docs/temporary/investigations/2026-11-24-concurrent-workspace-qualification.md`.
+
+### Trigger and ownership
+
+The scheduler handoff needed evidence about how concurrent work recovers
+at restart, uses a shared budget, queues behind a tool and expires.
+The two expired-backlog assertions failed again. In the coding console,
+both a worker request and the operator's endpoint test set numeric
+temperature on the configured Haiku endpoint. The provider rejected both.
+The CLI readiness request omitted temperature and received a ready reply.
+This extends the general-agent cases in [FIX-0202](#fix-0202) and
+[FIX-0203](#fix-0203) to the coding application and its readiness test.
+
+### Findings and design principle
+
+A known-unsent turn can be recovered once. A request observed by the peer
+before a coordinator crash retains its uncertain physical hold. Each
+unsent follower still needs its own deadline settled. Charge the original
+shared account through restart. Verify the actual application request
+and independent acceptance checks when qualifying an inference binding.
+For all three live public Research cases, re-rendering the prepared
+extractor and reporter requests reproduced their stored adapter digests
+and included the exact ChatGPT evidence. Two reports still misstated
+that evidence. No search configuration changed.
+
+### Checks and limits
+
+Three concurrent dispatch probes covered consumed capacity and replay.
+A 120-chat loopback run crossed the first history page with 120 physical
+calls for 160 input acknowledgements. Two live desks queued cloud follow-ups
+while their local predecessors ran. Supported Node 24 passed both Everything
+transports. The CLI three-minute shared MCP wait and the settled tool
+failure control passed. A controlled ChatGPT POST 503 retained the
+existing expected failure for premature release. Four abrupt crash cuts
+passed. A fresh cloud-specialist coding control passed both independent
+checks. The interrupted endurance reached 7/32 waves and the three-reader
+run reached 29/50 with p95 reader times of 3.44–3.69 s. WSL restarted
+before the broad run wrote its final XML. The recovery commands and
+remaining decisions are at the top of the investigation.
+
+<a id="fix-0268"></a>
+
+## FIX-0268 — 2026-11-24 — Qualify workspace history, private documents and monitoring under load
+
+Status: investigation following [FIX-0267](#fix-0267). No production
+implementation changed.
+
+### Trigger and owning cause
+
+A monitoring operator loaded all 104 invocations while another client
+submitted four more. Four older invocations disappeared from the picker.
+The UI merges the moving latest page with a previously loaded older page.
+Entries that move between the two boundaries drop out, and the older-page
+button stays hidden after the cached final cursor. A browser reload and
+fresh page traversal recovered all 108 entries from the original journal.
+
+### Findings and design principle
+
+Keep loaded history reachable across concurrent inserts. Verify UI
+navigation and durable history independently. Retried model calls charged
+the right chat and survived restart. A context-bound failure created no
+process and allowed the independent follow-up to proceed. Two live
+Research users sent identical prompts with identically named private
+documents. Each answer cited only its own dispatch details. Both
+invocations shared a journal and made zero external MCP calls.
+
+### Checks and limits
+
+Two Chromium runs reproduced the same gap. The oldest receipt remained
+readable by HTTP. In matched 300-chat trials, the once-per-wave dashboard
+p95 rose from 0.080 s with zero extra readers to 1.856 s with three.
+Send acknowledgement p95 was 1.034 s and 1.025 s respectively. All 600
+distinct chats completed. Both trials used a loopback inference peer.
+Two host workers left a cloud chat queued behind a waiting local chat
+despite a free cloud lane. A third worker let the cloud chat finish
+before the held local chat was released. All three chats sent once in
+both cases. This is a scheduler baseline. A separate hard crash during
+simulated decoding preserved both local holds. One operation had a
+durable terminal simulator reply with 95 tokens, the other had none.
+Reopening kept both OS effects uncertain and produced no duplicate sends.
+
+The uninterrupted endurance run completed all 32 six-user waves in
+93 min 2 s. All 192 exact answers survived readback, 256 acknowledgements
+matched 192 unique submissions, 192 physical calls exited and all history
+pages were reachable. Local/cloud peak concurrency was 2/1. Every drain
+had zero holds or unresolved operations. It used a loopback model peer;
+the separate Haiku and Codex trials supply the live inference evidence.
+
+The broad suite at the same checkout finished with 917 passed, four
+failed, two skipped and three expected failures. Targeted live CLI search
+and Linux npm checks subsequently covered both skips. Alongside the
+settings, schema and token-preset failures, the minimal setup discovery
+test failed on a missing assignment before reaching its check assertion.
+Normal setup controls passed. The detailed log and retained evidence are in
+`docs/temporary/investigations/2026-11-24-concurrent-workspace-qualification.md`.

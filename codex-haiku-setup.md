@@ -20,8 +20,8 @@ IDs require account access; record rejections and agree on replacements before
 comparing results.
 
 For general-agent chat, run `./scripts/launch-v2.sh` from the checkout. It uses
-two Haiku slots with the same token pair per slot. See `docs/guides/launching.md`
-for configuration and port overrides. Its streaming Messages request sends `max_tokens: 32000`, uses
+two Haiku slots with the same token pair per slot and defaults public web search
+to ChatGPT Search. See `docs/guides/launching.md` for setup and overrides. Its streaming Messages request sends `max_tokens: 32000`, uses
 default adaptive thinking, and omits sampling controls.
 
 1. Install and authenticate Codex on the backend host (`docs/guides/codex-login.md`).

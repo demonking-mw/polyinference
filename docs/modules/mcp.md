@@ -1,5 +1,10 @@
 # MCP tools for PolyInference processes
 
+Matched request/response control stages retain an immutable completion
+record under `mcp/completion/`. The chat host uses the owning process to
+count setup, discovery and status replies on the right invocation. A
+notification adds no completion record.
+
 The standard installation includes the `mcp` extra. Enable `runtime/mcp-tools`
 version `1` with built-in web search or a RuntimeConfig `mcp` block. An empty block enables the
 process-bound interface for local capabilities. A populated block also allows
@@ -21,8 +26,9 @@ outbound MCP tools over stdio and Streamable HTTP `2025-11-25`.
 
 ## Search the public web
 
-Exa remains the automatic provider. The separately pinned `web.search.chatgpt`
-profile can be exercised with an explicitly selected synthetic enrollment in
+Direct workspace launches use Exa automatically. The v2 launcher defaults to
+ChatGPT Search and preserves an explicit configured provider. The separately
+pinned `web.search.chatgpt` profile can be exercised with an explicitly selected synthetic enrollment in
 the SDK, CLI or workspace. Live enrollment reuses the signed-in browser
 session in a dedicated Chrome profile.
 Run `polyinference search setup CONFIG` from a graphical session. On Linux

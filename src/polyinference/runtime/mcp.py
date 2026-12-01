@@ -607,7 +607,12 @@ class MCPBroker:
         reply = await session.exchange(method, wire_id, frame, lambda body: self._auxiliary(key, body))
         # Even when the notification was written, only a matching list reply fences it.
         if wire_id is not None:
-            self._update_row(key, state="prepared", matched_stage=method)
+            revision, current = self.records.get(key)
+            self.records.compare_and_publish(
+                {**self._fence(), key: revision},
+                {key: {**current, "state": "prepared", "matched_stage": method}},
+                {f"mcp/completion/{key}/{seq}": {"process_id": current.get("process_id"), "method": method}},
+            )
         return reply
 
     async def _discover(self, key, session, server):
@@ -661,8 +666,12 @@ class MCPBroker:
         pkey = pool_key(row["pool"])
         pv, pool = self.records.get(pkey)
         pool["holds"].pop(key, None)
+        completion = None
+        if reason == "matched_status_reply":
+            completion = {f"mcp/completion/{key}/status": {"process_id": row.get("process_id"), "method": "status"}}
         self.records.compare_and_publish({**self._fence(), key: revision, pkey: pv},
-            {key: {**row, "state": "settled", "settlement": reason, "evidence_digest": evidence_digest}, pkey: pool})
+            {key: {**row, "state": "settled", "settlement": reason, "evidence_digest": evidence_digest}, pkey: pool},
+            completion)
 
     def _control_interrupted(self, key):
         row = self.records.get(key)[1]

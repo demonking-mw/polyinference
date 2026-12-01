@@ -24,19 +24,27 @@ const endpointLabel = entry => {
   if (entry.subscription) return `${entry.model} · Cloud (Codex subscription)`;
   return `${entry.model} · ${capital(entry.location) || "Location unavailable"}`;
 };
-const freshDraft = () => ({text: "", agent: "", models: {}, documents: {}, previous: false, publicSearch: false, pending: null});
+const freshDraft = () => ({text: "", agent: "", models: {}, documents: {}, previous: false, publicSearch: false,
+  workspace: "", pending: null, sending: false, notice: "", error: ""});
+const newDraftKey = () => "draft:" + crypto.randomUUID();
 const state = {
-  index: null, view: "chat", chat: "", reply: "", run: "", rows: [], detail: null, os: null, process: "",
-  filter: "all", sort: "", direction: 1, generation: 0, polling: false, sending: false,
-  drafts: new Map(), transcriptKey: "", chatsKey: "", runKey: "", monitorKey: "",
+  index: null, root: null, view: "chat", chat: newDraftKey(), reply: "", run: "", rows: [], detail: null,
+  os: null, process: "", filter: "all", sort: "", direction: 1, generation: 0, polling: false,
+  workspaces: new Map(), drafts: new Map(), olderRuns: [], runBefore: null,
+  transcriptKey: "", chatsKey: "", runKey: "", monitorKey: "",
 };
+const currentChat = () => state.chat.startsWith("draft:") ? null : state.chat;
+const chatSummary = () => state.index?.chats.find(chat => chat.id === currentChat());
 
 function fieldMessage(id, text) {
-  $(id).textContent = text;
+  if ($(id).textContent !== text) $(id).textContent = text;
   $(id).hidden = !text;
 }
 
 async function api(path = "", body) {
+  if (path && !body && state.root) {
+    path += (path.includes("?") ? "&" : "?") + "state_root_id=" + encodeURIComponent(state.root);
+  }
   const response = await fetch("/api/workspace" + path, {
     ...(body ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : {}),
     signal: AbortSignal.timeout(15000),
@@ -44,6 +52,7 @@ async function api(path = "", body) {
   const value = await response.json();
   if (!response.ok) {
     const error = new Error(value.error || "Workspace request failed");
+    error.code = value.code;
     error.rejected = response.status >= 400 && response.status < 500;
     throw error;
   }
@@ -79,6 +88,14 @@ function renderComposer() {
   agentSelect.value = active.agent;
   $("models").replaceChildren();
   const item = agent();
+  const workspaceSelect = $("workspace-input");
+  const workspaces = item?.workspaces || [];
+  if (!workspaces.some(workspace => workspace.id === active.workspace)) active.workspace = "";
+  const workspaceMode = item?.workspace_input || "none";
+  workspaceSelect.replaceChildren(option({
+    none: "Not used by this agent", optional: "None", required: "Choose workspace",
+  }[workspaceMode], ""), ...workspaces.map(workspace => option(workspace.label, workspace.id)));
+  workspaceSelect.value = active.workspace;
   for (const field of item?.fields || []) {
     const label = node("label", field.role === "general" ? "Model" : field.label, "control");
     const select = node("select");
@@ -112,29 +129,64 @@ function updateComposer() {
   const item = agent();
   const choices = modelChoices();
   const files = Object.keys(active.documents);
-  const ready = state.index && item && !item.disabled_reason && choices.every(Boolean);
-  const priorComplete = state.rows.at(-1)?.status === "completed";
-  // A lost acknowledgement is retried with its original payload and identity.
+  const context = chatSummary();
+  const target = context?.active_invocation_id;
+  const contextAvailable = ["queued", "claimed", "running", "completed"].includes(context?.tail_status);
   const pending = Boolean(active.pending);
+  const mode = item?.workspace_input || "none";
+  const ready = state.root && item && !item.disabled_reason && choices.every(Boolean)
+    && (mode !== "required" || active.workspace) && !active.readingFiles;
   $("message").readOnly = pending;
   $("agent").disabled = pending || !state.index;
   for (const select of $("models").querySelectorAll("select")) {
     select.disabled = pending || !Array.from(select.options).some(entry => !entry.disabled && entry.value);
   }
   $("attach").disabled = pending;
+  $("workspace-input").disabled = pending || mode === "none";
   $("clear-files").disabled = pending;
   $("include-previous").disabled = pending;
   const canSearch = item?.public_search && !files.length && !active.previous;
-  if (!canSearch) active.publicSearch = false;
+  if (!canSearch && active.publicSearch) {
+    active.publicSearch = false;
+    active.notice = "Public web search was cleared for this draft.";
+  }
   $("search-option").hidden = !canSearch;
   $("public-search").checked = active.publicSearch;
   $("public-search").disabled = pending;
-  $("context-option").hidden = !priorComplete && !active.previous;
-  $("files-summary").textContent = files.join(", ");
+  $("context-option").hidden = !contextAvailable && !active.previous;
+  const fileKey = JSON.stringify([files, pending, state.chat]);
+  if ($("files-summary").dataset.key !== fileKey) {
+    $("files-summary").dataset.key = fileKey;
+    $("files-summary").replaceChildren(...files.map(name => {
+      const chip = node("div", null, "attachment-chip");
+      const remove = button("×", () => {
+        delete active.documents[name];
+        updateComposer();
+        (Array.from($("files-summary").querySelectorAll("button"))[0] || $("attach")).focus();
+      });
+      remove.setAttribute("aria-label", `Remove ${name}`);
+      remove.disabled = pending;
+      chip.title = name;
+      chip.append(node("span", name), remove);
+      return chip;
+    }));
+  }
+  $("files-summary").hidden = !files.length;
   $("clear-files").hidden = !files.length;
-  $("send").disabled = state.sending || (!pending && (!ready || !active.text.trim()
-    || Boolean(state.index?.active) || Boolean(state.index?.blocked)));
-  $("send").textContent = state.sending ? "Sending…" : pending ? "Confirm send" : "Send";
+  $("queue").hidden = !target || pending;
+  $("queue").disabled = !ready || !active.text.trim() || active.sending;
+  $("send").disabled = active.sending || (!pending && (!ready || !active.text.trim()));
+  const action = pending ? "confirm" : target ? "steer" : "send";
+  $("send").dataset.action = action;
+  const label = active.sending ? "Sending…" : {confirm: "Confirm send", steer: "Steer", send: "Send"}[action];
+  $("send").setAttribute("aria-label", label);
+  $("send").title = label;
+  $("send").textContent = action === "send" ? "↑" : label;
+  const modelLabel = choices.map(model => model?.model).filter(Boolean).join(" / ");
+  $("models-toggle").textContent = modelLabel || (choices.length > 1 ? "Models" : "Model");
+  $("models-toggle").title = modelLabel ? `Models · ${modelLabel}` : "Choose model";
+  $("models-toggle").setAttribute("aria-label", $("models-toggle").title);
+  $("models-toggle").disabled = pending || !item;
   const locations = [...new Set(choices.filter(Boolean).map(model => capital(model.location)))];
   $("destination").textContent = locations.length
     ? `${files.length ? "Prompts and selected document excerpts" : "Prompts"} · ${locations.join(" + ")} inference`
@@ -142,25 +194,56 @@ function updateComposer() {
   const missing = item?.fields.find((_, index) => !choices[index]);
   const reason = item?.disabled_reason || (missing && (
     missing.options[0]?.disabled_reason || `Choose a compatible model for ${missing.label.toLowerCase()}.`));
-  const blocker = state.index?.blocked ? "A prior invocation has unresolved effects or resource holds."
-    : state.index?.active ? "An invocation is in progress in this workspace." : "";
-  fieldMessage("send-status", pending && !state.sending
-    ? "The send acknowledgement was lost. Confirm send checks the original request." : blocker || reason || "");
+  const waiting = context?.queued_count && !target ? "Waiting for capacity or an earlier turn." : "";
+  fieldMessage("send-status", pending && !active.sending
+    ? "Confirm send checks the saved receipt." : active.notice || reason || waiting || "");
+  fieldMessage("send-error", active.error);
+  resizeMessage();
 }
 
 function renderSidebar() {
   const chats = state.index?.chats || [];
-  const key = JSON.stringify([state.chat, chats]);
+  const localDrafts = [...state.drafts].filter(([id, value]) =>
+    id.startsWith("draft:") && (value.pending || value.text.trim() || Object.keys(value.documents).length));
+  const key = JSON.stringify([state.chat, chats, localDrafts.map(([id, value]) => [id, Boolean(value.pending)])]);
   if (state.chatsKey === key) return;
   state.chatsKey = key;
-  const items = chats.map(chat => {
-    const item = button(chat.title, () => openChat(chat.id), "chat-item");
-    item.title = chat.title;
+  const list = $("chat-list");
+  const current = new Map([...list.children].map(item => [item.dataset.chat, item]));
+  const summaries = [...chats, ...localDrafts.map(([id, value]) => ({
+    id, title: value.pending ? "Pending message" : "Unsent draft", status: value.pending ? "queued" : "draft",
+  }))];
+  const items = summaries.map(chat => {
+    let item = current.get(chat.id);
+    if (!item) {
+      item = button(null, () => openChat(chat.id), "chat-item");
+      item.dataset.chat = chat.id;
+      const activity = node("span", "", "chat-activity");
+      activity.setAttribute("aria-hidden", "true");
+      const count = node("span", "", "chat-count");
+      item.append(activity, node("span", chat.title, "chat-name"), count);
+    }
+    const runningAgent = state.index?.agents.find(agent => agent.id === chat.executing_agent_id);
+    const status = chat.status === "claimed" ? "Queued" : capital(chat.status);
+    item.dataset.status = chat.status;
+    item.querySelector(".chat-name").textContent = chat.title;
+    item.style.setProperty("--agent-color", runningAgent?.color || "var(--accent)");
+    item.firstChild.textContent = ["queued", "claimed"].includes(chat.status) ? "◷" : chat.status === "reconciliation" ? "!" : "";
+    item.lastChild.textContent = number(chat.completed_requests);
+    item.title = [chat.title, status, runningAgent?.name, `${item.lastChild.textContent} completed requests`,
+      chat.reason, chat.partial_progress ? "Older activity partially observed" : null].filter(Boolean).join(" · ");
+    item.setAttribute("aria-label", item.title);
     if (chat.id === state.chat) item.setAttribute("aria-current", "true");
+    else item.removeAttribute("aria-current");
     return item;
   });
   if (!items.length) items.push(node("p", "No conversations yet.", "empty-table"));
-  $("chat-list").replaceChildren(...items);
+  const focused = document.activeElement?.dataset.chat;
+  items.forEach((item, index) => {
+    if (list.children[index] !== item) list.insertBefore(item, list.children[index] || null);
+  });
+  for (const item of [...list.children]) if (!items.includes(item)) item.remove();
+  if (focused && document.activeElement?.dataset.chat !== focused) current.get(focused)?.focus({preventScroll: true});
   $("chat-title").textContent = chats.find(chat => chat.id === state.chat)?.title || "New chat";
 }
 
@@ -180,7 +263,8 @@ function openChat(id, reply = "") {
   state.chat = id;
   state.reply = reply;
   state.rows = [];
-  fieldMessage("send-error", "");
+  closePopovers();
+  setChats(false);
   renderComposer();
   selectView("chat");
   if (!reply) $("message").focus();
@@ -225,7 +309,8 @@ function renderChat() {
       const current = detail?.id === turn.id && detail.processes.find(process =>
         process.category === "running" || process.category === "waiting");
         const line = turn.error || (current ? `${current.name} · ${current.status}`
-        : turn.status === "running" ? "Invocation in progress…" : capital(turn.status));
+        : turn.status === "running" ? "Invocation in progress…" :
+          turn.status === "claimed" ? "Waiting for a worker" : capital(turn.status));
       reply.append(node("p", line, turn.error ? "form-error" : "message-text"));
     }
     const actions = node("div", null, "reply-actions");
@@ -233,12 +318,17 @@ function renderChat() {
     inspect.dataset.run = turn.id;
     actions.append(inspect, node("span", date(turn.created_at), "reply-meta"));
     reply.append(actions);
+    for (const steer of turn.steers || []) {
+      const notice = node("p", `Steer ${steer.delivery} · ${steer.text}`, "message-text");
+      if (steer.delivery === "queued") notice.append(button("Follow-up turn", () => openChat(turn.chat_id, steer.id)));
+      reply.append(notice);
+    }
     article.append(message, reply);
     return article;
   });
   if (!messages.length) {
     const empty = node("div", null, "empty");
-    empty.append(heading(state.chat ? "Loading conversation…" : "What would you like to work on?"));
+    empty.append(heading(currentChat() ? "Loading conversation…" : "What would you like to work on?"));
     messages.push(empty);
   }
   transcript.replaceChildren(...messages);
@@ -253,8 +343,12 @@ function renderChat() {
 }
 
 function renderRunChoices() {
-  const runs = state.index?.runs || [];
-  if (!runs.some(run => run.id === state.run)) state.run = runs[0]?.id || "";
+  const runs = [...new Map([...(state.index?.runs || []), ...state.olderRuns].map(run => [run.id, run])).values()];
+  if (!state.run) state.run = runs[0]?.id || "";
+  if (state.run && !runs.some(run => run.id === state.run)) {
+    runs.push({id: state.run, title: state.detail?.title || "Selected invocation", agent: "", created_at: null});
+  }
+  $("older-runs").hidden = !(state.olderRuns.length ? state.runBefore : state.index?.before);
   const key = JSON.stringify([state.run, runs]);
   if (key === state.runKey) return;
   state.runKey = key;
@@ -280,7 +374,7 @@ function definitions(values) {
 
 function renderOS() {
   const detail = state.os;
-  const capture = detail ? `Observed at ${date(detail.captured_at)} · Workspace journals ${detail.journals} of ${detail.invocations}`
+  const capture = detail ? `Observed at ${date(detail.captured_at)} · ${detail.journals} journals · ${detail.invocations} invocations`
     : "Loading workspace status…";
   const key = JSON.stringify(detail && {...detail, captured_at: null});
   const surface = $("os-data");
@@ -347,6 +441,23 @@ function renderOS() {
     for (const effect of detail.unresolved) {
       holds.append(button(`Execution unconfirmed · ${effect.run_id.slice(0, 8)} · ${effect.id}`,
         () => openRun(effect.run_id, "agents", "", effect.process_id)));
+      if (effect.recovery_config) {
+        const quote = value => "'" + value.replaceAll("'", "'\"'\"'") + "'";
+        const command = `polyinference search reconcile ${quote(effect.recovery_config)} ${quote(effect.id)}`;
+        holds.append(node("p", "Stop the workspace server before reconciling this Search operation.", "observation"),
+          node("pre", command, "recovery-command"),
+          button("Copy recovery command", () => navigator.clipboard.writeText(command)));
+        if (effect.queued_followers?.length) {
+          const followers = node("ul");
+          for (const id of effect.queued_followers) {
+            const item = node("li");
+            const title = state.index?.runs.find(run => run.id === id)?.title || id;
+            item.append(button(`Queued · ${title}`, () => openRun(id, "agents")));
+            followers.append(item);
+          }
+          holds.append(followers);
+        }
+      }
     }
     content.push(holds);
   }
@@ -483,12 +594,13 @@ async function refresh() {
   try {
     const index = await api();
     if (generation !== state.generation) return;
+    if (state.root !== index.state_root_id) loadRoot(index.state_root_id);
     const priorAgents = JSON.stringify(state.index?.agents);
     state.index = index;
     if (JSON.stringify(index.agents) !== priorAgents) renderComposer();
     renderRunChoices();
-    if (state.view === "chat" && state.chat) {
-      const rows = await api("/chat?id=" + encodeURIComponent(state.chat));
+    if (state.view === "chat" && currentChat()) {
+      const rows = await api("/chat?id=" + encodeURIComponent(currentChat()));
       if (generation !== state.generation) return;
       state.rows = rows;
     }
@@ -498,17 +610,20 @@ async function refresh() {
       state.os = observation;
     } else {
       const id = state.view === "chat"
-        ? state.rows.find(run => run.id === index.active)?.id : state.run;
+        ? chatSummary()?.active_invocation_id : state.run;
       const detail = id ? await api("/invocation?id=" + encodeURIComponent(id)) : null;
       if (generation !== state.generation) return;
       state.detail = detail;
     }
     $("connection").textContent = "Connected";
-    fieldMessage("app-error", "");
+    $("chat-list").removeAttribute("data-stale");
+    fieldMessage("app-error", index.host_error || (otherPending() ?
+      "Pending message belongs to another workspace. Reopen the original workspace to confirm." : ""));
     render();
   } catch (error) {
     if (generation !== state.generation) return;
     $("connection").textContent = "Connection interrupted";
+    $("chat-list").setAttribute("data-stale", "");
     fieldMessage("app-error", `Could not refresh the workspace. ${error.message}`);
   } finally {
     state.polling = false;
@@ -525,6 +640,23 @@ for (const item of document.querySelectorAll("[data-view]")) {
   });
 }
 $("agents-run").addEventListener("change", event => openRun(event.target.value, "agents"));
+$("older-runs").addEventListener("click", async () => {
+  const before = state.olderRuns.length ? state.runBefore : state.index?.before;
+  if (!before) return;
+  const root = state.root;
+  $("older-runs").disabled = true;
+  try {
+    const page = await api("/runs?before=" + encodeURIComponent(before));
+    if (state.root !== root) return;
+    state.olderRuns.push(...page.runs);
+    state.runBefore = page.before;
+    renderRunChoices();
+  } catch (error) {
+    fieldMessage("app-error", error.message);
+  } finally {
+    $("older-runs").disabled = false;
+  }
+});
 for (const item of document.querySelectorAll("[data-filter]")) {
   item.addEventListener("click", () => { state.filter = item.dataset.filter; renderProcesses(); });
 }
@@ -537,22 +669,27 @@ for (const item of document.querySelectorAll("[data-sort]")) {
 }
 $("search").addEventListener("input", renderProcesses);
 $("binding").addEventListener("change", renderProcesses);
-$("new-chat").addEventListener("click", () => openChat(""));
+$("new-chat").addEventListener("click", () => openChat(newDraftKey()));
 $("agent").addEventListener("change", event => {
   draft().agent = event.target.value;
   draft().models = {};
+  draft().workspace = "";
   renderComposer();
 });
 $("message").addEventListener("input", event => { draft().text = event.target.value; updateComposer(); });
+$("workspace-input").addEventListener("change", event => { draft().workspace = event.target.value; updateComposer(); });
 $("include-previous").addEventListener("change", event => { draft().previous = event.target.checked; updateComposer(); });
 $("public-search").addEventListener("change", event => { draft().publicSearch = event.target.checked; });
 $("attach").addEventListener("click", () => $("files").click());
 $("clear-files").addEventListener("click", () => { draft().documents = {}; updateComposer(); });
 $("files").addEventListener("change", async event => {
   const active = draft();
+  const fileRead = Symbol();
   const files = [...event.target.files];
   event.target.value = "";
   if (!files.length) return;
+  active.readingFiles = fileRead;
+  updateComposer();
   try {
     if (files.length > 64 || files.some(file => file.name.length > 128)
         || files.reduce((sum, file) => sum + file.size, 0) > 128000) {
@@ -564,47 +701,211 @@ $("files").addEventListener("change", async event => {
     if (new Set(contents.map(([name]) => name)).size !== contents.length) {
       throw new Error("Use distinct names for the attached documents.");
     }
-    if (active.pending) return;
+    if (active.pending || active.readingFiles !== fileRead) return;
     active.documents = Object.fromEntries(contents);
-    if (active === draft()) {
-      fieldMessage("send-error", "");
-      updateComposer();
-    }
+    active.error = "";
   } catch (error) {
-    if (active === draft()) fieldMessage("send-error", error.message);
+    if (active.readingFiles === fileRead) active.error = error.message;
+  } finally {
+    if (active.readingFiles === fileRead) active.readingFiles = null;
+    if (active === draft()) updateComposer();
   }
 });
-$("composer").addEventListener("submit", async event => {
-  event.preventDefault();
-  if ($("send").disabled) return;
-  const currentChat = state.chat;
+
+const pendingPrefix = "polyinference:pending:";
+
+function storedPending() {
+  try {
+    return Object.keys(sessionStorage).filter(key => key.startsWith(pendingPrefix)).flatMap(key => {
+      try { return [JSON.parse(sessionStorage.getItem(key))]; }
+      catch { return []; }
+    });
+  } catch { return []; }
+}
+
+function otherPending() {
+  return storedPending().some(entry => entry?.body?.state_root_id !== state.root);
+}
+
+function loadRoot(root) {
+  if (state.root) state.workspaces.set(state.root, {drafts: state.drafts, chat: state.chat});
+  const saved = state.workspaces.get(root);
+  state.root = root;
+  state.drafts = saved?.drafts || new Map();
+  state.chat = saved?.chat || newDraftKey();
+  state.rows = [];
+  state.detail = null;
+  state.os = null;
+  state.run = "";
+  state.olderRuns = [];
+  state.runBefore = null;
+  state.reply = "";
+  state.index = null;
+  closePopovers();
+  if (root && !saved) {
+    for (const envelope of storedPending()) {
+      const body = envelope?.body;
+      if (body?.state_root_id !== root) continue;
+      const key = body.chat_id || envelope.key;
+      state.drafts.set(key, {...freshDraft(), text: body.text, agent: body.agent, models: body.models,
+        documents: body.documents || {}, previous: body.include_previous, publicSearch: Boolean(body.public_search),
+        workspace: body.workspace_ref || "", pending: envelope});
+      state.chat = key;
+    }
+  }
+}
+
+function canonicalJSON(value) {
+  if (typeof value !== "object" || value === null) return JSON.stringify(value);
+  if (Array.isArray(value)) return "[" + value.map(canonicalJSON).join(",") + "]";
+  const keys = Object.keys(value).sort((left, right) => {
+    const a = Array.from(left, char => char.codePointAt(0));
+    const b = Array.from(right, char => char.codePointAt(0));
+    for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return a[i] - b[i];
+    return a.length - b.length;
+  });
+  return "{" + keys.map(key => JSON.stringify(key) + ":" + canonicalJSON(value[key])).join(",") + "}";
+}
+
+async function fingerprint(body) {
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalJSON(body)));
+  return "sha256:" + Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function submit(action) {
+  const sourceKey = state.chat;
+  const sourceRoot = state.root;
+  const drafts = state.drafts;
   const active = draft();
-  active.pending ||= {
-    id: crypto.randomUUID().replaceAll("-", ""), chat_id: currentChat || null, text: active.text,
-    agent: active.agent, models: {...active.models}, ...(active.publicSearch ? {public_search: true} : {documents: active.documents}), include_previous: active.previous,
+  const confirming = Boolean(active.pending);
+  const context = chatSummary();
+  const selected = () => state.root === sourceRoot && state.chat === sourceKey;
+  const body = active.pending?.body || {
+    api_version: 2, state_root_id: sourceRoot, action, id: crypto.randomUUID().replaceAll("-", ""),
+    chat_id: currentChat(), text: active.text, agent: active.agent, models: {...active.models},
+    ...(active.publicSearch ? {public_search: true} : {documents: {...active.documents}}),
+    include_previous: active.previous,
+    ...(active.previous ? {expected_tail_id: context?.tail_invocation_id || null} : {}),
+    ...(action === "send" ? {expected_admission_revision: context?.admission_revision || 0}
+      : {target_invocation_id: context?.active_invocation_id || null}),
+    ...(active.workspace ? {workspace_ref: active.workspace} : {}),
   };
-  state.sending = true;
-  fieldMessage("send-error", "");
+  const storageKey = pendingPrefix + sourceRoot + ":" + body.id;
+  active.sending = true;
+  active.error = "";
   updateComposer();
   try {
-    const ack = await api("/send", active.pending);
-    const savedDraft = {...freshDraft(), agent: active.agent, models: active.models};
-    state.drafts.set(ack.chat_id, savedDraft);
-    if (!currentChat) state.drafts.delete(currentChat);
-    if (currentChat === state.chat) {
-      state.generation++;
-      state.chat = ack.chat_id;
-      renderComposer();
+    const envelope = active.pending || {body, key: sourceKey, fingerprint: await fingerprint(body)};
+    active.pending = envelope;
+    if (selected()) updateComposer();
+    try { sessionStorage.setItem(storageKey, JSON.stringify(envelope)); }
+    catch { active.notice = "Pending message " + body.id + " is retained in this open tab."; }
+    const index = await api();
+    if (index.state_root_id !== sourceRoot) return;
+    const ack = confirming ? await api("/confirm", {state_root_id: sourceRoot, id: body.id, fingerprint: envelope.fingerprint})
+      : await api("/send", body);
+    if (ack.state_root_id !== sourceRoot) return;
+    try { sessionStorage.removeItem(storageKey); } catch { /* The receipt remains available. */ }
+    active.pending = null;
+    if (ack.disposition === "not_accepted") {
+      active.notice = "The message was not accepted. Send the restored draft when ready.";
+      return;
     }
+    const notice = ack.reason === "steer_unsupported" ? "The running agent does not support steering. Message queued."
+      : ack.disposition === "queued" ? "Message queued." : ack.disposition === "steered" ? "Steer pending." : "";
+    if (drafts.get(sourceKey) === active) {
+      drafts.delete(sourceKey);
+      drafts.set(ack.chat_id, {...freshDraft(), agent: active.agent, models: active.models, workspace: active.workspace, notice});
+    }
+    if (selected()) openChat(ack.chat_id);
   } catch (error) {
-    if (error.rejected) active.pending = null;
-    if (currentChat === state.chat) fieldMessage("send-error", error.message);
+    if (error.rejected && !confirming && error.code !== "state_root_changed") {
+      active.pending = null;
+      try { sessionStorage.removeItem(storageKey); } catch { /* In-memory draft remains. */ }
+    }
+    active.error = error.message;
   } finally {
-    state.sending = false;
+    active.sending = false;
     updateComposer();
     void refresh();
   }
+}
+
+$("composer").addEventListener("submit", event => {
+  event.preventDefault();
+  if (!$("send").disabled) void submit($("send").dataset.action);
 });
+$("queue").addEventListener("click", () => { if (!$("queue").disabled) void submit("queue"); });
+$("message").addEventListener("keydown", event => {
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing) {
+    event.preventDefault();
+    $("composer").requestSubmit($("send"));
+  }
+});
+
+const popovers = [["more-toggle", "more-options"], ["models-toggle", "models"]];
+function closePopovers(returnFocus = false) {
+  for (const [trigger, panel] of popovers) {
+    if ($(panel).hidden) continue;
+    $(panel).hidden = true;
+    $(trigger).setAttribute("aria-expanded", "false");
+    if (returnFocus) $(trigger).focus();
+  }
+}
+for (const [trigger, panel] of popovers) {
+  $(trigger).addEventListener("click", () => {
+    const open = $(panel).hidden;
+    closePopovers();
+    if (!open) return;
+    $(panel).hidden = false;
+    $(trigger).setAttribute("aria-expanded", "true");
+    $(panel).querySelector("select:not(:disabled), label:not([hidden]) input, button:not([hidden])")?.focus();
+  });
+}
+document.addEventListener("pointerdown", event => {
+  if (!popovers.some(([trigger, panel]) => $(trigger).contains(event.target) || $(panel).contains(event.target))) closePopovers();
+  if (!$("chat-sidebar").contains(event.target) && !$("toggle-chats").contains(event.target)) setChats(false);
+});
+document.addEventListener("focusin", event => {
+  const open = popovers.find(([, panel]) => !$(panel).hidden);
+  if (open && !open.some(id => $(id).contains(event.target))) closePopovers();
+  if ($("chat-sidebar").hasAttribute("data-open") && !$("chat-sidebar").contains(event.target)
+    && event.target !== $("toggle-chats")) setChats(false);
+});
+document.addEventListener("keydown", event => {
+  if (event.key !== "Escape") return;
+  closePopovers(true);
+  if ($("chat-sidebar").hasAttribute("data-open")) {
+    setChats(false);
+    $("toggle-chats").focus();
+  }
+});
+function setChats(open) {
+  $("chat-sidebar").toggleAttribute("data-open", open);
+  $("toggle-chats").setAttribute("aria-expanded", String(open));
+}
+$("toggle-chats").addEventListener("click", () => {
+  const open = !$("chat-sidebar").hasAttribute("data-open");
+  setChats(open);
+  if (open) $("new-chat").focus();
+});
+function resizeMessage() {
+  const message = $("message");
+  const compact = window.visualViewport?.height < 480 || window.innerHeight < 480;
+  message.rows = compact ? 1 : 2;
+  message.style.height = "auto";
+  message.style.height = message.scrollHeight + "px";
+}
+function fitViewport() {
+  const height = window.visualViewport?.height || window.innerHeight;
+  document.documentElement.style.setProperty("--visible-height", Math.floor(height) + "px");
+  document.body.toggleAttribute("data-keyboard", window.innerHeight - height > 110);
+  document.body.toggleAttribute("data-short", height < 340);
+  resizeMessage();
+}
+window.visualViewport?.addEventListener("resize", fitViewport);
+window.addEventListener("resize", fitViewport);
+fitViewport();
 
 void refresh();
 setInterval(() => { if (!document.hidden) void refresh(); }, 1600);

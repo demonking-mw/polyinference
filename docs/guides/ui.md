@@ -20,18 +20,21 @@ Add `--sim-haiku` to use remote Haiku in the local model role. This requires
 through the local binding. Mixed agents still use the separately configured
 cloud binding for their cloud role. The picker labels the stand-in as cloud
 inference. It has two inference slots, each with a 96,000-token input allowance
-and a 32,000-token output ceiling, including thinking. Workspace startup only loads configuration
-and serves the page.
+and a 32,000-token output ceiling, including thinking. Workspace startup
+opens its journal and restores accepted work under the original pins.
 
 The Cloud option shows **GPT‑6.1 Sol · Cloud (Codex subscription)** in the
 standard configuration. The native app-server checks for a ChatGPT login
 before submitting each turn. See `docs/guides/cloud-codex-default.md`.
 
-- **Chat** has the agent and model pickers beside the composer. Simple uses
+- **Chat** has agent, model, and scheduling controls in the composer. Simple uses
   either a compatible local or cloud model. Supervisor, Research, and Writer
   each show a field for their local and cloud roles. The composer previews
   permitted destinations for prompts and excerpts. For a standalone public message in Simple or
-  Research, select **Allow public web search via Exa** to send search queries.
+  Research, select **Allow public web search** to let the configured provider
+  handle search queries. The v2 launcher defaults to ChatGPT Search MCP.
+  Direct workspace launches use Exa automatically unless a provider is selected.
+  Search and previous-exchange options live under **More options (+)**.
   Attaching documents or including a previous exchange selects the private
   corpus path. An operator can disable the public option in the configuration.
 - **OS Monitoring** shows the whole workspace without selecting an invocation.
@@ -42,18 +45,28 @@ before submitting each turn. See `docs/guides/cloud-codex-default.md`.
 - **Agent Monitoring** shows sortable process rows and recorded model
   attempts. **View processes** under a reply opens that invocation directly.
 
-Attach up to 64 UTF-8 text files totaling at most 128 KB. Each Send starts a
-fresh invocation. Select **Include previous exchange** to pass the preceding
-completed exchange as context. Prompts and included context must fit the
-agent's 12,000-character task bound. The server retains chats and per-invocation
-records under the configured state directory. You can reopen settled or
-interrupted invocations for inspection.
+Send in one chat, then open or select another chat to send again while the first
+is running. The sidebar ring uses the running agent's color. The number counts
+confirmed inference and outbound MCP requests for that prompt. It resets for
+the next prompt when that turn becomes current.
 
-The workspace accepts one invocation at a time. Unresolved effects and
-resource holds remain visible and prevent new Sends in that workspace.
-Scheduling and preemption controls require the standalone scheduler and its OS
-acknowledgements. Current views show running, waiting, paused, and finished
-processes using recorded OS state.
+An idle chat has one **Send** action. A running chat offers **Steer** and
+**Queue**. The included agents route Steer to Queue and report the disposition.
+The server sends queued messages in order when their preceding work and OS
+capacity allow. It keeps accepted work when you navigate away or close the
+browser. **Confirm send** checks a lost acknowledgement on its original
+workspace. **Workspace** is available to adapters that declare a workspace
+input. **Scheduling** displays its current unavailable state.
+
+Attach up to 64 UTF-8 text files totaling at most 128 KB. **Include previous
+exchange** pins the preceding turn, even when it is still queued or running.
+The server waits for that exact reply. A missing reply fails the dependent
+turn. Prompts and included context share the 12,000-character task bound.
+
+An unresolved operation keeps its observed holds and can defer dispatch
+while the queue continues to accept inputs within its bound. For a shared
+ChatGPT Search hold, use the recovery command shown in OS Monitoring after
+stopping the workspace host. See `docs/guides/chatgpt-search-mcp-setup.md`.
 
 ## Coding console
 

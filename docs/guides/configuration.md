@@ -18,6 +18,11 @@ reply. For a service expected to take an hour, a fresh run with
 `limits.max_wall_time_ms: 7200000` gives the process up to two hours for
 its whole workflow, subject to an earlier inherited deadline.
 
+In the v2 chat workspace, `max_workers`, the endpoint slot limits and
+`run_token_budget` apply to the shared kernel. Each accepted turn pins its
+own cutoff from `limits.max_wall_time_ms`, including queue time. Restart
+with the same effective configuration to recover accepted work.
+
 General-agent launch settings accept `web_search_provider` with `auto`,
 `exa` or `chatgpt`. The CLI also accepts `--web-search-provider`.
 For explicit fixture runs, `chatgpt_search_enrollment` is the absolute

@@ -5,6 +5,7 @@ authorize a live run or Resume. Keep supporting data with its report, and keep
 accepted behavior and current settings in the maintained guides.
 
 - [Verify PolyInference MCP on feature/mcp](2026-11-18-mcp-tester-handoff.md)
+- [Concurrent workspace integration test log and scheduler readiness](2026-11-24-concurrent-workspace-qualification.md)
 - [Agent MCP integration and long-running tool calls](2026-11-19-agent-mcp-integration.md)
 - [MCP pool contention across supervised processes](2026-11-19-mcp-pool-contention.md)
 - [Concurrent agents, MCP queue decisions and ChatGPT Search evidence](2026-11-20-mcp-implementation-qualification.md)

@@ -80,6 +80,10 @@ def request_cancel(records, process_id, reason):
     records.compare_and_publish(expected, updates)
 
 
+class ResidentCapacityFull(RuntimeError):
+    """The process was registered but could not acquire residency."""
+
+
 class Processes:
     def __init__(self, records, max_workers, policy=None):
         self.records, self.max_workers = records, max_workers
@@ -210,7 +214,7 @@ class Processes:
         residents = sum(row["state"] == "resident"
                         for _, _, row in self.records.scan("process-residency/"))
         if residents >= self.max_workers:
-            raise RuntimeError("Resident worker capacity is full; explicit safe hibernation is required")
+            raise ResidentCapacityFull("Resident worker capacity is full; explicit safe hibernation is required")
         self.records.compare_and_publish(
             {key: prior[0] if prior else 0},
             {key: {"state": "resident", "generation": (prior[1]["generation"] if prior else 0) + 1}},

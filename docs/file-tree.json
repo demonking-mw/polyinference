@@ -604,6 +604,8 @@
                           "src/polyinference/ui.py",
                           "src/polyinference/ui.html",
                           "src/polyinference/ui_workspace.py",
+                          "src/polyinference/ui_workspace_host.py",
+                          "src/polyinference/ui_workspace_store.py",
                           "src/polyinference/ui-workspace.html",
                           "src/polyinference/ui-workspace.css",
                           "src/polyinference/ui-workspace.js",
@@ -1101,6 +1103,12 @@
                   "tests/test_ui_frontend.py",
                   "tests/test_ui_os.py",
                   "tests/test_ui_workspace.py",
+                  "tests/test_ui_workspace_browser.py",
+                  "tests/workspace_qualification_host.py",
+                  "tests/workspace_qualification_client.py",
+                  "tests/workspace_qualification_edges.py",
+                  "tests/workspace_qualification_soak.py",
+                  "tests/coding_sim_qualification.py",
                   "tests/test_user_briefs.py",
                   "tests/test_validation_feedback.py",
                   "tests/test_workspace_outputs.py",
@@ -1363,7 +1371,33 @@
                 "id": "chat-workspace-design-20261116",
                 "title": "Workspace UI for chat, OS monitoring, and agent monitoring (proposed)",
                 "doc": "docs/temporary/proposals/2026-11-16-chat-workspace-design.md",
-                "files": []
+                "files": [],
+                "children": [
+                  {
+                    "id": "ui-v2-concurrency-mod-proposal-20261122",
+                    "title": "UI v2 modification proposal for concurrent chats",
+                    "doc": "docs/temporary/proposals/2026-11-22-ui-v2-concurrency-mod-proposal.md",
+                    "files": [],
+                    "children": [
+                      {
+                        "id": "ui-v2-concurrent-chat-implementation-20261122",
+                        "title": "Implement concurrent chats and the compact v2 composer",
+                        "doc": "docs/temporary/proposals/2026-11-22-ui-v2-concurrent-chat-implementation.md",
+                        "files": [
+                          "docs/temporary/proposals/2026-11-22-ui-v2-composer-reference.svg"
+                        ],
+                        "children": [
+                          {
+                            "id": "ui-v2-concurrent-chat-review-20261123",
+                            "title": "UI v2 concurrent-chat handoff verdict",
+                            "doc": "docs/temporary/investigations/2026-11-23-ui-v2-concurrent-chat-review.md",
+                            "files": []
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
               }
             ]
           },
@@ -1373,6 +1407,12 @@
             "doc": "docs/temporary/investigations/README.md",
             "files": [],
             "children": [
+              {
+                "id": "concurrent-workspace-qualification-20261124",
+                "title": "Concurrent workspace integration test log and scheduler readiness",
+                "doc": "docs/temporary/investigations/2026-11-24-concurrent-workspace-qualification.md",
+                "files": []
+              },
               {
                 "id": "standalone-chatgpt-cli-20261120",
                 "title": "How the standalone ChatGPT CLI works",

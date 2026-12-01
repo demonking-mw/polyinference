@@ -438,7 +438,7 @@ async def test_replacement_driver_uses_original_account_deadline(tmp_path):
     try:
         done, _ = await asyncio.wait({future}, timeout=0.3)
         assert future in done, "Replacement driver must not receive a fresh host execution clock"
-        with pytest.raises(TimeoutError):
+        with pytest.raises(asyncio.TimeoutError):
             await future
     finally:
         await processes.close()

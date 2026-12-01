@@ -4,7 +4,9 @@ ChatGPT Search uses a dedicated Google Chrome profile outside the repository.
 Each user signs in to their own ChatGPT account; cloning the repository does
 not copy or grant access to another user's account.
 
-Use the same PolyInference configuration file for setup and later runs. The
+Install the MCP and ChatGPT Search extras in the workspace's Python
+environment (`docs/guides/install.md`). Use the same PolyInference configuration
+file for setup and later runs. The
 examples below use `examples/general-agents.v1.json` as `CONFIG`.
 
 ## Enroll the browser session
@@ -53,9 +55,10 @@ the Chrome sign-in.
 
 ## Select ChatGPT Search
 
-ChatGPT Search is explicit; Exa remains the automatic provider. For an eligible
-public Simple or Research task with no supplied documents, select it on the
-command line:
+The bundled `./scripts/launch-v2.sh` selects ChatGPT Search unless its
+configuration specifies a provider. Direct workspace launches use Exa automatically
+unless a provider is selected. For an eligible public Simple or Research task
+with no supplied documents, select ChatGPT Search on the command line:
 
 ```bash
 polyinference run-agent examples/general-agents.v1.json simple \
@@ -70,6 +73,9 @@ For the workspace, use the same configuration and provider selection:
 polyinference workspace examples/general-agents.v1.json \
   --web-search-provider chatgpt
 ```
+
+In the workspace, select **Allow public web search** before sending a
+standalone message. The reply header identifies which provider the run used.
 
 Keep using the same OS account and default enrollment directory. The live
 browser enrollment is pinned to that directory; `chatgpt_search_enrollment` is
@@ -90,6 +96,14 @@ reconcile it against the original run configuration and operation ID:
 ```bash
 polyinference search reconcile CONFIG OPERATION_ID
 ```
+
+For a shared chat workspace, OS Monitoring names the retained operation and
+its exact `STATE/shared-v2/effective-config.json`. Stop the workspace server
+and wait for it to release the journal lock. Run the displayed command
+using that effective config, original enrollment and environment. A settled
+result releases only the verified operation. Restart the workspace with the
+original launch arguments to project that result and admit eligible queued
+turns. An unresolved result keeps the original hold.
 
 For command syntax, see `docs/guides/cli.md`. For the maintained provider and
 recovery contract, see `docs/modules/mcp.md`. For the separate Codex cloud

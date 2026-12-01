@@ -41,6 +41,8 @@ Reserved for future modules: `#8E7047` (bronze) and `#7EAB29` (lime).
 | Built-in web search implementation guide | `path:"docs/temporary/proposals/" file:mcp-default-web-search` |
 | ChatGPT web Search provider history | `path:"docs/temporary/proposals/" file:chatgpt-web-search` |
 | Workspace UI design | `path:"docs/temporary/proposals/" file:chat-workspace` |
+| Concurrent chat modification | `path:"docs/temporary/proposals/" file:ui-v2-concurrency` |
+| Concurrent chat implementation, composer reference and design review | `path:"docs/temporary/" file:ui-v2-concurrent-chat` |
 | Run reports | `path:"docs/temporary/investigations/" file:(run OR minecraft OR workspace-research)` |
 
 The [shared graph preset](obsidian-graph.json) limits the graph to project notes

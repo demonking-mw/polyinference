@@ -2,9 +2,12 @@
 
 import asyncio
 import json
+import multiprocessing
+import os
 import sys
 import threading
 from contextlib import contextmanager
+from time import monotonic, sleep
 
 import httpx
 import pytest
@@ -12,6 +15,7 @@ import pytest
 from polyinference.agent.system_settings import codex_subscription_endpoint
 from polyinference.config import Endpoint, RuntimeConfig
 from polyinference.contracts import DataPolicy
+from polyinference.primitives import canonical, digest
 from polyinference.runtime.codex import CodexAppServer
 from polyinference.runtime.inference import HTTPInference
 from polyinference.runtime.storage import Records
@@ -33,8 +37,8 @@ def config_for(tmp_path):
 
 
 @contextmanager
-def server_for(workspace):
-    with make_server(None, 0, workspace=workspace) as server:
+def server_for(workspace, port=0):
+    with make_server(None, port, workspace=workspace) as server:
         driver = threading.Thread(target=server.serve_forever, daemon=True)
         driver.start()
         try:
@@ -52,8 +56,396 @@ def payload(digit, agent="simple", models=None, **updates):
 
 
 def join(workspace):
+    if workspace.host:
+        deadline = monotonic() + 8
+        while monotonic() < deadline:
+            if all(row["status"] not in {"queued", "claimed", "running"} for row in workspace.index()["runs"]):
+                return
+            sleep(0.02)
+        pytest.fail(f"Workspace did not finish: {workspace.index()['runs']}")
     workspace.worker.join(timeout=8)
     assert not workspace.worker.is_alive()
+
+
+def wait_for(predicate, timeout=8):
+    deadline = monotonic() + timeout
+    while monotonic() < deadline:
+        if result := predicate():
+            return result
+        sleep(0.02)
+    pytest.fail("Workspace condition did not become true")
+
+
+def v2(workspace, digit, **updates):
+    return payload(digit, api_version=2, state_root_id=workspace.index()["state_root_id"],
+                   action="send", expected_admission_revision=0, **updates)
+
+
+def test_shared_workspace_runs_independent_chats_and_queues_followups(tmp_path, monkeypatch):
+    entered = threading.Event()
+    release = threading.Event()
+    requests = []
+
+    async def generate(self, messages, *_args, **_kwargs):
+        prompt = str(messages)
+        requests.append(prompt)
+        if "queued-marker" in prompt:
+            response = "follower-result"
+        elif "first-marker" in prompt:
+            entered.set()
+            assert await asyncio.to_thread(release.wait, 8)
+            response = "first-result"
+        else:
+            response = "second-result"
+        return {"text": json.dumps({"final": response}), "model": self.endpoint.model}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    config = config_for(tmp_path).model_copy(update={"max_workers": 2})
+    workspace = Workspace(config)
+    try:
+        with server_for(workspace) as (client, origin):
+            def send(body):
+                return client.post("/api/workspace/send", json=body, headers={"Origin": origin})
+
+            first = v2(workspace, "a", text="first-marker")
+            assert send(first).status_code == 202 and entered.wait(5)
+            second = {**v2(workspace, "b", text="second-marker"), "models": {"general": "cloud"}}
+            assert send(second).status_code == 202
+            queued = v2(workspace, "c", text="queued-marker", chat_id=first["id"],
+                        target_invocation_id=first["id"], include_previous=True, expected_tail_id=first["id"])
+            queued["action"] = "steer"
+            assert send(queued).json()["reason"] == "steer_unsupported"
+            wait_for(lambda: workspace.chat(second["id"])[0]["answer"] == "second-result")
+            assert workspace.chat(first["id"])[0]["status"] == "running"
+            assert workspace.inspect_os()["journals"] == 1
+            assert all(not row["id"].startswith(f"ga-{second['id']}") for row in workspace.inspect(first["id"])["processes"])
+            assert send(queued).json()["invocation_id"] == queued["id"]
+            release.set()
+            join(workspace)
+            assert [row["answer"] for row in workspace.chat(first["id"])] == ["first-result", "follower-result"]
+            assert "first-result" in requests[-1]
+            wait_for(lambda: workspace.index()["chats"][0]["completed_requests"] == 1)
+    finally:
+        release.set()
+        workspace.close()
+
+
+def test_workspace_confirmation_pins_root_and_fences_late_post(tmp_path, monkeypatch):
+    async def generate(self, *_args, **_kwargs):
+        return {"text": '{"final":"done"}', "model": self.endpoint.model}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    config = config_for(tmp_path / "a")
+    root_a = Workspace(config)
+    accepted = v2(root_a, "a", documents={"文.txt": "private attachment"})
+    envelope = {key: accepted[key] for key in ("state_root_id", "id")}
+    envelope["fingerprint"] = digest(canonical(accepted))
+    try:
+        ack = root_a.start(accepted)
+        join(root_a)
+    finally:
+        root_a.close()
+
+
+    root_b = Workspace(config_for(tmp_path / "b"))
+    try:
+        with server_for(root_b) as (client, origin):
+            assert client.post("/api/workspace/confirm", json=envelope, headers={"Origin": origin}).status_code == 409
+            assert client.post("/api/workspace/send", json=accepted, headers={"Origin": origin}).status_code == 409
+            assert not root_b.index()["runs"]
+    finally:
+        root_b.close()
+    root_a = Workspace(config)
+    try:
+        assert root_a.confirm(envelope) == ack
+        absent = v2(root_a, "b")
+        confirm = {key: absent[key] for key in ("state_root_id", "id")}
+        assert root_a.confirm({**confirm, "fingerprint": digest(canonical(absent))})["disposition"] == "not_accepted"
+        with pytest.raises(ValueError, match="Confirm closed"):
+            root_a.start(absent)
+        assert len(root_a.index()["runs"]) == 1
+    finally:
+        root_a.close()
+
+
+@pytest.mark.parametrize("cut_point", ["accepted", "agent_result"])
+def test_workspace_abrupt_restart_preserves_turn_and_result(tmp_path, monkeypatch, cut_point):
+    if "fork" not in multiprocessing.get_all_start_methods():
+        pytest.skip("Requires the Linux workspace host")
+    from polyinference.general_agents.os_v1 import _invoke
+    from polyinference.ui_workspace_host import WorkspaceHost
+
+    calls = []
+
+    async def generate(self, *_args, **_kwargs):
+        calls.append("model")
+        return {"text": '{"final":"Recovered exactly once"}', "model": self.endpoint.model}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    config = config_for(tmp_path)
+
+    def crash():
+        async def adapter(io):
+            await _invoke(io)
+            os._exit(17)
+
+        if cut_point == "accepted":
+            WorkspaceHost._pump = lambda self: None
+        workspace = Workspace(config, adapters={"simple": adapter} if cut_point == "agent_result" else {})
+        workspace.start(v2(workspace, "a"))
+        if cut_point == "accepted":
+            os._exit(17)
+        threading.Event().wait(10)
+        os._exit(18)
+
+    worker = multiprocessing.get_context("fork").Process(target=crash)
+    worker.start()
+    worker.join(timeout=12)
+    if worker.is_alive():
+        worker.kill()
+        worker.join()
+    assert worker.exitcode == 17
+
+    workspace = Workspace(config)
+    try:
+        join(workspace)
+        turn = workspace.chat("a" * 32)[0]
+        assert turn["answer"] == "Recovered exactly once"
+        assert calls == (["model"] if cut_point == "accepted" else [])
+        assert workspace.inspect_os()["effect_counts"] == {"succeeded": 1}
+    finally:
+        workspace.close()
+
+
+def test_identical_observed_chat_revision_accepts_only_one_send(tmp_path, monkeypatch):
+    release = threading.Event()
+    entered = threading.Event()
+
+    async def generate(self, messages, *_args, **_kwargs):
+        if "blocker" in str(messages):
+            entered.set()
+            assert await asyncio.to_thread(release.wait, 8)
+        return {"text": '{"final":"done"}', "model": self.endpoint.model}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    workspace = Workspace(config_for(tmp_path).model_copy(update={"max_workers": 1}))
+    try:
+        initial = workspace.start(v2(workspace, "a"))
+        join(workspace)
+        workspace.start(v2(workspace, "b", text="blocker"))
+        assert entered.wait(5)
+        latest = {"chat_id": initial["chat_id"]}
+        first = {**v2(workspace, "c", **latest), "expected_admission_revision": 1}
+        stale = {**first, "id": "d" * 32}
+        assert workspace.start(first)["disposition"] == "queued"
+        with pytest.raises(ValueError, match="chat changed"):
+            workspace.start(stale)
+        assert workspace.start({**stale, "expected_admission_revision": 2})["disposition"] == "queued"
+        assert workspace.start(first)["id"] == first["id"]
+        release.set()
+        join(workspace)
+        assert [row["id"] for row in workspace.chat(initial["chat_id"])] == [initial["id"], first["id"], stale["id"]]
+    finally:
+        release.set()
+        workspace.close()
+
+
+def test_settled_tool_error_releases_only_worker(tmp_path, monkeypatch, mcp_extra):
+    from test_builtin_web_search import search_peer
+    from test_mcp_transport import json_reply
+
+    entered = threading.Event()
+    release = threading.Event()
+    peer = search_peer()
+    peer.install(monkeypatch)
+
+    async def tool_error(message):
+        entered.set()
+        assert await asyncio.to_thread(release.wait, 8)
+        return json_reply({"jsonrpc": "2.0", "id": message["id"], "error": {"code": -32603, "message": "fixture"}})
+
+    async def generate(self, messages, *_args, **_kwargs):
+        text = '{"questions":["fixture lookup"]}' if "Research task:" in str(messages) else '{"final":"B finishes"}'
+        return {"text": text, "model": self.endpoint.model}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    peer.on_call = tool_error
+    workspace = Workspace(config_for(tmp_path).model_copy(update={"max_workers": 1}))
+    try:
+        a = {**v2(workspace, "a", public_search=True), "agent": "research", "models": {"local": "local", "cloud": "cloud"}}
+        workspace.start(a)
+        assert entered.wait(5)
+        b = v2(workspace, "b")
+        assert workspace.start(b)["disposition"] == "queued"
+        release.set()
+        join(workspace)
+        assert workspace.chat(a["id"])[0]["status"] == "failed"
+        assert workspace.chat(b["id"])[0]["answer"] == "B finishes"
+        pid = f"ga-{a['id']}.research-tool-evidence-0"
+
+        def residency():
+            return workspace.host.runtime.records.get("process-residency/" + pid)[1]["state"]
+
+        assert workspace.host.call(residency) == "hibernated"
+        assert len(workspace.inspect_os()["holds"]) == 0
+        wait_for(lambda: next(chat for chat in workspace.index()["chats"] if chat["id"] == a["id"])
+                 ["completed_requests"] == 4)
+    finally:
+        release.set()
+        workspace.close()
+
+
+def test_native_steer_reservation_converts_at_capacity(tmp_path, monkeypatch):
+    entered = threading.Event()
+    release = threading.Event()
+
+    async def generate(self, *_args, **_kwargs):
+        return {"text": '{"final":"done"}', "model": self.endpoint.model}
+
+    async def adapter(io):
+        from polyinference.general_agents.os_v1 import _invoke
+
+        result = await _invoke(io)
+        if io.task == "steer target":
+            entered.set()
+            assert await asyncio.to_thread(release.wait, 12)
+        return result
+
+    adapter.supports_steer = True
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    config = config_for(tmp_path).model_copy(update={"max_workers": 1})
+    workspace = Workspace(config, adapters={"simple": adapter})
+    try:
+        target = workspace.start(v2(workspace, "a", text="steer target"))["id"]
+        assert entered.wait(5)
+        for index in range(1, 64):
+            workspace.start({**v2(workspace, "b"), "id": f"{index:032x}"})
+        steer = {**v2(workspace, "b", chat_id=target, target_invocation_id=target), "action": "steer"}
+        ack = workspace.start(steer)
+        assert ack["disposition"] == "steered" and ack["invocation_id"] == target
+        with pytest.raises(ValueError, match="queue is full"):
+            workspace.start(v2(workspace, "c"))
+        release.set()
+        wait_for(lambda: len(workspace.chat(target)) == 2)
+        assert workspace.start(steer) == ack
+        rows = workspace.chat(target)
+        assert rows[1]["id"] == steer["id"]
+        assert rows[0]["steers"][0]["delivery"] == "queued"
+    finally:
+        release.set()
+        workspace.close()
+
+
+def test_steer_consumption_and_agent_workspace_input(tmp_path, monkeypatch):
+    entered = threading.Event()
+    release = threading.Event()
+    seen = []
+
+    async def generate(self, *_args, **_kwargs):
+        return {"text": '{"final":"done"}', "model": self.endpoint.model}
+
+    async def adapter(io):
+        from polyinference.general_agents.os_v1 import _invoke
+
+        seen.append(io.workspace_input)
+        result = await _invoke(io)
+        entered.set()
+        assert await asyncio.to_thread(release.wait, 8)
+        for steer in io.shared_host.pending_steers(io.invocation_id):
+            receipt = io.shared_host.steer_receipt(io.invocation_id, steer["id"])
+            io.runtime.records.compare_and_publish({}, {}, {
+                **receipt, f"fixture/checkpoint/{io.invocation_id}/{steer['sequence']}": {"applied": steer["text"]},
+            })
+        return result
+
+    adapter.supports_steer = True
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    workspace = Workspace(config_for(tmp_path), adapters={"simple": adapter}, workspace_inputs={
+        "simple": ("optional", {"fixture": {"label": "Project", "revision": "pinned-revision"}}),
+    })
+    try:
+        with pytest.raises(ValueError, match="authorized workspace"):
+            workspace.start(v2(workspace, "c", workspace_ref="missing"))
+        a = workspace.start(v2(workspace, "a", workspace_ref="fixture"))["id"]
+        assert entered.wait(5)
+        steer = {**v2(workspace, "b", chat_id=a, target_invocation_id=a), "action": "steer"}
+        ack = workspace.start(steer)
+        assert ack["disposition"] == "steered"
+        release.set()
+        join(workspace)
+        wait_for(lambda: workspace.chat(a)[0]["steers"][0]["delivery"] == "delivered")
+        assert len(workspace.chat(a)) == 1
+        assert seen == [{"label": "Project", "revision": "pinned-revision"}]
+        assert not workspace.host.call(workspace.host.store.pending_steers)
+        assert workspace.start(steer) == ack
+    finally:
+        release.set()
+        workspace.close()
+
+
+def test_offline_search_reconciliation_releases_shared_follower(tmp_path, monkeypatch, capsys, mcp_extra):
+    from polyinference import cli
+    from polyinference.chatgpt_search.ledger import SearchLedger
+
+    enrollment = tmp_path / "enrollment"
+    enrollment.mkdir(mode=0o700)
+    truth = {"post_status": 200, "after_detail_status": 200, "posted_user_found": True,
+             "assistant_tail_text": "Fixture answer", "conversation_id": "fixture-shared",
+             "stream_event_count": 3}
+    for name, data in {
+        "enrollment.json": {"version": 1, "mode": "fixture", "identity": "shared-search-fixture"},
+        "fixture.json": {"result": {**truth, "posted_user_found": False}},
+    }.items():
+        path = enrollment / name
+        path.write_text(json.dumps(data), encoding="utf-8")
+        path.chmod(0o600)
+
+    async def generate(self, messages, *_args, **_kwargs):
+        reply = '{"lookup":"fixture search"}' if "Available search:" in str(messages) else '{"final":"Follower done"}'
+        return {"text": reply, "model": self.endpoint.model}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    cfg = config_for(tmp_path).model_copy(update={"web_search_provider": "chatgpt",
+                                                  "chatgpt_search_enrollment": str(enrollment), "max_workers": 1})
+    workspace = Workspace(cfg)
+    try:
+        a = v2(workspace, "a", public_search=True)
+        workspace.start(a)
+        join(workspace)
+        assert workspace.chat(a["id"])[0]["status"] == "reconciliation"
+        b = v2(workspace, "b")
+        workspace.start(b)
+        assert workspace.chat(b["id"])[0]["status"] == "queued"
+
+        def saved_call():
+            [(_, _, row)] = workspace.host.runtime.records.scan("mcp/call/")
+            return row
+
+        call = workspace.host.call(saved_call)
+        cfg_path = workspace.host.config_path
+        assert workspace.inspect_os()["unresolved"][0]["recovery_config"] == str(cfg_path)
+        monkeypatch.setattr(cli, "load_saved_credentials", lambda: None)
+        monkeypatch.setattr(sys, "argv", ["polyinference", "search", "reconcile", str(cfg_path), call["operation_id"]])
+        with pytest.raises(SystemExit):
+            cli.main()
+    finally:
+        workspace.close()
+    capsys.readouterr()
+    cli.main()
+    assert json.loads(capsys.readouterr().out)["state"] == "unresolved"
+    ledger = SearchLedger(enrollment)
+    ledger.terminal(call["external_write_key"], proof=truth)
+    cli.main()
+    assert json.loads(capsys.readouterr().out)["state"] == "settled"
+    restored = Workspace(cfg)
+    try:
+        join(restored)
+        assert ledger.available()
+        assert restored.chat(b["id"])[0]["answer"] == "Follower done"
+        assert not restored.inspect_os()["holds"]
+        assert len(restored.host.call(restored.host.runtime.records.scan, "mcp/call/")) == 1
+    finally:
+        restored.close()
 
 
 def test_workspace_http_launch_model_selection_monitors_and_restart(tmp_path, monkeypatch):
@@ -93,7 +485,8 @@ def test_workspace_http_launch_model_selection_monitors_and_restart(tmp_path, mo
             assert entered.wait(5)
             assert client.post(send, json=payload("a"), headers=headers).json() == first.json()
             assert client.post(send, json=payload("a", text="different"), headers=headers).status_code == 400
-            assert client.post(send, json=payload("b"), headers=headers).status_code == 400
+            busy = payload("b", chat_id=first.json()["chat_id"])
+            assert client.post(send, json=busy, headers=headers).status_code == 409
             view = client.get("/api/workspace/invocation", params=first.json()).json()
             assert view["live"] and view["observed"]
             assert any(row["status"] == "Running" for row in view["processes"])
@@ -123,7 +516,7 @@ def test_workspace_http_launch_model_selection_monitors_and_restart(tmp_path, mo
             }
             assert [model for model, _ in requested] == ["on-device", "hosted", "hosted", "on-device", "hosted"]
             system = client.get("/api/workspace/os").json()
-            assert system["active"] is None and system["invocations"] == system["journals"] == 3
+            assert system["active"] is None and system["invocations"] == 3 and system["journals"] == 1
             assert system["process_counts"] == {"Finished": 5}
             assert system["effect_counts"] == {"succeeded": 5}
             assert {lane["name"]: lane["reported_tokens"] for lane in system["lanes"]} == {"local": 10, "cloud": 15}
@@ -359,21 +752,23 @@ def test_workspace_public_research_search(tmp_path, monkeypatch, mcp_extra, lost
             assert send({**message, "public_search": False}).status_code == 400
             row, = workspace.chat(message["id"])
             if lost_discovery:
-                assert row["status"] == "failed"
+                assert row["status"] == "reconciliation"
                 assert "tools/call" not in peer.methods()
                 assert workspace.index()["blocked"] == message["id"]
                 holds = client.get("/api/workspace/os").json()["holds"]
                 assert [(hold.get("pool"), hold["process_id"]) for hold in holds] == [
-                    ("exa-public", "ga-research-tool-evidence-0")
+                    ("exa-public", f"ga-{message['id']}.research-tool-evidence-0")
                 ]
-                assert send({**message, "id": "e" * 32}).status_code == 400
+                assert send({**message, "id": "e" * 32}).json()["disposition"] == "queued"
             else:
                 assert row["answer"] == "Evidence " + url
                 assert peer.methods().count("tools/call") == 2
                 assert [model for model, _ in turns] == ["hosted", "hosted", "on-device", "on-device", "hosted"]
-                records = Records(workspace._folder(message["id"]) / "state" / "records.sqlite")
+                records = Records(workspace.host.state_path / "records.sqlite")
                 try:
-                    report = records.get("general-agents/request/ga-research-cloud-report")[1]
+                    report = records.get(
+                        f"general-agents/invocations/{message['id']}/request/ga-{message['id']}.research-cloud-report"
+                    )[1]
                     pairs = [p for p in report["payload"]["context"]["parts"] if p["part_kind"] == "tool_result"]
                     assert len({p["call_id"] for p in pairs}) == 2
                     assert all(p["trust"] == "external_tool" for p in pairs)

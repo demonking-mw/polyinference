@@ -87,10 +87,15 @@ class V1AgentIO:
 
     def __init__(self, runtime: KernelRuntime, variant: str, task: str, documents: dict[str, str],
                  *, simulated_local=False, invocation_id=None, general_role="general",
-                 simple_search_tool=None, task_classification="project", tool_egress=None):
+                 simple_search_tool=None, task_classification="project", tool_egress=None,
+                 shared_host=None, role_aliases=None, deadline=None, workspace_input=None):
         self.runtime, self.variant, self.task, self.documents = runtime, variant, task, documents
         self.simulated_local = simulated_local
         self.general_role = general_role
+        self.shared_host = shared_host
+        self.role_aliases = role_aliases or {}
+        self.deadline = deadline
+        self.workspace_input = workspace_input
         self.prefix = f"general-agents/invocations/{invocation_id}" if invocation_id else "general-agents"
         self.process_prefix = f"ga-{invocation_id}.{variant}" if invocation_id else f"ga-{variant}"
         self.thread_id = f"general-agents-invocation/{invocation_id}" if invocation_id else f"general-agents-{variant}"
@@ -111,12 +116,7 @@ class V1AgentIO:
             self.lookup_description = definition.description or f"Search via {simple_search_tool}."
         else:
             self.lookup_description = None
-        source = Path(__file__).with_name("graphs.py").read_bytes()
-        adapter = Path(__file__).read_bytes()
-        fingerprint = digest(source + adapter + variant.encode())
-        self.program = ProgramRef(program_id="general-agents/" + variant, program_version="1",
-                                  graph_digest=fingerprint, state_schema_version="1",
-                                  prompt_bundle_digest=digest(source))
+        self.program = program_ref(variant)
         pinned_program = runtime.records.get(self.prefix + "/program")
         if pinned_program and pinned_program[1] != self.program.model_dump(mode="json"):
             raise ValueError("Saved agent program changed; use the original source or fresh state")
@@ -151,7 +151,7 @@ class V1AgentIO:
     def _scope(self, process_id):
         return self.runtime.scope.model_copy(update={"process_id": process_id})
 
-    def _schedule(self, role: str, binding: str) -> ScheduleContract:
+    def _schedule(self, role: str, binding: str, runtime_role: str) -> ScheduleContract:
         endpoint = getattr(self.runtime.config, binding)
         policy = self.runtime.config.data_policy or DataPolicy(policy_ref="grant/run",
             allowed_inference_locations=["local", "cloud"],
@@ -165,7 +165,7 @@ class V1AgentIO:
         return ScheduleContract(
             priority=Priority(priority_class="normal", relative_value=50, aging_allowed=True, deadline=None),
             distribution=DistributionPolicy(policy_id="general-agents/static/1", version=1, fidelity="strict",
-                rules=[DistributionRule(rule_id="static-role", roles=[role], phases=["*"], axis="harness_class",
+                rules=[DistributionRule(rule_id="static-role", roles=[runtime_role], phases=["*"], axis="harness_class",
                     eligible_classes=[endpoint.protocol], enforcement="hard", unit="model_decisions",
                     accounting_scope="run", accounting_group_id=self.runtime.run_id, window_slots=1,
                     max_total_variation=0, rounding_slack_slots=0, infeasible_action="reject")],
@@ -177,7 +177,8 @@ class V1AgentIO:
         process_id = f"{self.process_prefix}-{'tool' if capability else role}-{step}"
         if len(process_id) > 256 or not re.fullmatch(r"[A-Za-z0-9_.-]+", process_id):
             raise ValueError("Invalid graph step identity")
-        binding = self.runtime.config.role_bindings[role]
+        runtime_role = self.role_aliases.get(role, role)
+        binding = self.runtime.config.role_bindings[runtime_role]
         scope = self._scope(process_id)
         process = self.runtime.records.get("process/" + process_id)
         if not process:
@@ -187,12 +188,14 @@ class V1AgentIO:
                 created_at=now(), process_id=process_id, parent_process_id=None,
                 program=self.runtime.chatgpt_search_program if capability == CHATGPT_SEARCH
                 and getattr(self.runtime, "chatgpt_search_program", None) else self.program,
-                entry_point=step, role=role, input_refs=refs,
+                entry_point=step, role=runtime_role, input_refs=refs,
                 task_spec_ref=None, attempt_id=None,
                 workspace_id=None, grant_ref="grant/run", budget_account_ref="budget/run",
-                limits=self.runtime.config.limits, schedule=self._schedule(role, binding),
+                limits=self.runtime.config.limits, schedule=self._schedule(role, binding, runtime_role),
                 output_schema_ref="general-agents/text/1", resume_strategy="portable_context",
                 extensions={"mcp/invocation": self.invocation_id} if self.simple_search_tool else {})
+            if self.shared_host:
+                self.runtime.records.put_once("workspace/process-owner/" + process_id, {"id": self.invocation_id})
             self.runtime.processes.register(spec, binding,
                 capabilities=[capability] if capability else [])
             process = self.runtime.records.get("process/" + process_id)
@@ -211,6 +214,8 @@ class V1AgentIO:
             payload = payload_factory(scope)
             started = datetime.fromisoformat(process[1]["started_at"].replace("Z", "+00:00"))
             deadline = started + timedelta(milliseconds=self.runtime.config.limits.max_wall_time_ms - 1)
+            if self.deadline:
+                deadline = min(deadline, self.deadline)
             request = OperationRequest(record_id="request/" + process_id, revision=1, scope=scope,
                 created_at=now(), operation_id="ga-effect-" + process_id,
                 logical_step_id=step, intent_digest=digest(b"pending"), causal_parent_ref=None,
@@ -235,7 +240,7 @@ class V1AgentIO:
         elif process[1]["state"] == "paused":
             raise RuntimeError(f"Process {process_id} is paused; inspect and reconcile it before continuing")
         else:
-            result = await self.runtime.processes.start(process_id, perform)
+            result = await self._start_process(process_id, perform)
         if result.state != "succeeded" or not result.output_refs:
             raise RuntimeError(f"No successful effect result for {process_id}")
         return json.loads(self.runtime.artifacts.read(result.output_refs[0]))
@@ -252,9 +257,10 @@ class V1AgentIO:
     async def _model(self, role, phase, prompt, step, *, instructions=None, observations=()):
         if role == "general":
             role = self.general_role
-        if role not in self.runtime.config.role_bindings:
+        runtime_role = self.role_aliases.get(role, role)
+        if runtime_role not in self.runtime.config.role_bindings:
             raise ValueError(f"Missing role binding: {role}")
-        endpoint = getattr(self.runtime.config, self.runtime.config.role_bindings[role])
+        endpoint = getattr(self.runtime.config, self.runtime.config.role_bindings[runtime_role])
         native = endpoint.protocol == "codex_app_server"
 
         def payload(scope):
@@ -288,10 +294,10 @@ class V1AgentIO:
                 memory_snapshot_refs=[], tool_catalog_digest=digest(b"no-native-tools"),
                 maximum_input_tokens=self.runtime.config.limits.max_input_tokens_per_call, omitted_refs=[])
             if native:
-                return AgentJob(role=role, objective=task, context=context, workspace_id="none",
+                return AgentJob(role=runtime_role, objective=task, context=context, workspace_id="none",
                                 allowed_capabilities=[], required_phase_protocol=CODEX_PROTOCOL,
                                 required_guarantees=[], response_schema_ref=CODEX_PROTOCOL, session_ref=None)
-            return ModelQuery(role=role, phase=phase, prompt_template_ref="general-agents/prompt/1",
+            return ModelQuery(role=runtime_role, phase=phase, prompt_template_ref="general-agents/prompt/1",
                 context=context, response_schema_ref="general-agents/text/1",
                 capability_requirements=[], temperature=None if endpoint.protocol == "anthropic" else 0,
                 session_ref=None)
@@ -333,7 +339,7 @@ class V1AgentIO:
         tools = runtime.bind_tools(
             scope.process_id, self.invocation_id, tool_egress=self.tool_egress, classification=label,
             deadline=intent.deadline if self.simple_search_tool == CHATGPT_SEARCH
-            and getattr(runtime, "chatgpt_search_program", None) else None,
+            and getattr(runtime, "chatgpt_search_program", None) else self.deadline,
         )
 
         async def perform():
@@ -351,9 +357,21 @@ class V1AgentIO:
             stopped.raise_for_failure()
             result = await perform()  # Settled receipt replay uses the original process.
         else:
-            result = await runtime.processes.start(scope.process_id, perform)
+            result = await self._start_process(scope.process_id, perform)
         return result.as_observation_ref().model_dump(mode="json")
 
+    async def _start_process(self, process_id, perform):
+        if self.shared_host:
+            return await self.shared_host.start_process(self.invocation_id, process_id, perform)
+        return await self.runtime.processes.start(process_id, perform)
+
+
+def program_ref(variant):
+    source = Path(__file__).with_name("graphs.py").read_bytes()
+    adapter = Path(__file__).read_bytes()
+    return ProgramRef(program_id="general-agents/" + variant, program_version="1",
+                      graph_digest=digest(source + adapter + variant.encode()), state_schema_version="1",
+                      prompt_bundle_digest=digest(source))
 
 def validate_v1_input(variant: str, task: str, documents: dict[str, str] | None) -> dict[str, str]:
     """Reject invalid graph input before accepting an invocation."""

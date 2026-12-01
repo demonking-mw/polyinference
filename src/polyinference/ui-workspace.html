@@ -22,7 +22,7 @@
   <div class="app-error" role="alert" id="app-error" hidden></div>
   <main id="workspace" tabindex="-1">
     <section class="chat-view" id="chat-view" aria-label="Chat">
-      <aside class="sidebar" aria-label="Conversations">
+      <aside class="sidebar" id="chat-sidebar" aria-label="Conversations">
         <button class="new-chat" id="new-chat" type="button"><span aria-hidden="true">+</span> New chat</button>
         <details open class="recent">
           <summary>Recent chats</summary>
@@ -30,38 +30,56 @@
         </details>
       </aside>
       <div class="conversation">
-        <div class="conversation-heading"><h1 id="chat-title">New chat</h1></div>
+        <div class="conversation-heading">
+          <button id="toggle-chats" type="button" aria-controls="chat-sidebar" aria-expanded="false">Chats</button>
+          <h1 id="chat-title">New chat</h1>
+        </div>
         <div class="transcript" id="transcript" tabindex="0" aria-label="Conversation messages">
           <div class="empty"><h2>What would you like to work on?</h2></div>
         </div>
-        <form class="composer" id="composer">
-          <label class="sr-only" for="message">Message</label>
-          <textarea id="message" name="message" rows="3" maxlength="12000" placeholder="Write a message…" required></textarea>
-          <div class="draft-options">
-            <button type="button" class="quiet" id="attach">Attach documents</button>
-            <input type="file" id="files" aria-label="Attach UTF-8 text documents" multiple hidden>
-            <span id="files-summary"></span>
-            <button type="button" class="quiet" id="clear-files" hidden>Clear documents</button>
-            <label id="search-option" hidden><input type="checkbox" id="public-search"> Allow public web search via Exa</label>
-            <label id="context-option" hidden><input type="checkbox" id="include-previous"> Include previous exchange</label>
-          </div>
-          <div class="composer-controls">
-            <label class="control">Agent <select id="agent"></select></label>
-            <div id="models" class="models"></div>
-            <label class="control schedule">Scheduling
-              <select id="scheduling" disabled aria-describedby="schedule-note">
-                <option>Unavailable</option>
-              </select>
-            </label>
-            <button class="primary" id="send" type="submit" disabled>Send</button>
-          </div>
-          <div class="composer-notes">
-            <span id="destination"></span>
-            <span id="schedule-note">Scheduler support is pending.</span>
-          </div>
-          <p class="form-status" id="send-status" role="status" hidden></p>
-          <p class="form-error" id="send-error" role="alert" hidden></p>
-        </form>
+        <div class="composer-stack">
+          <label class="workspace-strip">
+            <span class="folder-icon" aria-hidden="true"></span>
+            Workspace <select id="workspace-input" aria-label="Workspace"></select>
+          </label>
+          <form class="composer" id="composer">
+            <div class="attachment-chips" id="files-summary" aria-label="Documents" hidden></div>
+            <label class="sr-only" for="message">Message</label>
+            <textarea id="message" name="message" rows="2" maxlength="12000" placeholder="Write a message…" required></textarea>
+            <p class="form-status" id="send-status" role="status" hidden></p>
+            <p class="form-error" id="send-error" role="alert" hidden></p>
+            <div class="composer-controls">
+              <div class="composer-tools">
+                <button type="button" class="icon-button" id="more-toggle" aria-label="More options"
+                        aria-controls="more-options" aria-expanded="false" title="More options">+</button>
+                <button type="button" id="attach" aria-label="Attach documents" title="Attach documents">Attach</button>
+                <input type="file" id="files" aria-label="Attach UTF-8 text documents" multiple hidden>
+              </div>
+              <div class="composer-selectors">
+                <label class="control">Agent <select id="agent"></select></label>
+                <div class="control model-control">
+                  <span>Model</span>
+                  <button type="button" id="models-toggle" aria-controls="models" aria-expanded="false">Models</button>
+                </div>
+                <label class="control schedule">Scheduling
+                  <select id="scheduling" disabled aria-describedby="schedule-note"><option>Unavailable</option></select>
+                </label>
+              </div>
+              <div class="composer-actions">
+                <button id="queue" type="button" hidden>Queue</button>
+                <button class="primary" id="send" type="submit" aria-label="Send" title="Send" disabled>↑</button>
+              </div>
+            </div>
+            <div id="models" class="composer-popover models" aria-label="Models" hidden></div>
+            <div id="more-options" class="composer-popover" aria-label="More options" hidden>
+              <label id="search-option" hidden><input type="checkbox" id="public-search"> Allow public web search</label>
+              <label id="context-option" hidden><input type="checkbox" id="include-previous"> Include previous exchange</label>
+              <button type="button" class="quiet" id="clear-files" hidden>Clear documents</button>
+              <p id="destination"></p>
+              <p id="schedule-note">Scheduler support is pending.</p>
+            </div>
+          </form>
+        </div>
       </div>
     </section>
 
@@ -76,6 +94,7 @@
       <div class="view-heading">
         <div><h1 id="agents-title" tabindex="-1">Agent Monitoring</h1><p>Inspect processes and model attempts.</p></div>
         <label class="control">Invocation <select id="agents-run"></select></label>
+        <button type="button" id="older-runs" hidden>Older invocations</button>
       </div>
       <div class="monitor-toolbar">
         <div class="filters" role="group" aria-label="Process status">

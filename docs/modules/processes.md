@@ -17,6 +17,11 @@ resume-outcome/ remain exportable.
 
 ## Interface and ownership
 
+`Processes.start` can reject admission with `ResidentCapacityFull`, a
+`RuntimeError` subclass. The workspace host waits for capacity and keeps the
+same process and original deadline. The OS releases a paused resident
+through its settlement-checked hibernation path.
+
 Applications supply ProcessSpec and an async continuation; the OS does not
 decompose objectives. Resident worker capacity and model endpoint admission are
 independent. Control/management treatment is explicit rather than inferred from roles.

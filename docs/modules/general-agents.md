@@ -111,7 +111,9 @@ entry per invocation; CLI exit status is nonzero if any invocation fails.
 An identical completed batch can be read from its saved state without submitting
 new inference. A paused or uncertain effect needs operator inspection.
 `--sim-haiku` uses remote Haiku with the same placement rules as the workspace.
-The browser workspace retains its one-active-invocation interface.
+The browser workspace also hosts independent chat invocations on one kernel.
+Its coordinator accepts additional invocations while the kernel is open and
+serializes the turns of each chat. The CLI batch retains its fixed manifest.
 
 ## V1 adaptation and difficulty
 
@@ -142,10 +144,10 @@ adaptive thinking behavior in its [Haiku 5.5 migration guide](https://platform.c
 
 The graph driver itself runs in trusted application Python; every model and lookup
 effect enters OS V1. This is not an isolation boundary for arbitrary third-party
-Python plugins. The chat workspace starts a fresh invocation per Send through
-this adapter. The adapter supports whole-invocation replay for settled effects,
-not generic human interrupts or independent multi-turn chat sessions. It executes
-workers serially because V1 permits one active top-level effect per process.
+Python plugins. Each chat turn starts a fresh invocation through this adapter
+with pinned role aliases and a cutoff inherited from acceptance. The graph
+replays settled requests under their retained IDs. One process supports one
+active top-level effect. Different chat invocations can hold separate workers.
 
 ## Verification
 
@@ -167,9 +169,9 @@ discovery reply. The November 19 live results and long-wait traces are in
 
 The GPT-6.1 Sol + remote Haiku local-role cases completed concurrently in separate
 fresh kernels: Research/cloud Simple, Research/local-role Simple and two of each.
-This does not qualify multi-invocation hosting in one kernel. The workspace still
-allows one active invocation; adapter program/input keys are invocation scoped;
-endpoint admission is kernel local. A separate five-process single-kernel probe
+These historical results cover the earlier one-invocation workspace. Agent
+program/input keys are invocation scoped and endpoint admission is kernel local.
+A separate five-process single-kernel probe
 exercised bounded Cloud/Haiku admission and queueing with explicit resident capacity.
 No dynamic endpoint optimization or physical local hardware was demonstrated.
 See `docs/temporary/investigations/2026-11-17-general-agent-concurrency-tests.md`.
