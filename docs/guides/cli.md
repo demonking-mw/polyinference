@@ -20,7 +20,7 @@ any saved commit as final success.
 | `polyinference run-agent CONFIG DESIGN TASK [--documents JSON]` | Run `simple`, `supervisor`, `research` or `writer` with generic OS settings and a fresh state per task. `research` reads only supplied documents. See `docs/modules/general-agents.md`. |
 | `polyinference run-agents CONFIG MANIFEST [--sim-haiku]` | Run a JSON batch of general-agent invocations concurrently on one kernel. Set `max_workers` for the batch size. The manifest format and replay rules are in `docs/modules/general-agents.md`. |
 | `polyinference workspace CONFIG [--port PORT] [--sim-haiku]` | Open chat and monitoring with a generic OS configuration. The flag assigns two remote Haiku slots to the local binding. The bundled launcher is `./scripts/launch-v2.sh`. See `docs/guides/ui.md`. |
-| `polyinference status STATE` | Inspect application status, task reports, heads and uncertain effects. |
+| `polyinference status STATE` | Inspect application status, tasks including those without a report, heads and uncertain effects. |
 | `polyinference steer STATE 'Updated instructions'` | Record steering for the running coordinator to consume. |
 | `polyinference resume CONFIG [--text "Instructions"]` | Record a run-level Resume request and continue through the same agent/OS recovery service as the UI. |
 | `polyinference operation STATE OPERATION_ID` | Inspect one journaled operation. |
@@ -30,6 +30,8 @@ any saved commit as final success.
 | `polyinference ui --sim-inference` | Reveal per-run normal/buggy/slow-buggy controls. TPS, batch, bug rate and optional seed are selected before Start. Details (`docs/guides/sim-inference.md`). |
 
 Run `polyinference --help` or `polyinference COMMAND --help` for argument syntax.
+`status` prints a task with no report as `resolved: false`. Its exit code reports
+whether inspection succeeded, so a paused run can return JSON with exit code 0.
 `ui --state` imports an existing run for inspection; **Start run** still creates a
 new run rather than resuming that imported run. To continue it explicitly, select
 the run, optionally add instructions and click Resume. Supply its matching
