@@ -10,6 +10,9 @@ The CLI loads configuration/environment and invokes application/runtime services
 
 The installed `polyinference` entry point calls main(). Paths in configuration
 resolve from its parent directory. CLI and UI share application/snapshot paths.
+`status STATE` projects task ledger rows from `records.sqlite`, including tasks
+that have yet to publish a report. It marks a task resolved only when its
+report's recorded review action is `keep` or `revert`.
 `run-agent CONFIG DESIGN TASK [--documents JSON]` loads the generic `RuntimeConfig`
 and dispatches one of four non-coding graphs through OS V1. It resolves its two
 paths relative to the configuration file, prints an answer artifact, and reuses
@@ -48,6 +51,9 @@ See simulation ownership (`docs/modules/inference-simulation.md`) and usage (`do
 
 [Saved credentials](../../tests/test_saved_credentials.py), [history](../../tests/test_history.py)
 and [recovery](../../tests/test_recovery.py).
+The status regression in `tests/test_cli.py` checks pending and interrupted tasks
+without a report alongside a kept report. `tests/test_cli_status.py` checks the
+existing and missing database paths.
 
 CLI guide (`docs/guides/cli.md`) · Credentials (`docs/guides/anthropic-key.md`) · Recovery (`docs/guides/recovery.md`).
 

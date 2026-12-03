@@ -255,6 +255,7 @@ not cover the later provider's enclosing-repository trigger.
 | [FIX-0209](#fix-0209) | 2026-11-18 | Bound Research plan validation and correction |
 | [FIX-0210](#fix-0210) | 2026-11-18 | Return evidence around matching terms |
 | [FIX-0211](#fix-0211) | 2026-11-18 | Identify where agent graphs spend cloud turns |
+| [FIX-0212](#fix-0212) | 2026-11-27 | Verify status with unpublished task reports |
 
 
 ## Entry template
@@ -10478,3 +10479,51 @@ latency including queueing, and fallback rate on matched prompts and corpora.
 Cascades have research support, but the prior ledger prompts and lookup journals
 do not establish equivalence for general tasks.
 [FrugalGPT](https://arxiv.org/abs/2305.05176)
+
+
+<a id="fix-0212"></a>
+## FIX-0212 — 2026-11-27 — Verify status with unpublished task reports
+
+**Status:** investigated only. No implementation or existing test changed.
+Evidence and exact temporary test code are in
+`docs/temporary/investigations/2026-11-27-issue-6-status-null-report-ref.md`.
+Related branch ancestry evidence: [FIX-0157](#fix-0157).
+
+### Symptom and owning root cause
+
+GitHub Issue #6 reported that status crashed on a paused UI run before
+`task/project_setup` published a report. A null reference is normal at
+that point. The historical CLI concatenated the value into a resolution key
+before it tested the reference. Generic SQLite storage correctly retained
+the application record.
+
+### Findings
+
+Archived `5631c51` reproduced the reported `TypeError` at CLI line 176.
+The short-circuit guard is present in both `0f73c5cc` and `2b23a33`, and first
+entered the retained main first-parent history in the November 5 PR #13
+merge, `f044e22`. That revision and current `66a9bd3` both list the null-ref
+task as unresolved. A then-current main installation explains the traceback
+and dates, but the reporter's installed revision is unknown.
+
+### Design principle
+
+CLI inspection should preserve incomplete task records and treat the absence
+of a report or final review as unresolved. It consumes application records
+without making storage responsible for coding task semantics.
+
+### Verification and limits
+
+Four tracked CLI tests, 15 temporary matrix and history checks, and one saved
+UI-state check passed in the WSL virtual environment. The installed console
+script also returned valid JSON, exit 0 and empty stderr. The loopback launch
+attempt failed during workspace preparation on the disposable clone, so the
+original UI start-to-first-model-step pause was not reproduced. No live provider
+or full suite was run. CLI guides document the observed semantics. Setup, UI,
+agent, SDK, storage, settings and task guides require no behavior updates.
+The graph preset already covers the new investigation under records and
+research. The principal reading routes are unchanged.
+Documentation generation and verification passed with a process-local
+exclusion for the pre-existing untracked reproduction snippet. Both commands
+reported that file as unowned without the exclusion. The Obsidian graph and
+Git whitespace checks passed.
