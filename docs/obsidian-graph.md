@@ -29,6 +29,7 @@ Reserved for future modules: `#8E7047` (bronze) and `#7EAB29` (lime).
 | Scheduler designs and audit | `path:"docs/temporary/" file:scheduler` |
 | Workspace UI design | `path:"docs/temporary/proposals/" file:chat-workspace` |
 | Run reports | `path:"docs/temporary/investigations/" file:(run OR minecraft OR workspace-research)` |
+| Issue #6 status investigation | `path:"docs/temporary/investigations/" file:issue-6-status` |
 
 The [shared graph preset](obsidian-graph.json) limits the graph to project notes
 and hides unresolved targets, orphans, tags and attachments. It uses shorter

@@ -27,3 +27,4 @@ accepted behavior and current settings in the maintained guides.
 - [Workspace Research run rejected by Haiku](2026-11-16-workspace-research-haiku-failure.md)
 
 - [General-agent live concurrency tests](2026-11-17-general-agent-concurrency-tests.md)
+- [Issue #6 status crash investigation](2026-11-27-issue-6-status-null-report-ref.md)

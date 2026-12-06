@@ -1426,6 +1426,12 @@
                 "title": "General-agent live concurrency tests",
                 "doc": "docs/temporary/investigations/2026-11-17-general-agent-concurrency-tests.md",
                 "files": []
+              },
+              {
+                "id": "issue-6-status-null-report-ref-20261127",
+                "title": "Issue #6 status crash investigation",
+                "doc": "docs/temporary/investigations/2026-11-27-issue-6-status-null-report-ref.md",
+                "files": []
               }
             ]
           },
