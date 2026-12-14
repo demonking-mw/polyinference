@@ -41,6 +41,81 @@ def browser():
             instance.close()
 
 
+@pytest.mark.parametrize(("status", "session", "code"), [
+    (200, {"accessToken": "fixture"}, None),
+    (200, {"accessToken": " ", "access_token": "fixture"}, None),
+    (200, {}, "no_access_token"),
+    (200, {"accessToken": {"invalid": "token"}}, "no_access_token"),
+    (503, {}, "session_request_failed"),
+])
+def test_chatgpt_session_probe_only_fetches_session(browser, status, session, code):
+    from polyinference.chatgpt_search.browser import _RUN_CHAT, ORIGIN
+
+    calls = []
+    page = browser.new_page()
+
+    def handle(route):
+        path = urlsplit(route.request.url).path
+        calls.append((route.request.method, path))
+        if path == "/":
+            route.fulfill(status=200, content_type="text/html", body="")
+        elif path == "/api/auth/session":
+            route.fulfill(status=status, json=session)
+        else:
+            route.abort()
+
+    try:
+        page.route("**/*", handle)
+        page.goto(ORIGIN + "/")
+        result = page.evaluate(_RUN_CHAT, {"sessionOnly": True, "remainingMs": 5000})
+        assert calls == [("GET", "/"), ("GET", "/api/auth/session")]
+        assert result["ok"] is (code is None)
+        assert result["code"] == code
+        assert result["session_status"] == status
+        assert result["post_status"] is None
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("instant_available", [True, False])
+def test_chatgpt_search_sends_instant_model(browser, instant_available):
+    from polyinference.chatgpt_search.browser import _RUN_CHAT, INSTANT_MODEL, ORIGIN
+
+    submissions = []
+    page = browser.new_page()
+    models = [{"slug": "gpt-6-2"}, {"slug": "gpt-6-2-thinking"}]
+    if instant_available:
+        models.append({"slug": INSTANT_MODEL})
+
+    def handle(route):
+        path = urlsplit(route.request.url).path
+        if path == "/":
+            route.fulfill(status=200, content_type="text/html", body="")
+        elif path == "/api/auth/session":
+            route.fulfill(json={"accessToken": "fixture"})
+        elif path == "/backend-api/models":
+            route.fulfill(json={"default_model_slug": "gpt-6-2", "models": models})
+        elif path == "/backend-api/conversation":
+            submissions.append(route.request.post_data_json)
+            route.fulfill(status=503)
+        else:
+            route.fulfill(json={})
+
+    try:
+        page.route("**/*", handle)
+        page.goto(ORIGIN + "/")
+        result = page.evaluate(_RUN_CHAT, {"message": "Fixture", "model": INSTANT_MODEL})
+        if instant_available:
+            assert result["model"] == INSTANT_MODEL
+            submission, = submissions
+            assert submission["model"] == submission["model_slug"] == submission["requested_default_model"] == INSTANT_MODEL
+        else:
+            assert result["code"] == "models_unavailable"
+            assert not submissions
+    finally:
+        page.close()
+
+
 def test_single_tab_can_send_again_while_other_chat_runs(tmp_path, monkeypatch, browser):
     started = threading.Event()
     release = threading.Event()

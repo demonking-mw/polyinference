@@ -34,15 +34,25 @@ session in a dedicated Chrome profile.
 Run `polyinference search setup CONFIG` from a graphical session. On Linux
 or WSLg, setup opens `chatgpt.com` in regular
 Google Chrome with its own `~/.local/share/polyinference/chatgpt-search/chrome`
-profile. Sign in in Chrome, then choose **Exit** from Chrome's menu to finish
-setup. Later searches launch that same profile in headless Chrome with a
-loopback-only debugging endpoint, attach Playwright over CDP and use the
-page's authenticated session. The driver checks session access and available
-models, performs the sentinel prepare/proof/finalize sequence, posts one new conversation request, then reads that conversation back
+profile. Sign in in Chrome, then choose **Exit** from Chrome's menu. Run setup
+again to sign in with an existing enrollment. Searches launch that same
+profile in headless Chrome with a loopback-only debugging endpoint, attach
+Playwright over CDP and use the page's authenticated session. The driver
+checks session access and confirms that GPT-6.2 Instant is available. It
+performs the sentinel prepare/proof/finalize sequence, posts one new
+conversation request with that model, then reads that conversation back
 and matches the generated user-message ID. It returns the last nonempty
 assistant text from the read-back. It does not operate the rendered Search
 control or require a selector qualification registry.
-`polyinference search status CONFIG` reports readiness without opening a window.
+Setup and `polyinference search status CONFIG` check session access in headless
+Chrome before reporting a browser enrollment as ready. The probe stops after
+the session request. An occupied account reports busy, and a disconnected
+enrollment stays revoked.
+The built-in Search peer receives the desktop session bus address so Chrome
+can unlock its saved profile with the user's keyring. A missing access token
+ends the tool call before submission and opens the dedicated login window
+when a graphical session is available. The caller can submit a new query
+after sign-in.
 
 After the caller explicitly selects ChatGPT Search, the peer passes the exact
 query to the saved-profile browser request. It does not add a second

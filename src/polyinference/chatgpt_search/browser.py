@@ -7,11 +7,18 @@ import socket
 import subprocess
 import sys
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
+from datetime import timedelta
 from pathlib import Path
 from urllib.request import urlopen
 
+from ..primitives import now
+from ..runtime.mcp_deadline import MCPDeadline
+
 ORIGIN = "https://chatgpt.com"
+INSTANT_MODEL = "gpt-6-2-instant"
+DESKTOP_ENV = ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
+CHROME_PATH_ENV = ("HOME", "TMPDIR", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME")
 
 
 class BeforeSend(ValueError):
@@ -29,6 +36,15 @@ def browser_directory():
     return Path.home() / ".local/share/polyinference/chatgpt-search"
 
 
+def desktop_browser_environment():
+    return {name: os.environ[name] for name in DESKTOP_ENV if name in os.environ}
+
+
+def _chrome_environment():
+    return {**desktop_browser_environment(),
+            **{name: os.environ[name] for name in CHROME_PATH_ENV if name in os.environ}}
+
+
 def _linux_chrome(directory):
     bundled = directory / "google-chrome/opt/google/chrome/google-chrome"
     executable = shutil.which("google-chrome-stable") or shutil.which("google-chrome")
@@ -42,16 +58,37 @@ def _linux_chrome(directory):
     return executable, profile
 
 
-def _prepare_linux_chrome(directory):
+def _login_command(directory):
+    if not sys.platform.startswith("linux") or not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        raise BeforeSend("browser_unavailable")
     executable, profile = _linux_chrome(directory)
+    return [executable, f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check",
+            "--new-window", ORIGIN + "/auth/login"]
+
+
+def _prepare_linux_chrome(directory):
+    argv = _login_command(directory)
     print("Sign in to ChatGPT in the dedicated Chrome window, then choose Exit from Chrome's menu.",
           file=sys.stderr, flush=True)
     try:
-        subprocess.run([executable, f"--user-data-dir={profile}", "--no-first-run",
-                        "--no-default-browser-check", "--new-window", ORIGIN + "/"],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+        subprocess.run(argv, env=_chrome_environment(), stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, check=True)
     except (OSError, subprocess.CalledProcessError) as exc:
         raise BeforeSend("browser_unavailable") from exc
+
+
+def open_login_page(directory):
+    """Offer sign-in without keeping the MCP worker or its temporary home alive."""
+    env = desktop_browser_environment()
+    env["XDG_DATA_HOME"] = str(directory / "chrome" / "desktop-data")
+    env["XDG_CACHE_HOME"] = str(directory / "chrome" / "desktop-cache")
+    try:
+        subprocess.Popen(_login_command(directory), cwd=directory, env=env,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+    except (BeforeSend, OSError):
+        return False
+    return True
 
 
 def setup_browser(directory):
@@ -83,14 +120,17 @@ def _loopback_port():
 
 
 @contextmanager
-def _attached_page(playwright, directory, deadline):
+def _attached_page(playwright, directory, deadline, *, session_only=False):
+    from playwright.sync_api import Error
+
     executable, profile = _linux_chrome(directory)
     port = _loopback_port()
     argv = [executable, f"--user-data-dir={profile}", f"--remote-debugging-port={port}",
             "--remote-debugging-address=127.0.0.1", "--headless=new", "--no-first-run",
-            "--no-default-browser-check", ORIGIN + "/"]
+            "--no-default-browser-check", "about:blank" if session_only else ORIGIN + "/"]
     try:
-        process = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        process = subprocess.Popen(argv, env=_chrome_environment(), stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL)
     except OSError as exc:
         raise BeforeSend("browser_unavailable") from exc
     browser = None
@@ -112,14 +152,27 @@ def _attached_page(playwright, directory, deadline):
             raise BeforeSend("deadline")
         browser = playwright.chromium.connect_over_cdp(endpoint, timeout=max(1, remaining * 1000))
         context = browser.contexts[0]
-        page = next((item for item in context.pages if item.url.startswith(ORIGIN)), None) or context.new_page()
+        if session_only:
+            page = context.new_page()
+            # Give the session request its normal origin without loading the chat interface.
+            page.route(ORIGIN + "/", lambda route: route.fulfill(status=200, content_type="text/html", body=""))
+        else:
+            page = next((item for item in context.pages if item.url.startswith(ORIGIN + "/")), None)
+            if page is None:
+                page = context.new_page()
         page.set_default_timeout(max(1, deadline.remaining() * 1000))
-        if not page.url.startswith(ORIGIN):
+        if not page.url.startswith(ORIGIN + "/"):
             page.goto(ORIGIN + "/", wait_until="domcontentloaded")
         yield page
     finally:
         if browser is not None:
-            browser.close()
+            # Disconnecting CDP alone leaves Chrome running and its profile locked.
+            with suppress(Error):
+                browser.new_browser_cdp_session().send("Browser.close")
+            with suppress(Error):
+                browser.close()
+            with suppress(subprocess.TimeoutExpired):
+                process.wait(timeout=3)
         if process.poll() is None:
             process.terminate()
             try:
@@ -156,7 +209,11 @@ _RUN_CHAT = r"""async (args) => {
     let response = null;
     for (let attempt = 0; attempt < 3; attempt++) {
       await pause(attempt === 0 ? 1 : 2 * attempt);
-      response = await fetch("/api/auth/session", {credentials:"include"});
+      const options = {credentials:"include"};
+      if (args.sessionOnly) {
+        options.signal = AbortSignal.timeout(Math.max(1, Math.ceil(stopAt - performance.now())));
+      }
+      response = await fetch("/api/auth/session", options);
       out.session_status = response.status;
       if (response.status !== 429) return response;
     }
@@ -183,12 +240,22 @@ _RUN_CHAT = r"""async (args) => {
   }
   function fail(code) { out.code=code; return out; }
 
-  const sessionResponse=await fetchSessionWithBackoff();
-  if (!sessionResponse || !sessionResponse.ok) return fail("session_request_failed");
-  const session=await sessionResponse.json();
-  const accessToken=session.accessToken||session.access_token||"";
+  let session;
+  try {
+    const sessionResponse=await fetchSessionWithBackoff();
+    if (!sessionResponse || !sessionResponse.ok) return fail("session_request_failed");
+    session=await sessionResponse.json();
+  } catch (error) {
+    if (!args.sessionOnly) throw error;
+    return fail("session_request_failed");
+  }
+  const accessToken=[session?.accessToken, session?.access_token].find(token=>typeof token==="string"&&token.trim());
   out.access_token_source=accessToken?"session":null;
   if (!accessToken) return fail("no_access_token");
+  if (args.sessionOnly) {
+    out.ok=true;
+    return out;
+  }
   const authHeaders={"authorization":"Bearer "+accessToken,"accept":"application/json, text/plain, */*",
     "content-type":"application/json"};
 
@@ -198,10 +265,9 @@ _RUN_CHAT = r"""async (args) => {
   if (!modelsResponse.ok) return fail("models_request_failed");
   const models=await modelsResponse.json();
   const modelList=Array.isArray(models.models)?models.models:[];
-  const available=modelList.filter((item)=>item&&item.slug).map((item)=>item.slug).sort();
-  const model=models.default_model_slug||available[0]||null;
+  const model=args.model;
+  if (!modelList.some((item)=>item?.slug===model)) return fail("models_unavailable");
   out.model=model;
-  if (!model) return fail("models_unavailable");
 
   await pause();
   const prepareResponse=await fetch("/backend-api/sentinel/chat-requirements/prepare",{
@@ -271,6 +337,24 @@ _RUN_CHAT = r"""async (args) => {
 }"""
 
 
+def check_browser_session(directory):
+    """Verify that headless Chrome obtains a session token without submitting a query."""
+    try:
+        from playwright.sync_api import Error, sync_playwright
+    except ImportError as exc:
+        raise BeforeSend("browser_unavailable") from exc
+
+    deadline = MCPDeadline.start(now() + timedelta(seconds=15))
+    try:
+        with sync_playwright() as playwright:
+            with _attached_page(playwright, directory, deadline, session_only=True) as page:
+                result = page.evaluate(_RUN_CHAT, {"sessionOnly": True, "remainingMs": deadline.remaining() * 1000})
+    except Error as exc:
+        raise BeforeSend("browser_unavailable") from exc
+    if not result["ok"]:
+        raise BeforeSend(result["code"])
+
+
 class FixtureTurn:
     def __init__(self, fixture, message):
         self.fixture, self.message = fixture, message
@@ -290,7 +374,7 @@ class BrowserTurn:
 
     def submit_and_observe(self):
         args = {"message": self.message, "timezone": "America/Toronto",
-                "timezoneOffsetMin": 300, "requestDelayMs": 1500}
+                "timezoneOffsetMin": 300, "requestDelayMs": 1500, "model": INSTANT_MODEL}
         if self.deadline is not None:
             args.update(remainingMs=self.deadline.remaining() * 1000,
                         cutoffMs=self.deadline.cutoff.timestamp() * 1000)

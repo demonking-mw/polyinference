@@ -24,8 +24,8 @@ any saved commit as final success.
 | `polyinference steer STATE 'Updated instructions'` | Record steering for the running coordinator to consume. |
 | `polyinference resume CONFIG [--text "Instructions"]` | Record a run-level Resume request and continue through the same agent/OS recovery service as the UI. |
 | `polyinference operation STATE OPERATION_ID` | Inspect one journaled operation. |
-| `polyinference search setup CONFIG` | Open ordinary Google Chrome on the dedicated profile for sign-in and record browser-session enrollment. |
-| `polyinference search status CONFIG` | Inspect Search enrollment readiness without opening a browser. |
+| `polyinference search setup CONFIG` | Open the dedicated Chrome profile for sign-in, including for an existing enrollment, and verify the saved session. |
+| `polyinference search status CONFIG` | Check the saved Chrome session headlessly without submitting a chat. |
 | `polyinference search disconnect CONFIG` | Revoke fresh sends from the dedicated enrollment and retain outstanding evidence. |
 | `polyinference search reconcile CONFIG OPERATION_ID` | Import exact private terminal proof into the original journal using its effective configuration. |
 | `polyinference export STATE OUTPUT.patch` | Export the initial-to-provisional code diff. |

@@ -34,7 +34,7 @@ def search(directory, arguments):
         return ledger.terminal(key, code="deadline")
     if ledger.disconnected():
         return ledger.terminal(key, code="login_required")
-    from .browser import BeforeSend, open_turn
+    from .browser import BeforeSend, open_login_page, open_turn
 
     try:
         with open_turn(ledger, message, deadline) as driver:
@@ -43,13 +43,19 @@ def search(directory, arguments):
             if not deadline.remaining():
                 return unresolved
             proof = driver.submit_and_observe()
-            return ledger.terminal(key, proof=proof, code=proof.get("code"))
+            outcome = ledger.terminal(key, proof=proof, code=proof.get("code"))
     except BeforeSend as exc:
         if ledger.peer_entry(key, arguments)["state"] == "prepared":
             return ledger.terminal(key, code=exc.code)
     except Exception:
         # DOM, transport and local storage failures after intent carry no settlement proof.
         pass
+    else:
+        # Headless Chrome has closed, so the interactive browser can take the profile.
+        if (ledger.enrollment["mode"] == "browser" and outcome["code"] == "no_access_token"
+                and outcome["post_status"] is None and not ledger.disconnected()):
+            open_login_page(ledger.directory)
+        return outcome
     return unresolved
 
 

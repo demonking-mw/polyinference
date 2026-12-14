@@ -1,6 +1,5 @@
 """Install an explicitly enrolled, account-backed search tool."""
 
-import os
 import sys
 from pathlib import Path
 
@@ -34,9 +33,9 @@ def install(runtime, directory, *, recovery=False):
         "pool": principal.removeprefix("chatgpt-"), "principal": principal, "capacity": 1,
     }
     if ledger.enrollment["mode"] == "browser":
-        catalog["servers"][SERVER]["env_from"] = {
-            name: name for name in ("DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR") if name in os.environ
-        }
+        from .browser import desktop_browser_environment
+
+        catalog["servers"][SERVER]["env_from"] = {name: name for name in desktop_browser_environment()}
     catalog["tools"][ALIAS] = {
         "server": SERVER, "remote": "search", "version": 1, "effect_class": "external_write",
         "description": "Send the exact query to ChatGPT and return the assistant text verified by conversation read-back.",

@@ -27,7 +27,8 @@ profile:
 Sign in to the ChatGPT account that should perform searches. When sign-in is
 complete, choose **Exit** from Chrome's menu. Do not merely close one tab or
 window: setup waits for the Chrome process to exit before it records the
-browser-session enrollment.
+browser-session enrollment and checks the session in headless Chrome. Run
+setup again to sign in when the existing enrollment needs a fresh session.
 
 Do not add cookies, session tokens, or the Chrome profile to the repository.
 Do not copy the profile to another user or machine. Another user who clones the
@@ -41,11 +42,18 @@ Run:
 polyinference search status examples/general-agents.v1.json
 ```
 
-A usable enrollment reports JSON with `"state": "ready"` and
-`"mode": "browser"`. `"state": "login_required"` means setup has not
-completed. `"state": "disconnected"` means fresh sends have been revoked.
-`"account_occupied": true` means an earlier operation still owns the shared
-account slot and must settle or be reconciled before another send.
+A usable browser session reports JSON with `"state": "ready"` and
+`"mode": "browser"`. Setup and status check that the saved profile can obtain
+session access without submitting a chat. `"state": "login_required"` means
+you need to sign in through setup. If the response also includes
+`"code": "no_access_token"`, Chrome reached the session endpoint and received
+no usable token. When Search encounters that error on a graphical desktop, it
+opens the dedicated Chrome login window. Sign in, choose **Exit** and submit
+the query again. The failed lookup stays recorded and requires a new
+submission. When a window cannot open, use `polyinference search setup CONFIG`
+from a graphical session. `"state": "disconnected"` means fresh sends have been revoked.
+`"state": "busy"` means an earlier operation still owns the shared account
+slot. Wait for it to settle or reconcile it before rechecking the session.
 
 After enrollment is ready, explicitly selecting ChatGPT Search authorizes the
 eligible invocation to pass its exact query to the saved-profile browser
@@ -76,6 +84,8 @@ polyinference workspace examples/general-agents.v1.json \
 
 In the workspace, select **Allow public web search** before sending a
 standalone message. The reply header identifies which provider the run used.
+ChatGPT Search sends the query in GPT-6.2 Instant mode. If the signed-in
+account does not list that model, the lookup reports `models_unavailable`.
 
 Keep using the same OS account and default enrollment directory. The live
 browser enrollment is pinned to that directory; `chatgpt_search_enrollment` is

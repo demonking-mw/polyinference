@@ -293,6 +293,9 @@ not cover the later provider's enclosing-repository trigger.
 | [FIX-0266](#fix-0266) | 2026-11-24 | Qualify concurrent users and retain the scheduler test handoff |
 | [FIX-0267](#fix-0267) | 2026-11-24 | Exercise concurrent recovery, search evidence and coding readiness |
 | [FIX-0268](#fix-0268) | 2026-11-24 | Qualify workspace history, private documents and monitoring under load |
+| [FIX-0269](#fix-0269) | 2026-12-14 | Reopen and verify ChatGPT Search sign-in |
+| [FIX-0270](#fix-0270) | 2026-12-14 | Use GPT-6.2 Instant for ChatGPT Search |
+| [FIX-0271](#fix-0271) | 2026-12-14 | Preserve Search keyring access and reopen sign-in |
 
 
 ## Entry template
@@ -12552,3 +12555,82 @@ settings, schema and token-preset failures, the minimal setup discovery
 test failed on a missing assignment before reaching its check assertion.
 Normal setup controls passed. The detailed log and retained evidence are in
 `docs/temporary/investigations/2026-11-24-concurrent-workspace-qualification.md`.
+
+<a id="fix-0269"></a>
+
+## FIX-0269 — 2026-12-14 — Reopen and verify ChatGPT Search sign-in
+
+### Problem and owning cause
+
+Existing enrollments bypassed Chrome setup. Status reported ready when the
+local enrollment existed, even when a live Chrome session could obtain no
+access token. Earlier live success is recorded in [FIX-0249](#fix-0249).
+
+### Change and design principle
+
+Setup reopens the dedicated browser profile for sign-in. Setup and status
+verify the saved session in headless Chrome using the same token check as
+Search. The probe stops before model discovery and conversation submission.
+The operator reports missing session access as `login_required` with
+`no_access_token`. An occupied account reports `busy`, and a disconnected
+enrollment stays revoked.
+
+### Checks and limits
+
+The focused Search, Chromium, CLI and documentation tests returned 53 passes,
+one skip and one expected failure. The live check with an isolated copy of
+the saved profile reported `login_required`. The MCP call received HTTP 200
+from the session endpoint and stopped with `no_access_token` before submitting
+a conversation. After sign-in through setup, the status check reported
+`ready`. A live MCP connection check returned HTTP 200 on submission and
+read-back, verified the expected reply, and released the account slot. The
+connection check used a prompt that required no web browsing.
+
+<a id="fix-0270"></a>
+
+## FIX-0270 — 2026-12-14 — Use GPT-6.2 Instant for ChatGPT Search
+
+### Request and change
+
+The live connection check in [FIX-0269](#fix-0269) used the account default,
+`gpt-6-2`. ChatGPT Search now requests `gpt-6-2-instant` in the conversation
+model fields. The provider checks the account catalog before submitting a
+conversation and reports `models_unavailable` if the requested model is absent.
+
+### Checks and limits
+
+The focused offline suite returned 55 passes, one skip and one expected
+failure. A live MCP connection check verified the exact outbound model fields
+and the assistant reply metadata. Both identified `gpt-6-2-instant`.
+Submission and read-back returned HTTP 200, and the account slot was released.
+The connection check used a prompt that required no web browsing.
+
+<a id="fix-0271"></a>
+
+## FIX-0271 — 2026-12-14 — Preserve Search keyring access and reopen sign-in
+
+### Problem and owning cause
+
+The browser could obtain a token in an interactive launch and then lose access
+to the saved session in the workspace's stdio worker. A disposable Chrome
+profile reproduced the failure with a keyring-encrypted test cookie. Restoring
+the D-Bus session address alone let the worker read that cookie again.
+
+### Change and design principle
+
+The built-in Search peer receives the desktop session bus and X11
+authorization from its specific launch profile. Setup and the peer use the
+same desktop environment when starting Chrome. The headless browser closes
+before a missing session opens the dedicated graphical sign-in page. The
+failed tool call retains its terminal receipt and requires a new submission
+after sign-in.
+
+### Checks and limits
+
+The focused offline suite returned 56 passes, one skip and one expected
+failure. Tests cover desktop environment forwarding, login after headless
+shutdown, and receipt replay without a second popup. The dedicated graphical
+sign-in window was visible during the live check. After sign-in and Chrome
+exit, the real stdio MCP worker submitted a connection-check prompt and
+returned the verified reply. The workspace restarted with a fresh journal so
+the previous MCP pins and evidence stayed intact.

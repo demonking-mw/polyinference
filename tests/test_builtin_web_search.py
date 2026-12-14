@@ -73,48 +73,99 @@ def test_profile_resolution_preserves_operator_authority(tmp_path):
 
 async def test_chatgpt_setup_prepares_cli_profile_off_the_event_loop(tmp_path, monkeypatch):
     from polyinference.chatgpt_search import browser, operator
+    from polyinference.chatgpt_search.ledger import SearchLedger
 
     enrollment = tmp_path / "enrollment"
     cfg = config(tmp_path, enable=False).model_copy(update={"chatgpt_search_enrollment": str(enrollment)})
     launches = []
+    probes = []
 
     def prepare_profile(directory):
         with pytest.raises(RuntimeError, match="no running event loop"):
             asyncio.get_running_loop()
         launches.append(directory)
-        directory.mkdir(mode=0o700)
+        directory.mkdir(mode=0o700, exist_ok=True)
         path = directory / "enrollment.json"
-        path.write_text(json.dumps({"version": 1, "mode": "browser", "identity": "browser-session",
-                                    "browser_profile": "chrome"}))
-        path.chmod(0o600)
-        return True
+        if not path.exists():
+            path.write_text(json.dumps({"version": 1, "mode": "browser", "identity": "browser-session",
+                                        "browser_profile": "chrome"}))
+            path.chmod(0o600)
+
+    def check_session(directory):
+        with pytest.raises(RuntimeError, match="no running event loop"):
+            asyncio.get_running_loop()
+        probes.append(directory)
+        if len(launches) == 1:
+            raise browser.BeforeSend("no_access_token")
 
     monkeypatch.setattr(operator, "setup_browser", prepare_profile)
+    monkeypatch.setattr(operator, "check_browser_session", check_session)
     monkeypatch.setattr(browser, "browser_directory", lambda: enrollment)
     assert await operator.operate(cfg, "status") == {"state": "login_required"}
-    assert launches == []
-    assert await operator.operate(cfg, "setup") == {"state": "ready", "mode": "browser", "account_occupied": False}
+    assert launches == probes == []
+    details = {"mode": "browser", "account_occupied": False}
+    failed = {"state": "login_required", "code": "no_access_token", **details}
+    assert await operator.operate(cfg, "setup") == failed
+    assert await operator.operate(cfg, "status") == failed
     assert launches == [enrollment]
-    assert await operator.operate(cfg, "status") == {"state": "ready", "mode": "browser", "account_occupied": False}
+    ready = {"state": "ready", **details}
+    assert await operator.operate(cfg, "setup") == ready
+    assert await operator.operate(cfg, "status") == ready
+    assert launches == [enrollment] * 2 and probes == [enrollment] * 4
+
+    ledger = SearchLedger(enrollment)
+    with ledger.connection(write=True) as db:
+        db.execute("INSERT INTO owner VALUES (1, 'test-owner')")
+    for action in ("setup", "status"):
+        assert await operator.operate(cfg, action) == {
+            "state": "busy", "mode": "browser", "account_occupied": True,
+        }
+    ledger.disconnect()
+    assert (await operator.operate(cfg, "setup"))["state"] == "disconnected"
+    assert launches == [enrollment] * 2 and probes == [enrollment] * 4
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux Chrome setup")
 def test_linux_setup_opens_regular_chrome_and_records_cli_profile(tmp_path, monkeypatch):
-    from polyinference.chatgpt_search import browser
+    from polyinference.chatgpt_search import SERVER, browser, install
 
     directory = tmp_path / "chatgpt-search"
     chrome = "/usr/bin/google-chrome-stable"
     launches = []
     monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.setenv("XAUTHORITY", "/fixture/Xauthority")
+    monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/fixture/bus")
+    monkeypatch.setenv("UNRELATED_CREDENTIAL", "fixture")
     monkeypatch.setattr(browser, "browser_directory", lambda: directory)
     monkeypatch.setattr(browser.shutil, "which", lambda name: chrome if name == "google-chrome-stable" else None)
     monkeypatch.setattr(browser.subprocess, "run", lambda argv, **_kwargs: launches.append(argv))
 
     assert browser.setup_browser(directory) is True
     assert launches == [[chrome, f"--user-data-dir={directory / 'chrome'}", "--no-first-run",
-                         "--no-default-browser-check", "--new-window", "https://chatgpt.com/"]]
+                         "--no-default-browser-check", "--new-window", "https://chatgpt.com/auth/login"]]
     assert json.loads((directory / "enrollment.json").read_text()) == {
         "version": 1, "mode": "browser", "browser_profile": "chrome", "identity": "browser-session"}
+
+    runtime = SimpleNamespace(mcp_catalog=None, register_mcp_write=lambda *args, **kwargs: None)
+    install(runtime, directory)
+    forwarded = runtime.mcp_catalog.servers[SERVER].env_from
+    assert forwarded["DBUS_SESSION_BUS_ADDRESS"] == "DBUS_SESSION_BUS_ADDRESS"
+    assert forwarded["XAUTHORITY"] == "XAUTHORITY"
+    assert "UNRELATED_CREDENTIAL" not in forwarded
+
+    popups = []
+    monkeypatch.setattr(browser.subprocess, "Popen", lambda argv, **kwargs: popups.append((argv, kwargs)))
+    assert browser.open_login_page(directory) is True
+    [(argv, options)] = popups
+    assert argv == launches[0]
+    assert options["cwd"] == directory and options["start_new_session"] is True
+    assert options["env"]["DBUS_SESSION_BUS_ADDRESS"] == "unix:path=/fixture/bus"
+    assert "HOME" not in options["env"] and "UNRELATED_CREDENTIAL" not in options["env"]
+
+    monkeypatch.delenv("DISPLAY")
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    assert browser.open_login_page(directory) is False
+    assert len(popups) == 1
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux Chrome profile")
@@ -127,7 +178,7 @@ def test_browser_turn_passes_the_exact_prompt_to_the_cli_request(monkeypatch):
     assert result == {"ok": True}
     assert calls[0][1]["message"] == "search Waterloo weather"
     assert calls[0][1] == {"message": "search Waterloo weather", "timezone": "America/Toronto",
-                            "timezoneOffsetMin": 300, "requestDelayMs": 1500}
+                            "timezoneOffsetMin": 300, "requestDelayMs": 1500, "model": "gpt-6-2-instant"}
     assert "backend-api/sentinel/chat-requirements/prepare" in calls[0][0]
     assert "backend-api/sentinel/chat-requirements/finalize" in calls[0][0]
     assert "OpenAI-Sentinel-Chat-Requirements-Token" in calls[0][0]
@@ -138,8 +189,10 @@ def test_browser_turn_passes_the_exact_prompt_to_the_cli_request(monkeypatch):
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="private browser enrollment permissions")
-@pytest.mark.parametrize("setup_elapsed", [0, 3660, 7240])
-def test_chatgpt_peer_sends_the_exact_prompt_without_a_second_approval(tmp_path, monkeypatch, setup_elapsed):
+@pytest.mark.parametrize(("setup_elapsed", "missing_session"), [(0, False), (3660, False), (7240, False), (0, True)])
+def test_chatgpt_peer_sends_the_exact_prompt_without_a_second_approval(
+    tmp_path, monkeypatch, setup_elapsed, missing_session
+):
     from polyinference.chatgpt_search import __main__ as peer
     from polyinference.chatgpt_search import browser
     from polyinference.chatgpt_search.ledger import SearchLedger
@@ -175,6 +228,8 @@ def test_chatgpt_peer_sends_the_exact_prompt_without_a_second_approval(tmp_path,
         def submit():
             assert setup_elapsed < 7200
             assert ledger.peer_entry(arguments["write_key"], arguments)["state"] == "send_intent"
+            if missing_session:
+                return {**ledger._empty_result("no_access_token"), "session_status": 200}
             return {"session_status": 200, "access_token_source": "session", "models_status": 200,
                     "model": "gpt-6", "prepare_status": 200, "finalize_status": 200,
                     "proof_token_present": True, "chat_requirements_token_present": True,
@@ -183,15 +238,23 @@ def test_chatgpt_peer_sends_the_exact_prompt_without_a_second_approval(tmp_path,
                     "assistant_tail_text": "Synthetic forecast", "conversation_id": "fixture-conversation",
                     "code": None}
 
-        yield SimpleNamespace(submit_and_observe=submit)
+        try:
+            yield SimpleNamespace(submit_and_observe=submit)
+        finally:
+            calls.append(("close", message))
 
     monkeypatch.setattr(browser, "open_turn", local_turn)
+    monkeypatch.setattr(browser, "open_login_page", lambda path: calls.append(("login", path)))
     outcome = peer.search(directory, arguments)
     assert peer.search(directory, arguments) == outcome
     expected_prompt = prompt(arguments["query"])
-    assert calls == [("open", expected_prompt)]
+    assert calls == [("open", expected_prompt), ("close", expected_prompt)] + (
+        [("login", directory)] if missing_session else [])
     if setup_elapsed >= 7200:
         assert outcome["ok"] is False and outcome["code"] == "deadline"
+        assert ledger.verify_reply(row, {"text": [], "structured": outcome})["effects"] == "none"
+    elif missing_session:
+        assert outcome["ok"] is False and outcome["code"] == "no_access_token" and outcome["post_status"] is None
         assert ledger.verify_reply(row, {"text": [], "structured": outcome})["effects"] == "none"
     else:
         assert outcome["ok"] is True
