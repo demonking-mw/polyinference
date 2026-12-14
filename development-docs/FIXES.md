@@ -300,6 +300,8 @@ not cover the later provider's enclosing-repository trigger.
 | [FIX-0273](#fix-0273) | 2026-12-01 | Reconcile scheduler documentation with the MCP merge |
 | [FIX-0274](#fix-0274) | 2026-12-01 | Plan the scheduler pilot against the merged MCP broker |
 | [FIX-0275](#fix-0275) | 2026-12-01 | Resolve two engineering reviews of the scheduler pilot |
+| [FIX-0276](#fix-0276) | 2026-11-27 | Verify status with unpublished task reports |
+| [FIX-0277](#fix-0277) | 2026-12-13 | Integrate the status investigation into the scheduler branch |
 
 
 ## Entry template
@@ -12799,3 +12801,75 @@ Documentation generation and validation passed for 471 files, 231 notes and
 The retained checklist matched `docs/project-memory.md` in `AGENTS.md`.
 The runtime, setup, usage and executive guides still describe the same shipped
 behavior and pilot decision. The revised engineering plan awaits owner review.
+
+<a id="fix-0276"></a>
+
+## FIX-0276 — 2026-11-27 — Verify status with unpublished task reports
+
+This entry was `FIX-0212` on `main` at `f94c6ce`. It was renumbered when
+the scheduler branch's existing `FIX-0212` was retained during the merge.
+
+**Status:** investigated only. No implementation or existing test changed.
+Evidence and exact temporary test code are in
+`docs/temporary/investigations/2026-11-27-issue-6-status-null-report-ref.md`.
+Related branch ancestry evidence: [FIX-0157](#fix-0157).
+
+### Symptom and owning root cause
+
+GitHub Issue #6 reported that status crashed on a paused UI run before
+`task/project_setup` published a report. A null reference is normal at
+that point. The historical CLI concatenated the value into a resolution key
+before it tested the reference. Generic SQLite storage correctly retained
+the application record.
+
+### Findings
+
+Archived `5631c51` reproduced the reported `TypeError` at CLI line 176.
+The short-circuit guard is present in both `0f73c5cc` and `2b23a33`, and first
+entered the retained main first-parent history in the November 5 PR #13
+merge, `f044e22`. That revision and current `66a9bd3` both list the null-ref
+task as unresolved. A then-current main installation explains the traceback
+and dates, but the reporter's installed revision is unknown.
+
+### Design principle
+
+CLI inspection should preserve incomplete task records and treat the absence
+of a report or final review as unresolved. It consumes application records
+without making storage responsible for coding task semantics.
+
+### Verification and limits
+
+Four tracked CLI tests, 15 temporary matrix and history checks, and one saved
+UI-state check passed in the WSL virtual environment. The installed console
+script also returned valid JSON, exit 0 and empty stderr. The loopback launch
+attempt failed during workspace preparation on the disposable clone, so the
+original UI start-to-first-model-step pause was not reproduced. No live provider
+or full suite was run. CLI guides document the observed semantics. Setup, UI,
+agent, SDK, storage, settings and task guides require no behavior updates.
+The graph preset already covers the new investigation under records and
+research. The principal reading routes are unchanged.
+Documentation generation and verification passed with a process-local
+exclusion for the pre-existing untracked reproduction snippet. Both commands
+reported that file as unowned without the exclusion. The Obsidian graph and
+Git whitespace checks passed.
+
+<a id="fix-0277"></a>
+
+## FIX-0277 — 2026-12-13 — Integrate the status investigation into the scheduler branch
+
+The merge from `main` into `feature/sch` conflicted because both branches
+allocated `FIX-0212`, edited adjacent CLI guide text and generated the file map
+from their own note inventories. The merge preserves the scheduler ledger IDs,
+records the status investigation as [FIX-0276](#fix-0276), keeps both sets of
+CLI guidance and renders the file map from the merged JSON inventory.
+
+Preserve established ledger links and derive generated navigation from the
+merged source. No runtime implementation changed. The CLI module guide and
+Obsidian search entry came through the merge. Setup, configuration, task and
+runtime design guides needed no revisions because behavior and reading routes
+were unchanged.
+
+The documentation check verified 472 files, 232 notes and 231 tree links.
+The Obsidian graph and reading-map check and `git diff --check` passed.
+All 31 tests in `tests/test_project_docs.py`, `tests/test_cli.py` and
+`tests/test_cli_status.py` passed.
