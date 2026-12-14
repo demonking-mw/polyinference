@@ -4,6 +4,7 @@ These dated reports preserve observations, hypotheses and limits. They do not
 authorize a live run or Resume. Keep supporting data with its report, and keep
 accepted behavior and current settings in the maintained guides.
 
+- [MCP issue validation and concurrent browser tests](2026-12-14-mcp-issue-validation.md) — 20 GitHub issue verdicts, reproduction steps and live Strata results.
 - [Verify PolyInference MCP on feature/mcp](2026-11-18-mcp-tester-handoff.md)
 - [Concurrent workspace integration test log and scheduler readiness](2026-11-24-concurrent-workspace-qualification.md)
 - [Agent MCP integration and long-running tool calls](2026-11-19-agent-mcp-integration.md)

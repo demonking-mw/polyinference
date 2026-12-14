@@ -150,6 +150,63 @@ def test_exa_search_launch_and_replay(tmp_path, monkeypatch, capsys, mcp_extra, 
     assert not peer.requests and not answers
 
 
+@pytest.mark.parametrize("length", [500, 501])
+def test_simple_exa_query_boundary_and_replay(tmp_path, monkeypatch, capsys, mcp_extra, length):
+    """Keep the model deterministic and use the real CLI, journal and search adapter."""
+    import json
+    import sys
+
+    from mcp_support import config
+    from test_builtin_web_search import search_peer
+
+    from polyinference import cli
+
+    cfg = config(tmp_path, enable=False)
+    path = tmp_path / "agent.json"
+    path.write_text(cfg.model_dump_json())
+    peer = search_peer()
+    peer.install(monkeypatch)
+    prompts = []
+
+    async def generate(self, messages, *_args, **_kwargs):
+        prompts.append(messages)
+        if "pep-0618" in str(messages):
+            reply = {"final": "PEP 618"}
+        else:
+            # A second decision gets a corrected query if the agent asks for one.
+            reply = {"lookup": "x" * length if len(prompts) == 1 else "zip strict"}
+        return {"text": json.dumps(reply), "model": "fixture", "usage": {"total_tokens": 5}}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    monkeypatch.setattr(cli, "load_saved_credentials", lambda: None)
+    monkeypatch.setattr(sys, "argv", [
+        "polyinference", "run-agent", str(path), "simple", "Which PEP added strict zip?",
+        "--task-classification", "public", "--web-search-provider", "exa",
+    ])
+
+    def run():
+        try:
+            cli.main()
+        except SystemExit as error:
+            assert error.code == 2
+            return "error", capsys.readouterr().err.strip()
+        return "ok", json.loads(capsys.readouterr().out)["answer"]
+
+    first = run()
+    calls = len(prompts)
+    if length == 501 and first[0] == "error" and first[1].endswith("denied (capability_denied)"):
+        assert calls == 1 and "tools/call" not in peer.methods()
+        assert run() == first
+        assert len(prompts) == 1 and "tools/call" not in peer.methods()
+        pytest.xfail("#28 overlong Simple lookup replays a permission denial without a correction")
+    if length == 501 and first[0] == "error":
+        assert "invalid_argument" in first[1] and "tools/call" not in peer.methods()
+        return
+    assert first == ("ok", "PEP 618")
+    assert run() == first and len(prompts) == calls
+    assert peer.methods().count("tools/call") == 1
+
+
 @pytest.mark.parametrize("provider", [None, "auto"])
 @pytest.mark.parametrize("design", ["simple", "research"])
 def test_automatic_public_search_uses_exa(tmp_path, design, provider):

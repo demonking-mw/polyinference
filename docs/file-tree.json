@@ -1408,6 +1408,12 @@
             "files": [],
             "children": [
               {
+                "id": "mcp-issue-validation-20261214",
+                "title": "MCP issue validation and concurrent browser tests",
+                "doc": "docs/temporary/investigations/2026-12-14-mcp-issue-validation.md",
+                "files": []
+              },
+              {
                 "id": "concurrent-workspace-qualification-20261124",
                 "title": "Concurrent workspace integration test log and scheduler readiness",
                 "doc": "docs/temporary/investigations/2026-11-24-concurrent-workspace-qualification.md",
