@@ -193,3 +193,220 @@ def test_composer_actions_fit_with_long_draft_and_files(tmp_path, browser, width
             page.close()
     finally:
         workspace.close()
+
+
+def test_rejected_quote_replacement_does_not_submit_stale_prices(tmp_path, monkeypatch, browser):
+    """After a failed same-name import, verify which quote is actually sent."""
+    async def generate(self, *_args, **_kwargs):
+        return {"text": '{"final":"reviewed"}', "model": self.endpoint.model}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    workspace = Workspace(config_for(tmp_path))
+    try:
+        with server_for(workspace) as (_, url):
+            page = browser.new_page()
+            page.goto(url)
+            page.locator("#message").fill("Is the latest quote within our 10,000 budget?")
+
+            def attach(data):
+                with page.expect_file_chooser() as chooser:
+                    page.get_by_role("button", name="Attach documents").click()
+                chooser.value.set_files({"name": "quote.csv", "mimeType": "text/csv", "buffer": data})
+
+            original = "vendor,revision,amount\nHome Office,v1,9200"
+            attach(original.encode())
+            page.get_by_role("button", name="Remove quote.csv").wait_for()
+            attach("vendor,revision,amount\nBüro,v2,12000".encode("cp1252"))
+            page.locator("#send-error").wait_for()
+            send = page.get_by_role("button", name="Send", exact=True)
+            if send.is_enabled():
+                with page.expect_request("**/api/workspace/send") as request:
+                    send.click()
+                sent = request.value.post_data_json["documents"]
+                if sent == {"quote.csv": original}:
+                    pytest.xfail("A rejected replacement still sends the previous quote under the same filename")
+                assert "quote.csv" not in sent
+    finally:
+        workspace.close()
+
+
+def test_loaded_history_survives_another_chat_submission(tmp_path, monkeypatch, browser):
+    """A new chat must not make a previously reachable invocation disappear."""
+    from test_ui_workspace import wait_for
+
+    async def answer(self, *_args, **_kwargs):
+        return {"text": '{"final":"checked"}', "model": self.endpoint.model}
+
+    monkeypatch.setattr(HTTPInference, "generate", answer)
+    workspace = Workspace(config_for(tmp_path))
+    try:
+        with server_for(workspace) as (client, url):
+            root = workspace.index()["state_root_id"]
+
+            def submit(number):
+                body = {
+                    "api_version": 2, "state_root_id": root, "expected_admission_revision": 0,
+                    "id": f"{number:032x}", "action": "send", "agent": "simple",
+                    "models": {"general": "local"}, "text": f"Check order {number}",
+                }
+                response = client.post("/api/workspace/send", json=body, headers={"Origin": url})
+                assert response.status_code == 202, response.text
+                return body["id"]
+
+            # Load one full page and one older entry through the ordinary workspace API.
+            ids = []
+            for number in range(1, 102):
+                ids.append(submit(number))
+                if number % 10 == 0 or number == 101:
+                    wait_for(lambda: workspace.chat(ids[-1])[0]["status"] == "completed", timeout=30)
+            page = browser.new_page()
+            page.goto(url)
+            page.get_by_role("button", name="Agent Monitoring").click()
+            older = page.get_by_role("button", name="Older invocations")
+            older.click()
+            choices = page.locator("#agents-run option")
+
+            def displayed():
+                return set(choices.evaluate_all("options => options.map(option => option.value)"))
+
+            page.wait_for_function("document.querySelector('#agents-run').length === 101")
+            assert displayed() == set(ids)
+            newest = submit(102)
+            page.wait_for_function(
+                "id => Array.from(document.querySelector('#agents-run').options).some(o => o.value === id)",
+                arg=newest,
+            )
+            missing = set(ids) - displayed()
+            # Verify durable storage independently of what the selector offers.
+            assert client.get("/api/workspace/chat", params={"id": ids[1]}).json()[0]["id"] == ids[1]
+            if missing == {ids[1]} and not older.is_visible():
+                pytest.xfail("The 100-row live page drops its oldest entry after the last history page was loaded")
+            assert not missing, missing
+    finally:
+        workspace.close()
+
+
+def test_failed_search_cleanup_stays_with_its_original_chat(tmp_path, monkeypatch, browser, mcp_extra):
+    """A queued invoice reminder did not open the earlier search's HTTP session."""
+    from test_builtin_web_search import search_peer
+    from test_mcp_transport import stream_reply
+
+    peer = search_peer()
+    handle = peer.handle
+
+    async def fail_delete(request):
+        if request.method == "DELETE":
+            return stream_reply(b"", status=503)
+        return await handle(request)
+
+    peer.handle = fail_delete
+    peer.install(monkeypatch)
+
+    async def generate(self, messages, *_args, **_kwargs):
+        text = '{"final":"PEP 618"}' if "pep-0618" in str(messages) else '{"lookup":"zip strict"}'
+        return {"text": text, "model": self.endpoint.model}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    settings = config_for(tmp_path).model_copy(update={"web_search_provider": "exa"})
+    workspace = Workspace(settings)
+    try:
+        with server_for(workspace) as (client, url):
+            page = browser.new_page()
+            page.goto(url)
+
+            def submit(message):
+                page.locator("#message").fill(message)
+                with page.expect_response("**/api/workspace/send") as response:
+                    page.locator("#send").click()
+                assert response.value.status == 202
+                return response.value.json()["id"]
+
+            page.locator("#more-toggle").click()
+            page.locator("#public-search").check()
+            page.keyboard.press("Escape")
+            first = submit("Search the web for the PEP that added strict zip.")
+            page.get_by_text("PEP 618", exact=True).wait_for()
+            page.locator('[data-view="os"]').click()
+            button = page.locator("#os-data button").filter(has_text="exa-public · cleanup")
+            button.wait_for()
+            assert first[:8] in button.inner_text()
+            page.locator('[data-view="chat"]').click()
+            page.locator("#new-chat").click()
+            second = submit("Please remind accounting to sign the invoice by noon.")
+            page.locator('[data-view="os"]').click()
+            page.get_by_text("2 invocations", exact=False).wait_for()
+            button.click()
+            selected = page.locator("#agents-run option:checked")
+            selected.wait_for(state="attached")
+            [hold] = client.get("/api/workspace/os").json()["holds"]
+            assert peer.methods().count("tools/call") == 1
+            if hold["run_id"] == second and selected.get_attribute("value") == second:
+                assert workspace.chat(second)[0]["status"] == "queued"
+                pytest.xfail("Cleanup links to the newest queued chat, which never used search")
+            assert hold["run_id"] == first and selected.get_attribute("value") == first
+    finally:
+        workspace.close()
+
+
+@pytest.mark.parametrize("busy", [False, True])
+def test_search_account_contention_before_send(tmp_path, monkeypatch, browser, mcp_extra, busy):
+    """Compare a clean pre-send failure with another project writing its account ledger."""
+    import sqlite3
+    import sys
+    from contextlib import closing
+
+    from test_ui_workspace import wait_for
+
+    if not sys.platform.startswith("linux"):
+        pytest.skip("Search enrollment checks Linux file ownership")
+    enrollment = tmp_path / "enrollment"
+    enrollment.mkdir(mode=0o700)
+    for name, data in {
+        "enrollment.json": '{"version":1,"mode":"fixture","identity":"events"}',
+        "fixture.json": '{"before_send":"browser_unavailable"}',
+    }.items():
+        path = enrollment / name
+        path.write_text(data)
+        path.chmod(0o600)
+
+    async def generate(self, *_args, **_kwargs):
+        return {"text": '{"lookup":"Grove workshop doors"}', "model": self.endpoint.model}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    config = config_for(tmp_path).model_copy(update={
+        "web_search_provider": "chatgpt", "chatgpt_search_enrollment": str(enrollment),
+    })
+    workspace = Workspace(config)
+    try:
+        with server_for(workspace) as (_, url), closing(sqlite3.connect(enrollment / "search.sqlite")) as writer:
+            page = browser.new_page()
+            page.goto(url)
+            page.locator("#message").fill("When should the shuttle arrive for the Grove workshop?")
+            page.locator("#more-toggle").click()
+            page.locator("#public-search").check()
+            page.keyboard.press("Escape")
+            if busy:
+                writer.execute("BEGIN IMMEDIATE")
+            try:
+                with page.expect_response("**/api/workspace/send") as response:
+                    page.locator("#send").click()
+                assert response.value.status == 202
+                run_id = response.value.json()["id"]
+                page.wait_for_timeout(2000)
+            finally:
+                writer.rollback()
+            wait_for(lambda: workspace.chat(run_id)[0]["status"] in {"failed", "reconciliation"})
+            [(_, _, call)] = workspace.host.call(workspace.host.runtime.records.scan, "mcp/call/")
+            assert not writer.execute("SELECT 1 FROM owner").fetchall()
+            if busy and call["state"] == "queued":
+                assert not call.get("sent_at") and not call.get("wire_id")
+                assert not writer.execute("SELECT 1 FROM receipts").fetchall()
+                page.get_by_text("Needs reconciliation", exact=True).wait_for()
+                page.locator('[data-view="os"]').click()
+                page.locator("#os-data").get_by_text("Idle", exact=True).wait_for()
+                page.get_by_text("No retained resource holds.", exact=True).wait_for()
+                pytest.xfail("A busy synthetic account leaves an unsent search queued for reconciliation")
+            assert call["state"] == "failed" and call["execution_termination"] == "not_started"
+            assert workspace.chat(run_id)[0]["status"] == "failed"
+    finally:
+        workspace.close()

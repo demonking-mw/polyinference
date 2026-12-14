@@ -767,3 +767,67 @@ def test_bounded_json_rejects_malformed_frames(mcp_extra, payload):
 
     with pytest.raises(WireFailure):
         bounded_json(payload)
+
+
+@pytest.mark.parametrize("cancel_status", [202, 400])
+async def test_http_cancel_followed_by_a_matched_read_reply(tmp_path, monkeypatch, mcp_extra, cancel_status):
+    """Compare an accepted and a rejected cancellation, including a kernel reopen."""
+    notifications = []
+
+    class CancelPeer(Peer):
+        async def handle(self, request):
+            if request.method == "POST":
+                frame = json.loads(await request.aread())
+                if frame["method"] == "notifications/cancelled":
+                    notifications.append(frame)
+                    return stream_reply(b"" if cancel_status == 202 else b'{"error":"unsupported"}',
+                                        status=cancel_status)
+            return await super().handle(request)
+
+    peer = CancelPeer()
+    peer.install(monkeypatch)
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def wait_for_cancel(frame):
+        if frame["params"]["arguments"]["message"] == "first":
+            entered.set()
+            await release.wait()
+
+    peer.on_call = wait_for_cancel
+    raw = http_config(tmp_path).model_dump(mode="json")
+    raw["mcp"]["servers"]["fixture"]["capacity"] = 2
+    settings = type(http_config(tmp_path)).model_validate(raw)
+    runtime = KernelRuntime(settings)
+    try:
+        await runtime.open()
+        process(runtime, "a", ["test.echo"])
+        process(runtime, "b", ["test.echo"])
+        a = client(runtime, "a", invocation="a")
+        first = asyncio.create_task(a.call("test.echo", {"message": "first"}, step="read"))
+        try:
+            await asyncio.wait_for(entered.wait(), 5)
+            await a.cancel("read")
+        finally:
+            release.set()
+            result = await asyncio.wait_for(first, 10)
+        assert len(notifications) == 1
+        assert (result.state, result.execution_termination) == ("cancelled", "confirmed_stopped")
+        b = client(runtime, "b", invocation="b")
+        other = await asyncio.wait_for(b.call("test.echo", {"message": "second"}, step="unrelated"), 10)
+        holds = runtime.records.get("mcp/pool/endpoint")[1]["holds"]
+    finally:
+        await runtime.close()
+
+    reopened = KernelRuntime(settings)
+    try:
+        await reopened.open()
+        retained = reopened.records.get("mcp/pool/endpoint")[1]["holds"]
+        if cancel_status == 400 and (other.state, other.error_code) == ("denied", "reconciliation_required"):
+            assert retained == holds and list(holds.values()) == ["cancel"]
+            signal = request_resume(reopened.records, request_id="cancel-recovery")
+            with pytest.raises(RuntimeError, match="MCP recovery unresolved.*notifications/cancelled"):
+                await reopened.prepare_resume(signal)
+            pytest.xfail("#26 rejected cancellation retains a control hold after a matched read reply")
+        assert other.state == "succeeded" and not holds and not retained
+    finally:
+        await reopened.close()
