@@ -298,6 +298,8 @@ not cover the later provider's enclosing-repository trigger.
 | [FIX-0271](#fix-0271) | 2026-11-19 | Independently review scheduler and MCP implementation contracts |
 | [FIX-0272](#fix-0272) | 2026-11-19 | Finalize receipt delivery and hard-window accounting |
 | [FIX-0273](#fix-0273) | 2026-12-01 | Reconcile scheduler documentation with the MCP merge |
+| [FIX-0274](#fix-0274) | 2026-12-01 | Plan the scheduler pilot against the merged MCP broker |
+| [FIX-0275](#fix-0275) | 2026-12-01 | Resolve two engineering reviews of the scheduler pilot |
 
 
 ## Entry template
@@ -12741,3 +12743,59 @@ and 228 links. The Obsidian graph and reading-map check passed for ten
 groups. Git whitespace validation passed. All 58 selected offline MCP
 transport, built-in search and workspace tests passed. The full suite,
 live providers and scheduler release qualification were outside this check.
+
+<a id="fix-0274"></a>
+
+## FIX-0274 — 2026-12-01 — Plan the scheduler pilot against the merged MCP broker
+
+Status: design revision and investigation. No implementation changed. Follows
+[FIX-0273](#fix-0273), [FIX-0272](#fix-0272) and [FIX-0267](#fix-0267).
+
+The November handoff targeted an earlier broker. Two proposals prescribed
+different process rankings and different queue rights after suspension.
+The revised build plan fixes those decisions for the batch pilot, names
+the source transactions and specifies a test before each increment ships.
+The executive brief defines the investment decision and pilot exit criteria.
+
+The broker already selects eligible attached callers and records receipt
+and release together. Its observation reports unsupported suspension.
+The Search verifier can classify an ambiguous POST as having no effect.
+The plan gates that profile on independent shared-owner recovery evidence.
+Process policy can request a yield. Only OS evidence establishes release.
+
+At `7179b07` the transport, CLI Search receipt and independent-report
+fixtures gave 27 passes, one live skip and one expected failure for the
+ambiguous POST 503. These are direct-mode results. The pilot outcomes and
+acceptance fixtures in the engineering plan are prospective.
+
+Documentation generation and validation covered 470 files, 230 notes and
+229 note links. The Obsidian graph, reading map and whitespace checks passed.
+The retained checklist in `AGENTS.md` matched `docs/project-memory.md`.
+Setup, runtime module, CLI usage and configuration guides describe the
+shipped direct path and require no changes for this planning revision.
+
+<a id="fix-0275"></a>
+
+## FIX-0275 — 2026-12-01 — Resolve two engineering reviews of the scheduler pilot
+
+Status: design revision following [FIX-0274](#fix-0274). No implementation changed.
+Two independent reviewers found that a logical graph step can contain multiple
+effects, and the installed saver and execution ordering do not provide the
+fencing assumed by the plan. Provider preparation, cooldown, binding selection
+and volatile inference queues also had paths outside the proposed guarantees.
+
+The revised plan specifies checkpoint ownership, bootstrap, consumed rejection,
+conditional step validation, direct program compatibility and physical pool and
+account records. Graph acceptance belongs to the application. OS evidence
+establishes attempt identity, accounting and release. The review report at
+`docs/temporary/investigations/2026-12-01-scheduler-plan-review.md` records the
+individual findings and dispositions. Both verdicts required revisions.
+
+Two in-memory reviewer probes established a branching checkpoint and the
+ordering of saver callbacks. Nine existing offline cases passed. Managed
+restart, end-to-end dispatch and provider outcomes remain acceptance fixtures.
+Documentation generation and validation passed for 471 files, 231 notes and
+230 note links. Graph, reading-map, whitespace and JSON example checks passed.
+The retained checklist matched `docs/project-memory.md` in `AGENTS.md`.
+The runtime, setup, usage and executive guides still describe the same shipped
+behavior and pilot decision. The revised engineering plan awaits owner review.

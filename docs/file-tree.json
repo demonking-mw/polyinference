@@ -1302,6 +1302,18 @@
                         "title": "Integrate managed process scheduling with MCP",
                         "doc": "docs/temporary/proposals/2026-11-19-scheduler-mcp-contract.md",
                         "files": []
+                      },
+                      {
+                        "id": "scheduler-pilot-20261201",
+                        "title": "Scheduler pilot investment plan",
+                        "doc": "docs/temporary/proposals/2026-12-01-scheduler-executive-plan.md",
+                        "files": []
+                      },
+                      {
+                        "id": "scheduler-review-20261201",
+                        "title": "Scheduler engineering review",
+                        "doc": "docs/temporary/investigations/2026-12-01-scheduler-plan-review.md",
+                        "files": []
                       }
                     ]
                   },

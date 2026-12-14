@@ -28,6 +28,8 @@ Reserved for future modules: `#8E7047` (bronze) and `#7EAB29` (lime).
 | Default cloud model | `path:"docs/guides/cloud-codex-default.md"` |
 | ChatGPT Search MCP setup | `path:"docs/guides/chatgpt-search-mcp-setup.md"` |
 | Scheduler implementation and MCP contract | `path:"docs/temporary/proposals/" file:(scheduler-implementation OR scheduler-mcp-contract)` |
+| Scheduler pilot investment plan | `file:2026-12-01-scheduler-executive-plan` |
+| Scheduler engineering reviews | `file:2026-12-01-scheduler-plan-review` |
 | Queue selection implementation guide | `file:2026-11-19-scheduler-queue-selection` |
 | Scheduler designs and audit | `path:"docs/temporary/" file:scheduler` |
 | MCP module and setup | `path:"docs/modules/mcp.md"` |

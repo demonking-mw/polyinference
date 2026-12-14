@@ -68,6 +68,8 @@ With a finite backlog, continuing releases and finite earlier tickets, the prote
 
 ## C. Add urgency, quality and process preemption in managed mode
 
+**1 December implementation disposition.** This section preserves the MCP designer's alternative for managed placement and fairness. For the first batch pilot, implement the decisions in `docs/temporary/proposals/2026-11-19-scheduler-implementation.md`, including its process ranking and suspended queue-credit rule. Keep the shared broker safety and deadline requirements. The cross-pool optimizer and managed bypass ledger below remain proposals.
+
 This is a separately negotiated feature. The current executor has static role bindings and advertises MCP suspension as unsupported. Land A and B without waiting for C. Keep legacy launch behavior when the managed feature is absent. The following values are implementation decisions for version 1 of the proposed policy, subject to fixture qualification.
 
 | Decision | Rule |

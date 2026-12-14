@@ -66,6 +66,8 @@ Verified against the working-tree checklist at HEAD `092c859` on 2026-11-23.
 Read back against `docs/project-memory.md` at the same HEAD on 2026-11-24.
 Refreshed from `docs/project-memory.md` at `7890e66` on `feature/mcp` and
 read back on 2026-12-01 during its merge into `feature/sch`.
+Verified the retained checklist against `docs/project-memory.md` on
+`feature/sch` at `7179b07` for scheduler planning on 2026-12-01.
 
 ### Project knowledge to retain
 
