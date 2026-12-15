@@ -1274,6 +1274,12 @@
                     "files": []
                   },
                   {
+                    "id": "scheduler-design-requirements-20261215",
+                    "title": "Scheduler design requirements",
+                    "doc": "docs/temporary/proposals/2026-12-15-scheduler-design-requirements.md",
+                    "files": []
+                  },
+                  {
                     "id": "doc-docs-temporary-proposals-2026-11-08-scheduler-process-policy",
                     "title": "Proposed scheduler process policy",
                     "doc": "docs/temporary/proposals/2026-11-08-scheduler-process-policy.md",

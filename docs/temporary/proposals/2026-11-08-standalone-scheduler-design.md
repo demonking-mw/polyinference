@@ -55,6 +55,7 @@ can be displayed as inactive metadata; an unsupported *required* fidelity policy
 must be rejected. See the agent design (`design-docs/langgraph-agent/README.md#7-distribution-and-fidelity`).
 
 
+- [Scheduler design requirements](2026-12-15-scheduler-design-requirements.md) — Twelve must-haves, ownership boundaries and acceptance tests for the scheduler sprint.
 - [Proposed OS support for process scheduling](2026-11-08-scheduler-os-support.md)
 - [Proposed scheduler process policy](2026-11-08-scheduler-process-policy.md)
 - [Scheduler kickoff questions](../investigations/2026-11-19-scheduler-kickoff.md)

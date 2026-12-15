@@ -32,7 +32,7 @@
       }
     },
     {
-      "query": "path:/^docs\\/temporary\\/(proposals\\/2026-11-08-(standalone-scheduler-design|scheduler-(os-support|process-policy))|proposals\\/2026-11-19-scheduler-(implementation|mcp-contract|queue-selection)|proposals\\/2026-12-01-scheduler-executive-plan|investigations\\/2026-12-01-scheduler-plan-review|investigations\\/2026-11-(09-scheduler-os-impact|19-scheduler-kickoff))\\.md$/",
+      "query": "path:/^docs\\/temporary\\/(proposals\\/2026-11-08-(standalone-scheduler-design|scheduler-(os-support|process-policy))|proposals\\/2026-11-19-scheduler-(implementation|mcp-contract|queue-selection)|proposals\\/2026-12-01-scheduler-executive-plan|proposals\\/2026-12-15-scheduler-design-requirements|investigations\\/2026-12-01-scheduler-plan-review|investigations\\/2026-11-(09-scheduler-os-impact|19-scheduler-kickoff))\\.md$/",
       "color": {
         "a": 1,
         "rgb": 9987531
@@ -81,7 +81,7 @@
       }
     },
     {
-      "query": "path:/^(docs\\/temporary\\/(?!(proposals\\/2026-11-19-scheduler-|proposals\\/2026-12-01-scheduler-executive-plan|investigations\\/2026-12-01-scheduler-plan-review|proposals\\/2026-11-08-|proposals\\/2026-11-04-agent-prompting-|investigations\\/2026-11-(09-scheduler-os-impact|19-scheduler-kickoff)\\.md$)).+|references\\/(README|codex-agent-proxy-brief|docs\\/.+)|development-docs\\/(?!(README|FIXES|current-iter-issues|next-iteration|tasks\\/agent-workflow|tasks\\/qualification)\\.md$).+|design-docs\\/(polyinference-design\\/.+|visuals\\/README|INTEGRATION_AUDIT)|IMPLEMENTATION_PLAN|PROJECT_BRIEF)\\.md$/",
+      "query": "path:/^(docs\\/temporary\\/(?!(proposals\\/2026-11-19-scheduler-|proposals\\/2026-12-01-scheduler-executive-plan|proposals\\/2026-12-15-scheduler-design-requirements|investigations\\/2026-12-01-scheduler-plan-review|proposals\\/2026-11-08-|proposals\\/2026-11-04-agent-prompting-|investigations\\/2026-11-(09-scheduler-os-impact|19-scheduler-kickoff)\\.md$)).+|references\\/(README|codex-agent-proxy-brief|docs\\/.+)|development-docs\\/(?!(README|FIXES|current-iter-issues|next-iteration|tasks\\/agent-workflow|tasks\\/qualification)\\.md$).+|design-docs\\/(polyinference-design\\/.+|visuals\\/README|INTEGRATION_AUDIT)|IMPLEMENTATION_PLAN|PROJECT_BRIEF)\\.md$/",
       "color": {
         "a": 1,
         "rgb": 8030104
