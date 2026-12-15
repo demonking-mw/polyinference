@@ -302,6 +302,11 @@ not cover the later provider's enclosing-repository trigger.
 | [FIX-0275](#fix-0275) | 2026-12-01 | Resolve two engineering reviews of the scheduler pilot |
 | [FIX-0276](#fix-0276) | 2026-11-27 | Verify status with unpublished task reports |
 | [FIX-0277](#fix-0277) | 2026-12-13 | Integrate the status investigation into the scheduler branch |
+| [FIX-0278](#fix-0278) | 2026-12-14 | Define three model selection modes for the scheduler pilot |
+| [FIX-0279](#fix-0279) | 2026-12-14 | Gate scheduler rollout on responsiveness and recovery |
+| [FIX-0280](#fix-0280) | 2026-12-15 | Specify the managed batch against the scheduler requirements |
+| [FIX-0281](#fix-0281) | 2026-12-15 | Close six scheduler requirements gaps before implementation |
+| [FIX-0282](#fix-0282) | 2026-12-15 | Specify the scheduler experience for a developer managing a batch |
 
 
 ## Entry template
@@ -12873,3 +12878,234 @@ The documentation check verified 472 files, 232 notes and 231 tree links.
 The Obsidian graph and reading-map check and `git diff --check` passed.
 All 31 tests in `tests/test_project_docs.py`, `tests/test_cli.py` and
 `tests/test_cli_status.py` passed.
+
+<a id="fix-0278"></a>
+
+## FIX-0278 — 2026-12-14 — Define three model selection modes for the scheduler pilot
+
+**Status.** Design revision only. No runtime implementation changed.
+
+**Problem.** The plan reviewed in [FIX-0275](#fix-0275) expressed substitution
+through a numeric tolerance. It left no direct way to require one model across
+two accounts, name an acceptable set, or delegate a choice to the runtime.
+
+**Cause.** A quality tier combined the user’s permission to substitute with
+the application’s judgment of fitness for a phase. It also obscured the
+difference between a model and the account with capacity to serve it.
+
+**Decision.** The 14 December revision of
+`docs/temporary/proposals/2026-11-19-scheduler-implementation.md` supersedes
+that part of the earlier proposal. It specifies Exact, named or custom Set,
+and default Auto. It defines scope, account and pool checks, capacity tie
+breaks, immutable attempt evidence and an acceptance matrix. The executive
+summary, related handoffs and work queue use the same decision. Training
+and use of a learned router are outside the pilot.
+
+**Principle.** Preserve [FIX-0183](#fix-0183). The application qualifies
+models by phase. The user can narrow those choices. The scheduler ranks
+processes. The OS selects and accounts for a permitted route. Quota pressure
+never expands authority. Existing distribution fidelity remains independent.
+
+**Checks and limits.** Parsed all three JSON examples and checked their
+references, four endpoint definitions and the existing fields of four
+invocations. Walked through eight route choices using the fixture IDs.
+The documentation generator and check verified 472 files, 232 notes and
+231 tree links. The graph, reading map, whitespace checks and 26 project
+documentation tests passed. No managed scheduler or live provider was
+exercised. Setup, module, configuration and usage guides still describe
+shipped behavior. No note, reading route or exported setting changed location.
+
+<a id="fix-0279"></a>
+
+## FIX-0279 — 2026-12-14 — Gate scheduler rollout on responsiveness and recovery
+
+**Status.** Design revision with selected direct-mode baselines.
+
+**Trigger.** The integration tester reported free cloud capacity alongside
+queued work, stranded operations after interruption, a project-to-public
+classification error, and an unsupported steer becoming a queued request.
+The fixed-batch benchmark alone cannot exercise all these conditions.
+
+**Source findings.** The workspace host counts invocations waiting on
+resources against its worker limit and checks conversation position before
+expiring the follower. The kernel and MCP broker can fence unrelated
+dispatch globally. Artifact storage verifies bytes by digest while the
+routing data gate reads classifications supplied in references. The
+workspace returns a steering fallback reason after accepting the queued
+message. The Exa schema caps queries at 500 characters. The ChatGPT Search
+tool schema uses a different limit contract.
+
+**Decision.** Require an unserved, safely fenced resident to yield to
+otherwise feasible work even at equal priority. Settle known-unsent expiry
+independently of conversation heads. Keep uncertain holds under the
+original owner, scope dispatch fences to what the OS can prove, and expose
+evidence-backed recovery through operator status. Verify scoped input
+provenance before routing and qualify staggered workloads with actual
+handoffs, maximum waits and accepted outputs. The managed CLI and SDK
+carry the pilot. Browser submission controls have a later adoption gate.
+
+**Principle.** Preserve [FIX-0183](#fix-0183), [FIX-0266](#fix-0266) and
+[FIX-0278](#fix-0278). Capacity, physical evidence, authority and input
+identity remain OS concerns. A free worker seat supplies no release
+evidence for a remote effect. Queue and output acceptance require both
+the original input revision and the intended outcome.
+
+**Checks and limits.** At `98b6925`, focused baseline tests returned
+four passes, two failures and three skips. The two- and three-worker
+cases showed cloud queued and cloud complete respectively before local
+release. The expiry failures left a linked follower queued and 64
+expired followers occupying admission after restart. The three MCP cases
+skipped because the optional dependency was unavailable. The documentation
+and graph checks, plan fixture syntax and 26 documentation tests passed.
+The reported live timings, uncertain MCP interruption and project-to-public
+send remain separate evidence or planned reproductions. No runtime code
+changed.
+
+<a id="fix-0280"></a>
+
+## FIX-0280 — 2026-12-15 — Specify the managed batch against the scheduler requirements
+
+**Status.** Design and direct-runner investigation only. No implementation changed.
+
+**Trigger.** The requirements at `bcd8d3d` extend the acceptance conditions
+in [FIX-0278](#fix-0278) and [FIX-0279](#fix-0279). A step-local limit
+cannot bound every child, and a process ranking rule alone cannot ensure
+that a blocked agent releases its worker or that another root gets a turn.
+
+**Cause and findings.** At `feature/mcp` revision `f89f403`, the general
+adapter creates step processes. The kernel tracks process recovery accounts
+and a run budget. Admission, charging and submission span multiple writes.
+The direct process driver finishes a normal return. Reusing those paths
+unchanged for managed suspension would lose the continuation contract.
+
+**Decision.** The 15 December revision of
+`docs/temporary/proposals/2026-11-19-scheduler-implementation.md` specifies
+the batch SDK, controller replacement, bounded submission, eligibility,
+objective accounting, operator receipts and a fixed comparison. It requires
+concurrent direct execution with policy absent and no loss of accepted routine
+objectives. The MCP companion separates the action window from the caller
+deadline and preserves principal identity across driver changes.
+
+**Independent review.** The implementation walkthrough and direct probes in
+`docs/temporary/investigations/2026-12-15-scheduler-plan-review.md`
+identified failed-original lookups after a successful retry, an overrun of
+a 1,400-token run budget to 1,800, a subscription flag missing on compaction
+helpers, legacy access outside kernel open and late graph task writes. The
+first revision also lacked an adequate controller state and reattachment
+contract. The revised plan requires one resolved outcome before graph
+delivery, certified bounds for hard ceilings, inherited account authority,
+mode-checked readers and commands, authoritative checkpoint consumption,
+lease and policy state recovery, and a feasibility check before reattachment.
+These are implementation requirements. The existing failures remain direct
+baseline evidence to recheck after the merge.
+
+**Principle.** Preserve [FIX-0183](#fix-0183). The scheduler requests process
+service. Application checkpoints and acceptance, OS dispatch and accounting,
+and provider execution remain independently owned.
+
+**Checks and limits.** On `f89f403`, ten offline checks passed across batch
+replay, general processes, admission, accounting, uncertainty, workspace
+concurrency and base installation. The two workspace expiry regressions in
+[FIX-0279](#fix-0279) failed again. The linked follower stayed queued and
+64 expired entries blocked new admission after restart. The optional MCP
+fixtures returned 30 passes, two expected failures (rejected cancellation
+and ambiguous Search POST) and one skipped live test. Five six-invocation
+direct batches with scheduler imports blocked completed and replayed without
+new calls. No live model use, managed execution or performance gain was
+measured. Setup, configuration, module and usage guides still describe
+shipped behavior. Added the review to the note tree, graph and reading map.
+The checklist was refreshed and read back in `.cache/polyinference/content.md`.
+All three JSON examples parsed. The documentation generator and check covered
+474 files, 234 notes and 233 links. The graph, reading map, whitespace and
+26 project documentation tests passed.
+
+<a id="fix-0281"></a>
+
+## FIX-0281 — 2026-12-15 — Close six scheduler requirements gaps before implementation
+
+**Status.** Independent requirements review and design corrections only.
+No implementation changed.
+
+**Trigger.** A fresh review of [FIX-0280](#fix-0280) against R1–R12
+found a counterexample to the proposed capacity rule. A flexible sibling
+could hide a younger pinned request and cost it its last route. The reviewer
+also found five missing integration contracts and recommended holding sign-off.
+
+**Cause and findings.** Sampling one PID per objective hid sibling constraints.
+One serial checkpoint could invalidate parallel SDK work. A classification
+alone cannot establish inherited egress permissions. UTC alone cannot prove
+a minimum wait. Broker pool names do not identify quota accounts. On
+`feature/mcp` at `f89f403`, a second kernel hit the coordinator lock before
+it could join a submission. The other risks concern the proposed design.
+
+**Decision.** The implementation guide now evaluates every ready sibling
+and counts distinct affected roots, gives SDK branches separate checkpoints
+and a single verified join, and intersects source restrictions on every use.
+The OS retains elapsed and UTC floors, settles probe rights explicitly,
+maps metered MCP exchanges to account ledgers and permits scoped read-only
+followers. The managed host isolates invalid rows, applies the Search gate
+after automatic selection and checks individual results in the paired trial.
+The MCP companion, pilot and task notes carry these decisions forward.
+
+**Principle.** Deduplicate fairness and loss counts at the objective boundary.
+Preserve each child's constraints, output and authority at the step boundary.
+An independent observer acquires no execution rights.
+
+**Checks and limits.** In nine one-root and 81 two-root routing cases,
+avoidable losses fell from one and three respectively to zero in the
+decision model. The reviewer passed seven direct checks using a 10 ms
+event-loop heartbeat after a normal run timed out at 45 seconds. The three
+JSON examples parsed. Current validators accepted the six proposed direct
+input shapes and the fixture lookups matched. No live provider, managed
+run or speedup was tested. See the second review in
+`docs/temporary/investigations/2026-12-15-scheduler-plan-review.md`.
+The checklist matched `.cache/polyinference/content.md`. Documentation
+generation and validation covered 474 files, 234 notes and 233 links.
+Graph, reading map, R1–R12 index, 15 section targets, table structure,
+whitespace and 26 documentation tests passed. Setup, usage, settings and
+module guides remain current for the unchanged runtime.
+
+<a id="fix-0282"></a>
+
+## FIX-0282 — 2026-12-15 — Specify the scheduler experience for a developer managing a batch
+
+**Status.** Usability review and proposal revision. No implementation changed.
+
+**Trigger.** The requirements audit in [FIX-0281](#fix-0281) left a practical
+question. How does someone with a long review in progress get a quick answer,
+understand the wait and correct a request without accidentally buying a turn?
+
+**Cause and observations.** On `feature/mcp` at `f89f403` a fresh reviewer
+used an isolated Chromium workspace with two workers. The question appeared
+queued while Cloud showed a free slot and zero waiters. A turn can wait
+before it has a process or an endpoint ticket. An old queue notice remained
+after the answer. Steer acknowledged an unsupported correction as a queued
+turn. See [FIX-0201](#fix-0201) and [FIX-0265](#fix-0265) for the separate
+views and submission model. The fixed batch in [FIX-0280](#fix-0280) also
+cannot accept a question the user thinks of mid-run.
+
+**Decision.** Update R3 to separate finish targets, new-request cutoffs and
+objective expiry. Update R11 to require a local preview, status and controls
+before process creation, and early access to individual results. The plan
+uses named priorities, exposes reserve use and keeps spending class fixed.
+The first pilot stays a fixed CLI and SDK batch. A later interactive host
+accepts bounded additions without extending the batch, preserves failed
+edits and asks before a steer becomes a separate request. Update the MCP,
+investment and task notes with the same scope.
+
+**Principle.** The user controls an objective. The application explains its
+current state and protects the user's input and intent. The OS verifies sends,
+permissions and releases. Keep [FIX-0183](#fix-0183) intact.
+
+**Checks and limits.** One live Codex Cloud answer and three scripted local
+operations settled in the review. The roughly 50-second answer time includes
+both queueing and generation. No managed comparison was run. Before the
+usability clarification, nine separate scripted workspace checks passed with
+loopback access after the sandboxed run timed out. They establish direct-mode
+behavior only. The review is recorded in
+`docs/temporary/investigations/2026-12-15-scheduler-plan-review.md`.
+The retained checklist matched `.cache/polyinference/content.md`. Generation
+and validation covered 474 files, 234 notes and 233 links. The graph, reading
+map, R1–R12 index, nine scenarios, 20 section links, JSON and tables,
+whitespace and 26 documentation tests passed. The shipped UI, module,
+configuration, setup and usage guides need no change.

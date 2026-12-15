@@ -11,10 +11,10 @@ objective counts once, when its result meets the application's acceptance
 criteria for the submitted inputs. A model reply, a successful tool call or a
 completed subtask can demonstrate progress without satisfying the objective.
 
-The first evaluation covers an opt-in batch of agents sharing one PolyInference
-OS coordinator through the CLI and SDK. Work may become ready at different
-times. The requirements cover model calls, MCP tools and ordinary program
-steps, including workflows that need no inference.
+The first evaluation covers an opt-in, fixed batch of agents sharing one
+PolyInference OS coordinator through the CLI and SDK. Work may become ready
+at different times. The requirements cover model calls, MCP tools and
+ordinary program steps, including workflows that need no inference.
 
 **Decision order.** Preserve permissions, execution integrity, mandatory quality
 and resource limits in every case. Within those constraints, favor important
@@ -52,8 +52,11 @@ burst, every still-eligible objective must make progress when capacity returns.
 
 ### R3. Respect time windows
 
-Distinguish the earliest permitted start, desired completion time and hard
-expiry. Allow preparation before opening and bounded advance reservations
+Distinguish the earliest start, desired finish, cutoff for new requests and
+hard expiry of the objective. A finish target guides priority. A send cutoff
+stops fresh requests and retries. Keep collecting earlier replies and allow
+their use under the original authority while the objective remains open.
+Allow preparation before an action window and bounded advance reservations
 for ready, time-critical work. Withdraw reservations when prerequisites fail.
 Expire unsent work even behind a blocked predecessor. Report a missed window
 without sending a replacement. A hard limit on when an external action takes
@@ -130,12 +133,22 @@ Fail safely when the source or permitted destination cannot be established.
 
 ### R11. Explain decisions and support intervention
 
-Show each objective's state, queue age, last meaningful progress, current
-blocker, next known wakeup and available recovery action. Explain priority,
-route selection, queue lengths, usage, cost and failure rates without exposing
-private inputs or credentials. Authorized operators can adjust future priority,
-request a pause, cancel queued work or reconcile an uncertain outcome.
-Distinguish a requested action from its confirmed result.
+Before submission, offer a preview that contacts no provider or tool.
+Show eligible models and destinations, unknown or unsupported limits,
+priority, permission to use reserved quota, spending class and time windows.
+Make clear what still needs verification at dispatch.
+
+Show every submitted objective in one authorized view, including requests
+that have no process yet. Explain the current blocker, whether anything
+was sent, queue age, time spent eligible, last meaningful progress, next
+known event and safe actions. Make each authorized result available as it
+finishes. Current state must supersede old queue messages. Explain priority
+and route decisions. Keep queue lengths, usage, cost and failure rates
+available in details without exposing private inputs or credentials.
+
+Authorized operators can adjust future priority, request a pause, cancel
+queued work or reconcile an uncertain outcome. Distinguish requested actions
+from confirmed results and show what remains in flight.
 
 ### R12. Keep scheduling optional and replaceable
 
@@ -157,14 +170,14 @@ so a model change cannot account for an apparent scheduling gain.
 | Test | Required outcome |
 | --- | --- |
 | Contested workload · R1–R3 | At least one additional objective passes acceptance by its deadline, with no decrease in accepted routine objectives in the comparison workload. All mandatory checks pass. |
-| Timed action · R3, R9 | Verify no early or expired submissions. When a reply arrives after expiry, preserve the original outcome and confirm the action occurred at most once at the destination. |
+| Timed action · R3, R9 | Verify no early or expired submissions. When a reply arrives after expiry, distinguish a closed send window from an expired objective, preserve the original outcome and confirm the action occurred at most once at the destination. |
 | Independent demand · R1, R6 | With two workers, one occupied local GPU and a second local request waiting, an independent cloud question returns an accepted answer before the GPU is released. Repeat with a blocked MCP tool and an available model. |
 | Fairness and overload · R2, R3, R8 | A workflow with many children cannot monopolize service. Expired unsent requests free queue space even after restart. Once a finite burst drains, no eligible objective remains stranded. |
 | Model and budget integrity · R4, R5 | A flexible request leaves the only eligible model available to a pinned request when another permitted route is free. No unauthorized substitution, duplicate charge or dispatch above an enforceable limit occurs, including across resets and retries. |
 | Objective budget · R5, R8 | Split one objective into multiple steps and retry one step. Verify every attempt counts toward the same objective limit after restart and an independent objective can still use its remaining allowance. |
 | Interruption and recovery · R7–R9 | Pause routine work, serve urgent work and resume after restart. Lose a tool reply after an external write. Verify one action at the tool, an accepted resumed result, independent progress and a visible recovery path for conflicting work. |
 | Input integrity · R6, R10 | Concurrent workspaces using identically named files receive results for their own accepted revisions. Public-only destinations receive zero protected content, including derived text. |
-| Control and compatibility · R11, R12 | Operators can explain and act on blocked work. The system distinguishes pending and confirmed actions. Existing direct execution and supported MCP behavior pass their regression checks. |
+| Control and compatibility · R11, R12 | Preview without external calls. Explain a blocked request and act on it before a process exists. Retrieve a completed answer while another objective waits. Show pending and confirmed actions distinctly. Existing direct execution and supported MCP behavior pass their regression checks. |
 
 ### Measures to report
 
@@ -181,11 +194,25 @@ cannot conceal losses in the other.
 | Reliability | Accepted resumptions out of all interrupted objectives, failure and expiry counts, duplicate actions, unresolved operations and their remaining holds. |
 | Utilization and overhead | Busy and avoidably idle time by resource, scheduling time and delay from resource availability to actual dispatch. |
 
+## Follow-on requirements for interactive use
+
+These apply when opening a batch to later submissions or enabling browser
+controls. They do not gate the fixed-batch comparison.
+
+* Let an authorized user add a bounded request to a running batch, such as
+  a quick question during a long review. Preserve existing commitments,
+  limits and deadlines. Give an explicit receipt or rejection.
+* Distinguish correcting unsent work, steering a running request, continuing
+  from its answer and starting independently. Show which version ran. Keep
+  an unapplied draft and require explicit consent before turning a correction
+  into another request that could incur cost.
+
 ## Outside the first evaluation
 
-Defer continuous agent hosting, recurring jobs, distributed coordination and
-browser controls. Collect evidence before introducing quota forecasts, weekly
-pacing, predicted job lengths, learned routing, automatic reasoning-effort
-changes or cache-based placement. Provider-level hardware management and
-mid-generation migration require separate capabilities. No service-time
-guarantee applies under sustained overload or permanent provider failure.
+Defer interactive submission, browser controls, continuous agent hosting,
+recurring jobs and distributed coordination. Collect evidence before
+introducing quota forecasts, weekly pacing, predicted job lengths, learned
+routing, automatic reasoning-effort changes or cache-based placement.
+Provider-level hardware management and mid-generation migration require
+separate capabilities. No service-time guarantee applies under sustained
+overload or permanent provider failure.

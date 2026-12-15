@@ -29,7 +29,8 @@ Reserved for future modules: `#8E7047` (bronze) and `#7EAB29` (lime).
 | ChatGPT Search MCP setup | `path:"docs/guides/chatgpt-search-mcp-setup.md"` |
 | Scheduler implementation and MCP contract | `path:"docs/temporary/proposals/" file:(scheduler-implementation OR scheduler-mcp-contract)` |
 | Scheduler pilot investment plan | `file:2026-12-01-scheduler-executive-plan` |
-| Scheduler engineering reviews | `file:2026-12-01-scheduler-plan-review` |
+| Scheduler engineering reviews | `file:scheduler-plan-review` |
+| Scheduler design requirements | `file:2026-12-15-scheduler-design-requirements` |
 | Queue selection implementation guide | `file:2026-11-19-scheduler-queue-selection` |
 | Scheduler designs and audit | `path:"docs/temporary/" file:scheduler` |
 | MCP module and setup | `path:"docs/modules/mcp.md"` |

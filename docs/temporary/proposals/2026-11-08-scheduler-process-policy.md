@@ -2,6 +2,8 @@
 
 ## Part 2 — Standalone scheduler design
 
+**15 December pilot.** Use the implementation guide (`2026-11-19-scheduler-implementation.md`) for the exact critical interval, root turns, aging clock and preemption thresholds. The examples below explain the original policy. A blocked, unserved resident may yield even to an equal or lower priority contender. An application-approved checkpoint may also detach a wait while the OS keeps every physical hold.
+
 ### 2.1 User contract and authority boundary
 
 The scheduler answers only this question for each **individual OS process**:
@@ -16,7 +18,7 @@ Read-only observation supports those decisions; it does not add resource powers.
 | Original deadlines/expiry | Observe the OS-issued cutoff. A desired completion target may inform ranking but cannot extend that cutoff. |
 | Root objective/parent identity | Group related processes for fair admission without confusing objective identity with recovery budget lineage. Each decision still names one process. |
 | Read-only OS facts | Ready/running/resource-waiting/draining/suspended status, blockers, service observations, supported preemption and actual acknowledgements. |
-| Fidelity | Future scheduler preference only; existing application/OS hard constraints remain binding. The scheduler cannot change execution distribution or model quality. |
+| Model selection | Specific model, Model set or Auto (default) restrict the OS routes for a fresh step. The scheduler observes feasibility and cannot choose or widen the selection. |
 
 The launcher/user owns preference values, program submission, grants, limits and
 configured resource ceilings. Suggested P/T defaults remain 2/2, with strict
@@ -59,7 +61,7 @@ for actual concurrent resource distribution.
 
 ### 2.3 Order process admission by importance, time sensitivity and aging
 
-The later queue implementation handoff in `docs/temporary/proposals/2026-11-19-scheduler-queue-selection.md` supersedes the illustrative score below for its managed profile. Time sensitivity orders service and the OS distributes permitted quality by importance.
+For the batch pilot follow the 14 December revision of `docs/temporary/proposals/2026-11-19-scheduler-implementation.md`. Its service order supersedes both the illustrative score below and the November queue handoff. Importance influences process priority and the subscription precaution threshold. It cannot change the permitted models.
 
 Earlier illustrative starting ranking:
 
@@ -212,7 +214,7 @@ supports that transition.
 | B: process policy | Standalone scheduler: individual-process ranking, objective fairness, durable waiting/preemption decisions and explanations. | Deterministic replay issues only the three process decisions; no resource ledger writes, new provider intents or task creation. |
 | C: launch/application integration | Launcher/app/OS: register independent processes, propagate authorized preferences, show policy wait versus OS resource wait, preserve protected progress and managed provider ownership. | Child admission is explicit; UI exit cannot kill shared work; same-checkout objectives serialize; acceptance remains agent-owned. |
 | D: optional OS allocation/preemption extensions | OS/adapters: explicitly authorized dynamic resource allocation or verified provider checkpoint support. | The scheduler interface remains process-only; adapter receipts prove actual release, compatible continuation and preserved effects. Unsupported endpoints retain cooperative drain. |
-| Future: fidelity | Separately design any new preference and compliance behavior. | No model/effort/harness/distribution change can be commanded by the V1 scheduler. |
+| Model selection | Test exact, named and custom sets and default Auto against the same queue. | Only the OS selects a route within frozen permissions. Enforce distribution and harness constraints on every attempt. |
 
 Before live qualification, deterministic traces should compare process policy with
 a FIFO process baseline under the same **OS resource policy**, arrivals, authority

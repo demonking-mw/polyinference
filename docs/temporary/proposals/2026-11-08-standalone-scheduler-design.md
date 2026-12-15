@@ -44,15 +44,14 @@ independently manages a shared resource broker across all managed runs and all
 their operations. Start with cooperative process preemption at safe boundaries.
 Only the OS may use an adapter's verified interruption/checkpoint capability.
 
-The November 19 queue handoff below specifies a later, separately negotiated managed profile. It assigns quality ranking to the OS allocator and retains strict fidelity as a hard constraint.
-
-**Original V1 fidelity scope.** Version 1 does not optimize fidelity or change model
-quality, reasoning effort, execution distribution or harness to improve a score.
-PolyInference currently defines fidelity as adherence to a declared execution
-distribution, independently of model quality. Existing hard distribution, data,
-capability and cloud-only constraints still apply. A future fidelity preference
-can be displayed as inactive metadata; an unsupported *required* fidelity policy
-must be rejected. See the agent design (`design-docs/langgraph-agent/README.md#7-distribution-and-fidelity`).
+**14 December pilot decision.** Each program selects a specific model, a
+supplied or custom model set, or Auto (default). The application qualifies
+models for each phase. The OS chooses a permitted route for a fresh step
+using current capacity. The scheduler continues to rank processes only.
+Keep `DistributionPolicy.fidelity` for declared execution distribution and
+enforce placement, data and harness rules independently. The earlier queue
+handoff’s model quality ranking is superseded. Training or invoking a learned
+router is outside the pilot.
 
 
 - [Scheduler design requirements](2026-12-15-scheduler-design-requirements.md) — Twelve must-haves, ownership boundaries and acceptance tests for the scheduler sprint.
@@ -61,4 +60,4 @@ must be rejected. See the agent design (`design-docs/langgraph-agent/README.md#7
 - [Scheduler kickoff questions](../investigations/2026-11-19-scheduler-kickoff.md)
 - [Implement work-conserving queue selection and bounded waiting](2026-11-19-scheduler-queue-selection.md)
 
-The November 19 [scheduler implementation guide](2026-11-19-scheduler-implementation.md) resolves the kickoff questions for the post-MCP build, including quality tolerance and the single-kernel release scope.
+The [scheduler implementation guide](2026-11-19-scheduler-implementation.md) governs the post-MCP build. Its 15 December revision maps the requirements to the batch SDK, process controls, account gates, recovery and pilot tests. Use it over the earlier policy sketches. Prove the direct concurrent runner works with the policy package removed.

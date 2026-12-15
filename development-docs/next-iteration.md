@@ -60,11 +60,22 @@ automatically admit children. A run decision is eligibility; the OS can still
 report a resource wait. A preemption request is pending until the OS establishes
 a safe continuation and actual retained/released resources.
 
-The OS owns resource distribution, authorized routing, capacity and every applicable
-quota/rate gate. Five-hour/weekly Codex windows remain planning examples, not verified
-entitlements. Optional placement and pacing research is OS-owned, independently
-of process scheduling. Fidelity optimization remains future work; current hard
-constraints, grants, budgets/deadlines, protected progress and unknown holds remain.
+The OS owns resource distribution, authorized routing and all quota gates.
+Five-hour and weekly windows are planning examples. Programs select one exact
+model, a supplied or custom model set, or Auto (default). For this pilot Auto
+uses the deterministic capacity rule in the scheduler implementation plan.
+Each candidate must account for every ready sibling. Count affected objectives
+once. Keep tool and inference quotas together when a verified account is shared.
+The 15 December pilot uses a fixed batch in the CLI and SDK. Show effective
+choices before submission, explain waits before process creation and expose
+answers as they finish. Separate finish targets from new-request cutoffs.
+Keep bounded additions to a live batch and explicit browser corrections in
+the interactive follow-on. Prove that the original
+concurrent runner works without the policy package. Test objective-wide limits,
+finite-burst fairness and isolated recovery before comparing on-time accepted
+objectives with fixed models and no loss of accepted routine work.
+Training and learned routing are outside scope. Keep distribution constraints,
+grants, budgets, deadlines, protected progress and unknown holds intact.
 
 <a id="shared-agent-support-library"></a>
 ## Shared agent support library — deferred on 2026-10-20

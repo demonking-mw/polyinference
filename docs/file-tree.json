@@ -1320,6 +1320,12 @@
                         "title": "Scheduler engineering review",
                         "doc": "docs/temporary/investigations/2026-12-01-scheduler-plan-review.md",
                         "files": []
+                      },
+                      {
+                        "id": "scheduler-review-20261215",
+                        "title": "Scheduler implementation review against feature/mcp",
+                        "doc": "docs/temporary/investigations/2026-12-15-scheduler-plan-review.md",
+                        "files": []
                       }
                     ]
                   },
