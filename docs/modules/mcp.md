@@ -54,6 +54,22 @@ ends the tool call before submission and opens the dedicated login window
 when a graphical session is available. The caller can submit a new query
 after sign-in.
 
+The private account receipt stays `prepared` during Chrome attachment,
+session and model checks, and request preparation. The browser returns a
+handle to a function that can submit the conversation. The worker checks the
+exact prepared entry, owner, disconnect flag and original deadline before
+committing `send_intent` and invoking it. An unsent failure and that commit
+compete under the same ledger write lock. Only verified settlement releases
+the owner. After intent, even a POST 503 can represent an accepted message.
+Missing or mismatched read-back keeps the hold.
+
+For an interrupted worker, explicit Search reconciliation can atomically
+close a matching, still-prepared entry and prevent a late submission. It
+cannot convert a send intent into evidence of failure. Search source is
+pinned per journal. Use the original build for prior state and fresh state
+for a changed adapter. The boundary tests in `tests/test_ui_workspace_browser.py`
+count conversation requests and inspect the receipt at each browser stage.
+
 After the caller explicitly selects ChatGPT Search, the peer passes the exact
 query to the saved-profile browser request. It does not add a second
 per-prompt approval hook, matching the standalone CLI workflow. Enrollment,
@@ -79,7 +95,7 @@ possible browser Send retains the owner and the broker hold until verified
 settlement. Search uses the original caller's deadline through queueing,
 discovery, setup, Send and reply. Use
 `polyinference search reconcile CONFIG OPERATION_ID` with the effective
-run configuration to import exact proof already in the private ledger.
+run configuration to close a matching prepared request or import its terminal receipt.
 
 From the standard install run `python examples/builtin_web_search.py "Python zip strict documentation"`.
 This sends a public query to hosted Exa using MCP and prints up to five

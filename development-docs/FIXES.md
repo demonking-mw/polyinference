@@ -300,6 +300,7 @@ not cover the later provider's enclosing-repository trigger.
 | [FIX-0273](#fix-0273) | 2026-12-24 | Enforce project classification for workspace tools and MCP egress |
 | [FIX-0274](#fix-0274) | 2026-12-24 | Ignore disabled command grants when classifying MCP requests |
 | [FIX-0275](#fix-0275) | 2026-12-24 | Drain workspace turns and reconcile stopped inference offline |
+| [FIX-0276](#fix-0276) | 2026-12-24 | Release the Search account after verified setup failure |
 
 
 ## Entry template
@@ -12781,3 +12782,37 @@ and a cross-provider follower. The operator must establish actual termination.
 The paired verification log in
 `docs/temporary/investigations/2026-12-24-mcp-engineering.md` records further
 checks and limitations as they complete.
+
+<a id="fix-0276"></a>
+
+## FIX-0276 — 2026-12-24 — Release the Search account after verified setup failure
+
+Status: implemented for #24 from [FIX-0272](#fix-0272). Preserves
+the sign-in flow from [FIX-0271](#fix-0271).
+
+### Symptom and owning cause
+
+Unexpected setup errors left a prepared receipt without a verified outcome.
+The Search peer also authorized submission before it checked the browser
+session. A network or JSON error then looked like a lost conversation reply.
+The shared account and the broker both remained occupied.
+
+### Implementation and design principle
+
+Keep preparation and submission separate. A browser function retains the
+credentials and submission until the worker commits intent under the original
+owner and deadline. A bounded setup failure can close only that exact prepared
+entry. Explicit reconciliation can fence a delayed worker in the same state.
+Neither can overwrite send intent. A POST failure, including HTTP 503, cannot
+establish that no message was created. Require matching read-back after intent.
+Keep the original program pins. Older journals need their matching build.
+
+### Checks and limits
+
+The original GitHub fixture now frees the account for both inputs. The focused
+suite passed 35 cases with the signed-in test skipped. Intercepted Chromium
+covered attachment, session, models, setup, POST and read-back. Tests exercised
+rollback, deadline, disconnect, late submission, another journal and replay.
+See `docs/temporary/investigations/2026-12-24-mcp-engineering.md` for results.
+The wider proposal in `docs/temporary/proposals/2026-12-24-search-recovery.md`
+is outside this implementation.

@@ -245,8 +245,7 @@ _RUN_CHAT = r"""async (args) => {
     const sessionResponse=await fetchSessionWithBackoff();
     if (!sessionResponse || !sessionResponse.ok) return fail("session_request_failed");
     session=await sessionResponse.json();
-  } catch (error) {
-    if (!args.sessionOnly) throw error;
+  } catch {
     return fail("session_request_failed");
   }
   const accessToken=[session?.accessToken, session?.access_token].find(token=>typeof token==="string"&&token.trim());
@@ -300,40 +299,45 @@ _RUN_CHAT = r"""async (args) => {
 
   await pause();
   if (performance.now() >= stopAt || Date.now() >= (args.cutoffMs ?? Infinity)) return fail("deadline");
-  const postResponse=await fetch("/backend-api/conversation",{
-    method:"POST",credentials:"include",headers:postHeaders,body:JSON.stringify(payload)});
-  out.post_status=postResponse.status;
-  const streamText=await postResponse.text();
-  out.stream_event_count=(streamText.match(/^data: /gm)||[]).length;
-  if (!postResponse.ok) return fail("post_request_failed");
-  for (const line of streamText.split(/\r?\n/)) {
-    if (!line.startsWith("data: ")) continue;
-    const eventText=line.slice(6).trim(); if (!eventText||eventText==="[DONE]") continue;
-    try { const event=JSON.parse(eventText);
-      if (!out.conversation_id&&typeof event.conversation_id==="string") out.conversation_id=event.conversation_id;
-      if (!out.conversation_id&&event.conversation&&typeof event.conversation.id==="string")
-        out.conversation_id=event.conversation.id;
-    } catch (_) {}
-  }
-  if (!out.conversation_id) return fail("conversation_id_missing");
-
-  await pause();
-  const afterResponse=await fetch("/backend-api/conversation/"+encodeURIComponent(out.conversation_id),{
-    credentials:"include",headers:authHeaders});
-  out.after_detail_status=afterResponse.status;
-  if (!afterResponse.ok) return fail("verification_request_failed");
-  const after=await afterResponse.json();
-  for (const node of Object.values(after.mapping||{})) {
-    const message=node&&node.message; if (!message) continue;
-    if (message.id===messageId) out.posted_user_found=true;
-    if ((message.author||{}).role==="assistant") {
-      const parts=((message.content||{}).parts||[]);
-      const text=Array.isArray(parts)?parts.filter((part)=>typeof part==="string").join("\n").trim():"";
-      if (text) out.assistant_tail_text=text;
+  // Keep credentials in this page. Only the worker can invoke the returned
+  // function, after committing send_intent for this exact account owner.
+  return async () => {
+    if (performance.now() >= stopAt || Date.now() >= (args.cutoffMs ?? Infinity)) return fail("deadline");
+    const postResponse=await fetch("/backend-api/conversation",{
+      method:"POST",credentials:"include",headers:postHeaders,body:JSON.stringify(payload)});
+    out.post_status=postResponse.status;
+    const streamText=await postResponse.text();
+    out.stream_event_count=(streamText.match(/^data: /gm)||[]).length;
+    if (!postResponse.ok) return fail("post_request_failed");
+    for (const line of streamText.split(/\r?\n/)) {
+      if (!line.startsWith("data: ")) continue;
+      const eventText=line.slice(6).trim(); if (!eventText||eventText==="[DONE]") continue;
+      try { const event=JSON.parse(eventText);
+        if (!out.conversation_id&&typeof event.conversation_id==="string") out.conversation_id=event.conversation_id;
+        if (!out.conversation_id&&event.conversation&&typeof event.conversation.id==="string")
+          out.conversation_id=event.conversation.id;
+      } catch (_) {}
     }
-  }
-  out.ok=postResponse.ok&&out.posted_user_found;
-  return out;
+    if (!out.conversation_id) return fail("conversation_id_missing");
+
+    await pause();
+    const afterResponse=await fetch("/backend-api/conversation/"+encodeURIComponent(out.conversation_id),{
+      credentials:"include",headers:authHeaders});
+    out.after_detail_status=afterResponse.status;
+    if (!afterResponse.ok) return fail("verification_request_failed");
+    const after=await afterResponse.json();
+    for (const node of Object.values(after.mapping||{})) {
+      const message=node&&node.message; if (!message) continue;
+      if (message.id===messageId) out.posted_user_found=true;
+      if ((message.author||{}).role==="assistant") {
+        const parts=((message.content||{}).parts||[]);
+        const text=Array.isArray(parts)?parts.filter((part)=>typeof part==="string").join("\n").trim():"";
+        if (text) out.assistant_tail_text=text;
+      }
+    }
+    out.ok=postResponse.ok&&out.posted_user_found;
+    return out;
+  };
 }"""
 
 
@@ -358,8 +362,12 @@ def check_browser_session(directory):
 class FixtureTurn:
     def __init__(self, fixture, message):
         self.fixture, self.message = fixture, message
-        if fixture.get("before_send"):
-            raise BeforeSend(fixture["before_send"])
+
+    def prepare(self):
+        if self.fixture.get("before_send"):
+            raise BeforeSend(self.fixture["before_send"])
+        if not self.fixture.get("unresolved") and not isinstance(self.fixture.get("result"), dict):
+            raise BeforeSend("browser_unavailable")
 
     def submit_and_observe(self):
         if self.fixture.get("unresolved"):
@@ -372,13 +380,17 @@ class BrowserTurn:
         self.page, self.message = page, message
         self.deadline = deadline
 
-    def submit_and_observe(self):
+    def prepare(self):
         args = {"message": self.message, "timezone": "America/Toronto",
                 "timezoneOffsetMin": 300, "requestDelayMs": 1500, "model": INSTANT_MODEL}
         if self.deadline is not None:
             args.update(remainingMs=self.deadline.remaining() * 1000,
                         cutoffMs=self.deadline.cutoff.timestamp() * 1000)
-        return self.page.evaluate(_RUN_CHAT, args)
+        self.turn = self.page.evaluate_handle(_RUN_CHAT, args)
+        return self.turn.evaluate("turn => typeof turn === 'function' ? null : turn")
+
+    def submit_and_observe(self):
+        return self.turn.evaluate("submit => submit()")
 
 
 @contextmanager

@@ -104,14 +104,115 @@ def test_chatgpt_search_sends_instant_model(browser, instant_available):
     try:
         page.route("**/*", handle)
         page.goto(ORIGIN + "/")
-        result = page.evaluate(_RUN_CHAT, {"message": "Fixture", "model": INSTANT_MODEL})
+        turn = page.evaluate_handle(_RUN_CHAT, {"message": "Fixture", "model": INSTANT_MODEL})
+        assert not submissions
         if instant_available:
+            result = turn.evaluate("submit => submit()")
             assert result["model"] == INSTANT_MODEL
             submission, = submissions
             assert submission["model"] == submission["model_slug"] == submission["requested_default_model"] == INSTANT_MODEL
         else:
+            result = turn.json_value()
             assert result["code"] == "models_unavailable"
             assert not submissions
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("fault", [
+    "attach", "session-html", "session-abort", "models", "prepare", "finalize",
+    "post-abort", "post-503", "wrong-message", "verified",
+])
+def test_search_conversation_boundary(tmp_path, monkeypatch, browser, fault):
+    import json
+    from contextlib import contextmanager
+    from datetime import timedelta
+    from types import SimpleNamespace
+
+    from polyinference.chatgpt_search import __main__ as peer
+    from polyinference.chatgpt_search import browser as chrome
+    from polyinference.chatgpt_search.ledger import SearchLedger
+    from polyinference.primitives import now
+
+    enrollment = tmp_path / "private"
+    enrollment.mkdir(mode=0o700)
+    path = enrollment / "enrollment.json"
+    path.write_text(json.dumps({"version": 1, "mode": "fixture", "identity": "test"}))
+    path.chmod(0o600)
+    ledger = SearchLedger(enrollment)
+    key = "a" * 64
+    args = {"query": "Weather", "write_key": key}
+    row = {"external_write_key": key, "operation_id": "op", "intent_fingerprint": "intent",
+           "owner_generation": 1, "principal": ledger.principal,
+           "cutoff": (now() + timedelta(seconds=30)).isoformat(), "state": "uncertain"}
+    assert ledger.claim(SimpleNamespace(namespace="test", generation=1), row, args)
+    page = browser.new_page()
+    requests, posts = [], []
+
+    def handle(route):
+        path = urlsplit(route.request.url).path
+        stage = path.rsplit("/", 1)[-1]
+        requests.append((stage, ledger.peer_entry(key, args)["state"]))
+        if path == "/":
+            route.fulfill(status=200, content_type="text/html", body="")
+        elif fault in {stage, stage + "-html"}:
+            route.fulfill(status=200, content_type="text/html", body="<html>bad response</html>")
+        elif stage == "session":
+            if fault == "session-abort":
+                route.abort()
+            else:
+                route.fulfill(json={"accessToken": "private-token"})
+        elif stage == "models":
+            route.fulfill(json={"models": [{"slug": chrome.INSTANT_MODEL}]})
+        elif stage in {"prepare", "finalize"}:
+            route.fulfill(json={})
+        elif path == "/backend-api/conversation":
+            posts.append(route.request.post_data_json["messages"][0]["id"])
+            if fault == "post-abort":
+                route.abort()
+            elif fault == "post-503":
+                route.fulfill(status=503)
+            else:
+                route.fulfill(body='data: {"conversation_id":"test"}\n')
+        elif path == "/backend-api/conversation/test":
+            route.fulfill(json={"mapping": {
+                "one": {"message": {"id": "wrong" if fault == "wrong-message" else posts[0]}},
+                "two": {"message": {"author": {"role": "assistant"}, "content": {"parts": ["Answer"]}}},
+            }})
+        else:
+            route.abort()
+
+    @contextmanager
+    def open_turn(_ledger, message, deadline):
+        if fault == "attach":
+            raise RuntimeError("private-token")
+        page.route("**/*", handle)
+        page.goto(chrome.ORIGIN + "/")
+        fast = SimpleNamespace(evaluate_handle=lambda script, args: page.evaluate_handle(
+            script, {**args, "requestDelayMs": 0}))
+        yield chrome.BrowserTurn(fast, message, deadline)
+
+    monkeypatch.setattr(chrome, "open_turn", open_turn)
+    try:
+        outcome = peer.search(enrollment, args)
+        assert peer.search(enrollment, args) == outcome
+        assert "private-token" not in json.dumps(ledger.peer_entry(key, args))
+        assert all(state == ("send_intent" if stage in {"conversation", "test"} else "prepared")
+                   for stage, state in requests)
+        verdict = ledger.verify_reply(row, {"text": [], "structured": outcome})
+        if fault in {"post-abort", "post-503", "wrong-message"}:
+            assert len(posts) == 1 and verdict is None
+            assert ledger.verify_evidence(row, {"lookup": "local_terminal_receipt"}) is None
+            assert not ledger.available()
+        else:
+            if fault == "verified":
+                assert len(posts) == 1 and verdict["result"]["structured"]["answer"] == "Answer"
+            else:
+                assert not posts and verdict["effects"] == "none" and outcome["code"]
+                stage = fault.split("-")[0]
+                assert (requests[-1][0] if requests else "attach") == stage
+            ledger.settled(row)
+            assert ledger.available()
     finally:
         page.close()
 

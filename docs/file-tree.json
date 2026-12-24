@@ -1268,6 +1268,12 @@
                 "files": []
               },
               {
+                "id": "search-recovery-20261224",
+                "title": "Search recovery across workspaces",
+                "doc": "docs/temporary/proposals/2026-12-24-search-recovery.md",
+                "files": []
+              },
+              {
                 "id": "standalone-scheduler-design-20261108",
                 "title": "Process-only scheduler and OS resource distribution (proposed)",
                 "doc": "docs/temporary/proposals/2026-11-08-standalone-scheduler-design.md",

@@ -12,6 +12,12 @@ from ..primitives import canonical, digest
 from ..runtime.mcp_deadline import MCPDeadline
 from .protocol import prompt
 
+PRE_SEND_ERRORS = frozenset({
+    "login_required", "browser_unavailable", "session_request_failed", "no_access_token",
+    "models_request_failed", "models_unavailable", "prepare_request_failed",
+    "finalize_request_failed", "deadline", "invalid_query",
+})
+
 
 class SearchLedger:
     public_schema = PUBLIC_SCHEMA
@@ -154,13 +160,18 @@ class SearchLedger:
                 raise ValueError("Unknown or changed search dispatch")
             return entry
 
-    def begin_send(self, key, deadline=None):
+    def _owned_preparation(self, db, key, expected):
+        entry = self._get(db, key)
+        if (not entry or entry != expected or entry["state"] != "prepared"
+                or entry["principal"] != self.principal
+                or db.execute("SELECT key FROM owner").fetchone() != (key,)):
+            raise ValueError("Search lost its prepared account owner")
+        return entry
+
+    def begin_send(self, key, expected):
         with self.connection(write=True) as db:
-            entry = self._get(db, key)
-            owner = db.execute("SELECT key FROM owner").fetchone()
-            if owner != (key,) or entry["state"] != "prepared":
-                raise ValueError("Search lost its account owner")
-            if self.disconnected() or not (deadline or MCPDeadline.load(entry)).remaining():
+            entry = self._owned_preparation(db, key, expected)
+            if self.disconnected() or not MCPDeadline.load(entry).remaining():
                 return False
             self._put(db, key, {**entry, "state": "send_intent"})
             return True
@@ -175,32 +186,35 @@ class SearchLedger:
                 "posted_user_found": False, "assistant_tail_text": "",
                 "conversation_id": None, "code": code}
 
-    def terminal(self, key, *, proof=None, code=None):
+    def fail_prepared(self, key, expected, code, details=None):
+        """Compete with begin_send under the same write lock. Never infer a stop from an exception."""
+        result = self._empty_result(code if isinstance(code, str) and code in PRE_SEND_ERRORS else "browser_unavailable")
+        if details:
+            for field in ("session_status", "models_status", "prepare_status", "finalize_status"):
+                status = details.get(field)
+                if type(status) is int and 100 <= status <= 599:
+                    result[field] = status
+        with self.connection(write=True) as db:
+            entry = self._owned_preparation(db, key, expected)
+            return self._record_terminal(db, key, entry, result)
+
+    def terminal(self, key, *, proof):
         with self.connection(write=True) as db:
             entry = self._get(db, key)
             if entry.get("outcome"):
                 return entry["outcome"]
-            if proof is None:
-                if entry["state"] != "prepared":
-                    raise ValueError("Possible Send requires terminal proof")
-                result = self._empty_result(code)
-            else:
-                if entry["state"] != "send_intent":
-                    raise ValueError("Missing exact turn proof")
-                result = dict(proof)
-                result["ok"] = result.get("post_status") == 200 and result.get("posted_user_found") is True
-                if result["ok"]:
-                    result["code"] = None
-                elif result.get("post_status") == 200:
-                    raise ValueError("Successful Send without matching read-back is unresolved")
-                else:
-                    result["code"] = result.get("code") or code or "send_unresolved"
-            receipt = digest(canonical([key, entry["intent"], result]))[7:]
-            outcome = {"receipt_id": receipt, **result}
-            self._put(db, key, {**entry, "state": "terminal", "outcome": outcome,
-                               "proof": proof and {"conversation_id": proof.get("conversation_id"),
-                                                    "posted_user_found": proof.get("posted_user_found")}})
-            return outcome
+            if (entry["state"] != "send_intent" or proof.get("post_status") != 200
+                    or proof.get("after_detail_status") != 200 or proof.get("posted_user_found") is not True):
+                raise ValueError("Possible Send without matching read-back is unresolved")
+            return self._record_terminal(db, key, entry, {**proof, "ok": True, "code": None})
+
+    def _record_terminal(self, db, key, entry, result):
+        receipt = digest(canonical([key, entry["intent"], result]))[7:]
+        outcome = {**result, "receipt_id": receipt}
+        proof = ({"conversation_id": result["conversation_id"], "posted_user_found": True}
+                 if result["ok"] else None)
+        self._put(db, key, {**entry, "state": "terminal", "outcome": outcome, "proof": proof})
+        return outcome
 
     @staticmethod
     def validate_result(payload):
@@ -232,4 +246,16 @@ class SearchLedger:
 
     def verify_evidence(self, row, evidence):
         if evidence == {"lookup": "local_terminal_receipt"}:
+            # A worker can die before writing its failure receipt. Fence it
+            # atomically before certifying that it can never submit this turn.
+            if row["state"] == "uncertain":
+                key = row["external_write_key"]
+                with self.connection() as db:
+                    entry = self._get(db, key)
+                if entry and entry["state"] == "prepared" and self._matches(entry, row):
+                    try:
+                        self.fail_prepared(key, entry, "browser_unavailable")
+                    except ValueError:
+                        # Another worker won the transition. Only a terminal receipt can settle it.
+                        pass
             return self._verdict(row)

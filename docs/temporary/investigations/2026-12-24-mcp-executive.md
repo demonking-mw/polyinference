@@ -56,6 +56,28 @@ The five-second shutdown window can expire while a model is still working. The w
 
 **[#24 · A failed Search setup can lock the account](https://github.com/demonking-mw/polyinference/issues/24)**
 
+**#24 implemented · 24 December, before testing.** Failure during setup now produces a verified unsent receipt. Chrome waits for the account and deadline check before submitting. Offline reconciliation can prevent a still-prepared worker from sending. A possible POST without matching read-back keeps the hold. The original findings below predate this change.
+
+The broader proposal is in `docs/temporary/proposals/2026-12-24-search-recovery.md`. Existing Search journals retain their original adapter pins.
+
+**#24 implementation checks**
+- Focused checks passed 35 cases. The signed-in Search test was skipped.
+- Chromium sent zero conversations on attach, session, model, preparation and finalization failures. Verified success sent one.
+- Lost replies, HTTP 503 and wrong message IDs retained holds. Recovery, expiry, disconnect and commit rollback prevented late sends.
+- Ruff, whitespace and saved project checklist checks passed.
+- Original GitHub repro passed. Both control and broken JSON ended terminal with the account free.
+- Upgrade check confirmed that a journal with the 7336384 Search pin rejects the new adapter and reopens with its original pin.
+- Documentation generation, graph and whitespace checks passed. Guide length advisories remain.
+- Wider suite passed 132 cases. Four known expected failures. Signed-in Search and two optional Everything cases skipped.
+- Chromium retry passed. The same account worked in the original workspace and a second journal. Restart replayed neither search.
+- Live Sol (13,767 tokens) hit broken Search setup. Live Strata answered 8 (275 tokens). Chromium and CLI showed no holds across restart.
+- Worker crash before intent passed. The UI recovery command closed the prepared entry and the queued chat ran once on restart.
+- Worker crash after intent passed. Offline recovery refused release. Restart retained the owner and queued chat without replay.
+- Chromium suite passed 27 cases. Existing expected failures cover attachment replacement, history paging, Search cleanup attribution and busy-ledger contention.
+- Two overlapping UI searches failed cleanly with separate receipts. The account was free and a third chat completed.
+- Final report, documentation, graph and whitespace checks passed. Source and tests remained unchanged during UI QA.
+
+
 A setup exception can leave the account reserved. The worker can also mark a conversation as possibly sent while still checking login. Chrome showed no conversation request when the session check returned HTML or lost its connection. In a workspace trial a broken test configuration left a separate local chat waiting for over 15 seconds. A recognized failure freed the account and the local chat answered.
 
 **Decision.** Record known setup failures and move the send decision immediately before submission. Verify that other sessions can use the account after a proven setup failure. Releasing it after an ambiguous submission risks overlapping or duplicate conversations.

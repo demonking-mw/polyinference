@@ -27,7 +27,7 @@ any saved commit as final success.
 | `polyinference search setup CONFIG` | Open the dedicated Chrome profile for sign-in, including for an existing enrollment, and verify the saved session. |
 | `polyinference search status CONFIG` | Check the saved Chrome session headlessly without submitting a chat. |
 | `polyinference search disconnect CONFIG` | Revoke fresh sends from the dedicated enrollment and retain outstanding evidence. |
-| `polyinference search reconcile CONFIG OPERATION_ID` | Import exact private terminal proof into the original journal using its effective configuration. |
+| `polyinference search reconcile CONFIG OPERATION_ID` | Close a matching prepared Search request before it can send, or import verified terminal proof. Use the original journal's effective configuration. |
 | `polyinference reconcile STATE/shared-v2/effective-config.json OPERATION_ID --confirm-stopped --evidence FILE` | Resolve one uncertain workspace inference offline. Verify provider and host termination first. See `docs/guides/recovery.md`. |
 | `polyinference export STATE OUTPUT.patch` | Export the initial-to-provisional code diff. |
 | `polyinference ui --state STATE` | View a persisted run in the UI. |

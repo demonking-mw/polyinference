@@ -100,8 +100,10 @@ To prevent fresh sends while retaining evidence for outstanding operations:
 polyinference search disconnect examples/general-agents.v1.json
 ```
 
-If a possibly sent operation later has terminal proof in the private ledger,
-reconcile it against the original run configuration and operation ID:
+An ordinary setup failure before conversation submission frees the account
+after the broker verifies the failure. Check `polyinference search status CONFIG`
+before retrying. For interrupted work, use the original build, configuration,
+enrollment and operation ID. A changed Search adapter requires fresh run state.
 
 ```bash
 polyinference search reconcile CONFIG OPERATION_ID
@@ -114,6 +116,11 @@ using that effective config, original enrollment and environment. A settled
 result releases only the verified operation. Restart the workspace with the
 original launch arguments to project that result and admit eligible queued
 turns. An unresolved result keeps the original hold.
+
+Reconciliation can close a matching prepared request by preventing the
+worker from sending it later. Once submission was authorized, only verified
+terminal evidence can resolve the request. A network error or HTTP 503
+after submission is inconclusive. Preserve the ledger and avoid resubmitting.
 
 For command syntax, see `docs/guides/cli.md`. For the maintained provider and
 recovery contract, see `docs/modules/mcp.md`. For the separate Codex cloud

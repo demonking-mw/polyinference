@@ -23,40 +23,50 @@ def search(directory, arguments):
     unresolved = {"receipt_id": digest(key.encode())[7:], **ledger._empty_result("send_unresolved")}
     if entry["state"] != "prepared":
         return unresolved
+
+    def fail_prepared(code, details=None):
+        try:
+            return ledger.fail_prepared(key, entry, code, details)
+        except ValueError:
+            # A competing worker may already have committed intent or a receipt.
+            return ledger.peer_entry(key, arguments).get("outcome") or unresolved
+
     deadline = MCPDeadline.load(entry)
     try:
         message = prompt(arguments["query"])
         if digest(message.encode()) != entry["message_digest"]:
             raise ValueError("invalid_query")
     except ValueError:
-        return ledger.terminal(key, code="invalid_query")
+        return fail_prepared("invalid_query")
     if not deadline.remaining():
-        return ledger.terminal(key, code="deadline")
+        return fail_prepared("deadline")
     if ledger.disconnected():
-        return ledger.terminal(key, code="login_required")
+        return fail_prepared("login_required")
     from .browser import BeforeSend, open_login_page, open_turn
 
     try:
         with open_turn(ledger, message, deadline) as driver:
-            if not ledger.begin_send(key, deadline):
-                return ledger.terminal(key, code="login_required" if ledger.disconnected() else "deadline")
             if not deadline.remaining():
+                return fail_prepared("deadline")
+            failure = driver.prepare()
+            if failure is not None:
+                outcome = fail_prepared(failure["code"], failure)
+            elif not ledger.begin_send(key, entry):
+                outcome = fail_prepared("login_required" if ledger.disconnected() else "deadline")
+            elif not deadline.remaining():
                 return unresolved
-            proof = driver.submit_and_observe()
-            outcome = ledger.terminal(key, proof=proof, code=proof.get("code"))
+            else:
+                outcome = ledger.terminal(key, proof=driver.submit_and_observe())
     except BeforeSend as exc:
-        if ledger.peer_entry(key, arguments)["state"] == "prepared":
-            return ledger.terminal(key, code=exc.code)
+        outcome = fail_prepared(exc.code)
     except Exception:
-        # DOM, transport and local storage failures after intent carry no settlement proof.
-        pass
-    else:
-        # Headless Chrome has closed, so the interactive browser can take the profile.
-        if (ledger.enrollment["mode"] == "browser" and outcome["code"] == "no_access_token"
-                and outcome["post_status"] is None and not ledger.disconnected()):
-            open_login_page(ledger.directory)
-        return outcome
-    return unresolved
+        # Never include browser errors, credentials or response bodies in a receipt.
+        outcome = fail_prepared("browser_unavailable")
+    # Headless Chrome has closed, so the interactive browser can take the profile.
+    if (ledger.enrollment["mode"] == "browser" and outcome["code"] == "no_access_token"
+            and outcome["post_status"] is None and not ledger.disconnected()):
+        open_login_page(ledger.directory)
+    return outcome
 
 
 def dispatch(directory, method, params):

@@ -173,9 +173,11 @@ def test_browser_turn_passes_the_exact_prompt_to_the_cli_request(monkeypatch):
     from polyinference.chatgpt_search import browser
 
     calls = []
-    page = SimpleNamespace(evaluate=lambda script, arguments: calls.append((script, arguments)) or {"ok": True})
-    result = browser.BrowserTurn(page, "search Waterloo weather").submit_and_observe()
-    assert result == {"ok": True}
+    handle = SimpleNamespace(evaluate=lambda script: {"ok": True} if "submit()" in script else None)
+    page = SimpleNamespace(evaluate_handle=lambda script, arguments: calls.append((script, arguments)) or handle)
+    turn = browser.BrowserTurn(page, "search Waterloo weather")
+    assert turn.prepare() is None
+    assert turn.submit_and_observe() == {"ok": True}
     assert calls[0][1]["message"] == "search Waterloo weather"
     assert calls[0][1] == {"message": "search Waterloo weather", "timezone": "America/Toronto",
                             "timezoneOffsetMin": 300, "requestDelayMs": 1500, "model": "gpt-6-2-instant"}
@@ -225,11 +227,14 @@ def test_chatgpt_peer_sends_the_exact_prompt_without_a_second_approval(
             ledger.peer_entry(arguments["write_key"], arguments)).fields()
         elapsed = setup_elapsed
 
-        def submit():
-            assert setup_elapsed < 7200
-            assert ledger.peer_entry(arguments["write_key"], arguments)["state"] == "send_intent"
+        def prepare():
+            assert ledger.peer_entry(arguments["write_key"], arguments)["state"] == "prepared"
             if missing_session:
                 return {**ledger._empty_result("no_access_token"), "session_status": 200}
+
+        def submit():
+            assert setup_elapsed < 7200 and not missing_session
+            assert ledger.peer_entry(arguments["write_key"], arguments)["state"] == "send_intent"
             return {"session_status": 200, "access_token_source": "session", "models_status": 200,
                     "model": "gpt-6", "prepare_status": 200, "finalize_status": 200,
                     "proof_token_present": True, "chat_requirements_token_present": True,
@@ -239,7 +244,7 @@ def test_chatgpt_peer_sends_the_exact_prompt_without_a_second_approval(
                     "code": None}
 
         try:
-            yield SimpleNamespace(submit_and_observe=submit)
+            yield SimpleNamespace(prepare=prepare, submit_and_observe=submit)
         finally:
             calls.append(("close", message))
 
@@ -261,6 +266,79 @@ def test_chatgpt_peer_sends_the_exact_prompt_without_a_second_approval(
         assert outcome["assistant_tail_text"] == "Synthetic forecast"
     ledger.settled(row)
     assert ledger.available()
+
+
+@pytest.mark.parametrize("winner", ["recovery", "submission", "disconnect", "expired", "commit-error"])
+def test_search_preparation_fences_late_workers(tmp_path, monkeypatch, winner):
+    from polyinference.chatgpt_search import __main__ as peer
+    from polyinference.chatgpt_search import browser
+    from polyinference.chatgpt_search.ledger import SearchLedger
+    from polyinference.runtime import mcp_deadline
+
+    directory = tmp_path / "private"
+    directory.mkdir(mode=0o700)
+    enrollment = directory / "enrollment.json"
+    enrollment.write_text(json.dumps({"version": 1, "mode": "fixture", "identity": "test"}))
+    enrollment.chmod(0o600)
+    ledger = SearchLedger(directory)
+    key = "b" * 64
+    args = {"query": "weather", "write_key": key}
+    row = {"external_write_key": key, "operation_id": "op", "intent_fingerprint": "intent",
+           "owner_generation": 1, "cutoff": (now() + timedelta(hours=1)).isoformat(),
+           "principal": ledger.principal, "state": "uncertain"}
+    assert ledger.claim(SimpleNamespace(namespace="one", generation=1), row, args)
+    prepared = ledger.peer_entry(key, args)
+    evidence = {"lookup": "local_terminal_receipt"}
+    assert ledger.verify_evidence({**row, "owner_generation": 2}, evidence) is None
+    assert ledger.peer_entry(key, args) == prepared
+    submitted = []
+
+    @contextmanager
+    def delayed(*_):
+        def prepare():
+            if winner == "recovery":
+                assert ledger.verify_evidence(row, evidence)["effects"] == "none"
+                ledger.settled(row)
+                other = "c" * 64
+                assert ledger.claim(SimpleNamespace(namespace="two", generation=1),
+                                    {**row, "external_write_key": other}, {**args, "write_key": other})
+            elif winner == "disconnect":
+                ledger.disconnect()
+            elif winner == "expired":
+                monkeypatch.setattr(mcp_deadline, "monotonic_ns", lambda: prepared["monotonic_cutoff_ns"])
+            elif winner == "commit-error":
+                put = SearchLedger._put
+
+                def fail_commit(db, key, entry):
+                    put(db, key, entry)
+                    if entry["state"] == "send_intent":
+                        raise OSError("private setup error")
+
+                monkeypatch.setattr(SearchLedger, "_put", staticmethod(fail_commit))
+
+        def submit():
+            submitted.append(key)
+            assert ledger.verify_evidence(row, evidence) is None
+            raise OSError("private reply error")
+
+        yield SimpleNamespace(prepare=prepare, submit_and_observe=submit)
+
+    monkeypatch.setattr(browser, "open_turn", delayed)
+    outcome = peer.search(directory, args)
+    assert submitted == ([key] if winner == "submission" else [])
+    assert "private" not in json.dumps(outcome)
+    assert peer.search(directory, args) == outcome
+    assert submitted == ([key] if winner == "submission" else [])
+    if winner == "submission":
+        assert outcome["code"] == "send_unresolved"
+        assert ledger.peer_entry(key, args)["state"] == "send_intent"
+        assert not ledger.available()
+    else:
+        assert outcome["code"] == {"disconnect": "login_required", "expired": "deadline"}.get(
+            winner, "browser_unavailable")
+        assert ledger.verify_reply(row, {"text": [], "structured": outcome})["effects"] == "none"
+        ledger.settled(row)
+        assert ledger.available() is (winner != "recovery")
 
 
 async def test_sdk_search_receipt_replay_and_grants(tmp_path, monkeypatch, mcp_extra):

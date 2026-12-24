@@ -97,6 +97,28 @@ These are reservations, not measured consumption. The longer grace let this requ
 
 ## [#24](https://github.com/demonking-mw/polyinference/issues/24) · Search can reserve the account before a conversation exists
 
+**#24 implemented · 24 December, before testing.** Failure during setup now produces a verified unsent receipt. Chrome waits for the account and deadline check before submitting. Offline reconciliation can prevent a still-prepared worker from sending. A possible POST without matching read-back keeps the hold. The original findings below predate this change.
+
+The broader proposal is in `docs/temporary/proposals/2026-12-24-search-recovery.md`. Existing Search journals retain their original adapter pins.
+
+**#24 implementation checks**
+- Focused checks passed 35 cases. The signed-in Search test was skipped.
+- Chromium sent zero conversations on attach, session, model, preparation and finalization failures. Verified success sent one.
+- Lost replies, HTTP 503 and wrong message IDs retained holds. Recovery, expiry, disconnect and commit rollback prevented late sends.
+- Ruff, whitespace and saved project checklist checks passed.
+- Original GitHub repro passed. Both control and broken JSON ended terminal with the account free.
+- Upgrade check confirmed that a journal with the 7336384 Search pin rejects the new adapter and reopens with its original pin.
+- Documentation generation, graph and whitespace checks passed. Guide length advisories remain.
+- Wider suite passed 132 cases. Four known expected failures. Signed-in Search and two optional Everything cases skipped.
+- Chromium retry passed. The same account worked in the original workspace and a second journal. Restart replayed neither search.
+- Live Sol (13,767 tokens) hit broken Search setup. Live Strata answered 8 (275 tokens). Chromium and CLI showed no holds across restart.
+- Worker crash before intent passed. The UI recovery command closed the prepared entry and the queued chat ran once on restart.
+- Worker crash after intent passed. Offline recovery refused release. Restart retained the owner and queued chat without replay.
+- Chromium suite passed 27 cases. Existing expected failures cover attachment replacement, history paging, Search cleanup attribution and busy-ledger contention.
+- Two overlapping UI searches failed cleanly with separate receipts. The account was free and a third chat completed.
+- Final report, documentation, graph and whitespace checks passed. Source and tests remained unchanged during UI QA.
+
+
 **Experiment.** I enabled public Search on Simple with `web_search_provider=chatgpt` and used real cloud model decisions to request a PEP 618 search with two private fixture enrollments. For `45e395b1` the fixture specified `before_send=browser_unavailable`. For `79136e01` the fixture contained invalid JSON. A declared `browser_unavailable` failure produced a terminal receipt, a free account and a local follow-up answer of 8 within 5.10 s. Malformed fixture JSON left the receipt `prepared`, the tool `uncertain/result_unverified` and the account occupied. The cloud reservation had already released. The local follow-up had no start for 15.19 s. Offline `search reconcile` returned `unresolved`. Separately, losing the fixture reply after intent retained `send_intent` and also failed reconciliation.
 
 **Browser cross-check.** I ran the actual Search worker function and browser JavaScript in disposable headless Chrome with an intercepted page and test ledger. I counted every intercepted request and checked the ledger's evidence verifier. This checks the current code after the December 14 session changes.

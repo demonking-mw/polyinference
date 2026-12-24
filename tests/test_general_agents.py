@@ -513,7 +513,9 @@ def test_cli_research_reports_while_simple_agents_hold_other_pool(tmp_path, monk
     assert peer.methods().count("tools/call") == count + 1
 
 
-@pytest.mark.parametrize("mode", ["fixture", "before-send", "wrong-readback", "post-service-error", "live"])
+@pytest.mark.parametrize("mode", [
+    "fixture", "before-send", "malformed", "lost-reply", "wrong-readback", "post-service-error", "live",
+])
 def test_cli_chatgpt_search_receipts(tmp_path, monkeypatch, capsys, mcp_extra, mode):
     import json
     import os
@@ -560,12 +562,14 @@ def test_cli_chatgpt_search_receipts(tmp_path, monkeypatch, capsys, mcp_extra, m
         }}
         if mode == "before-send":
             browser_fixture = {"before_send": "browser_unavailable"}
+        if mode == "lost-reply":
+            browser_fixture = {"unresolved": True}
         for name, data in {
             "enrollment.json": {"version": 1, "mode": "fixture", "identity": "synthetic-search-account"},
             "fixture.json": browser_fixture,
         }.items():
             path = enrollment / name
-            path.write_text(json.dumps(data))
+            path.write_text('{"result": {broken' if mode == "malformed" and name == "fixture.json" else json.dumps(data))
             path.chmod(0o600)
         cfg = cfg.model_copy(update={"chatgpt_search_enrollment": str(enrollment)})
     ledger = SearchLedger(enrollment)
@@ -629,7 +633,7 @@ def test_cli_chatgpt_search_receipts(tmp_path, monkeypatch, capsys, mcp_extra, m
         [call], [proof] = calls, proofs
         assert result[0]["status"] == "failed"
         assert len(contexts) == 1
-        if mode == "before-send":
+        if mode in {"before-send", "malformed"}:
             assert (call["state"], call["execution_termination"], call["effects"]) == (
                 "failed", "not_started", "none",
             )
@@ -637,16 +641,7 @@ def test_cli_chatgpt_search_receipts(tmp_path, monkeypatch, capsys, mcp_extra, m
             assert proof["outcome"]["post_status"] is None
             assert not pool["holds"] and ledger.available()
             return
-        if mode == "post-service-error" and (
-            call["state"], call["execution_termination"], call["effects"]
-        ) == ("failed", "not_started", "none"):
-            # An HTTP 503 can come from an intermediary after the origin accepted the POST.
-            # Gate the expected failure on the exact premature-release signature.
-            assert call["sent_at"]
-            assert proof["outcome"]["post_status"] == 503
-            assert effects[0]["error"]["code"] == "post_request_failed"
-            assert not pool["holds"] and ledger.available()
-            pytest.xfail("A ChatGPT POST 503 is recorded as never sent and releases both holds")
+        # A proxy can return 503 after the origin accepted the message.
         assert call["state"] == "uncertain" and call["execution_termination"] == "unknown"
         assert proof["state"] == "send_intent" and "outcome" not in proof
         assert pool["holds"] and not ledger.available()
