@@ -850,15 +850,24 @@ def serve_workspace(config_path, port=8765, *, sim_haiku=False, web_search_provi
     if web_search_provider:
         config = config.model_copy(update={"web_search_provider": web_search_provider})
     workspace = Workspace(config, sim_haiku=sim_haiku)
+    previous = None
     try:
         with make_server(None, port, workspace=workspace) as server:
             print(f"PolyInference workspace: http://localhost:{server.server_port}", flush=True)
             try:
                 server.serve_forever()
             except KeyboardInterrupt:
-                pass
+                if threading.current_thread() is threading.main_thread():
+                    previous = signal.signal(signal.SIGINT, lambda *_: workspace.host.force_stop())
+                print("Finishing active turns. Press Ctrl+C again to force shutdown.", flush=True)
     finally:
-        workspace.close()
+        # Keep the writer lock until the coordinator has recorded the outcome,
+        # even if a second interrupt arrives while the main thread is joining it.
+        try:
+            workspace.close()
+        finally:
+            if previous is not None:
+                signal.signal(signal.SIGINT, previous)
 
 
 def serve(port=8765, config_path=None, state=None, *, sim_batch=None, sim_inference=False):

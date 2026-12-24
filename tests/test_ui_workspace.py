@@ -81,6 +81,111 @@ def v2(workspace, digit, **updates):
                    action="send", expected_admission_revision=0, **updates)
 
 
+def test_workspace_close_drains_running_but_defers_queued_turn(tmp_path, monkeypatch):
+    entered = threading.Event()
+    calls = []
+
+    async def generate(self, *_args, **_kwargs):
+        calls.append(self.endpoint.model)
+        entered.set()
+        await asyncio.sleep(0.3)
+        return {"text": '{"final":"done"}', "model": self.endpoint.model}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    config = config_for(tmp_path)
+    config = config.model_copy(update={"max_workers": 1, "tuning": config.tuning.model_copy(
+        update={"native_shutdown_seconds": 0.05})})
+    workspace = Workspace(config)
+    try:
+        workspace.start(v2(workspace, "a"))
+        assert entered.wait(5)
+        workspace.start(v2(workspace, "b", models={"general": "cloud"}))
+    finally:
+        workspace.close()
+    assert calls == ["on-device"]
+    assert workspace.runs["a" * 32]["status"] == "completed"
+    assert workspace.runs["b" * 32]["status"] == "queued"
+    reopened = Workspace(config)
+    try:
+        join(reopened)
+        assert calls == ["on-device", "hosted"]
+        assert reopened.chat("b" * 32)[0]["answer"] == "done"
+        assert not reopened.inspect_os()["unresolved"]
+    finally:
+        reopened.close()
+
+
+def test_workspace_forced_stop_requires_offline_evidence_and_never_replays(tmp_path, monkeypatch, capsys):
+    from polyinference import cli
+
+    entered = threading.Event()
+    calls = []
+
+    async def generate(self, *_args, **_kwargs):
+        calls.append(self.endpoint.model)
+        if len(calls) == 1:
+            entered.set()
+            await asyncio.sleep(30)
+        return {"text": '{"final":"done"}', "model": self.endpoint.model}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    config = config_for(tmp_path)
+    workspace = Workspace(config)
+    try:
+        workspace.start(v2(workspace, "a"))
+        assert entered.wait(5)
+    finally:
+        closer = threading.Thread(target=workspace.close)
+        closer.start()
+        wait_for(lambda: workspace.host.stopping)
+        workspace.host.force_stop()
+        closer.join(8)
+        assert not closer.is_alive()
+
+    def rejected(reason):
+        with pytest.raises(SystemExit) as exc:
+            cli.main()
+        assert exc.value.code == 2 and reason in capsys.readouterr().err
+
+    evidence = tmp_path / "stop.txt"
+    evidence.write_text("Fixture generation cancelled and host joined")
+    reopened = Workspace(config)
+    try:
+        wait_for(lambda: reopened.index()["dispatch_blocked"])
+        reopened.start(v2(reopened, "b", models={"general": "cloud"}))
+        assert reopened.chat("b" * 32)[0]["status"] == "queued"
+        effect, = reopened.inspect_os()["unresolved"]
+        assert effect["recovery_kind"] == "inference"
+        command = ["polyinference", "reconcile", effect["recovery_config"], effect["id"],
+                   "--confirm-stopped", "--evidence", str(evidence)]
+        monkeypatch.setattr(sys, "argv", command)
+        rejected("already open")
+    finally:
+        reopened.close()
+    saved = workspace.host.config_path
+    original = saved.read_text()
+    saved.write_text(json.dumps({**json.loads(original), "max_workers": config.max_workers + 1}))
+    rejected("Configuration changed")
+    saved.write_text(original)
+    evidence.unlink()
+    rejected("Could not read")
+    evidence.write_text(" ")
+    rejected("bounded evidence")
+    evidence.write_text("Fixture generation cancelled and host joined")
+    cli.main()
+    rejected("not uncertain")
+    recovered = Workspace(config)
+    try:
+        join(recovered)
+        assert not recovered.index()["dispatch_blocked"]
+        assert not recovered.inspect_os()["unresolved"]
+        assert recovered.chat("a" * 32)[0]["status"] == "failed"
+        assert recovered.chat("b" * 32)[0]["answer"] == "done"
+        assert calls == ["on-device", "hosted"]
+    finally:
+        recovered.close()
+
+
 def test_shared_workspace_runs_independent_chats_and_queues_followups(tmp_path, monkeypatch):
     entered = threading.Event()
     release = threading.Event()

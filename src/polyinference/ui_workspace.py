@@ -150,6 +150,16 @@ def lane_resources(reservations, name):
             "finishing_waiters": sum(item.get("lane") == "finishing" for item in waiting)}
 
 
+def acquire_workspace_lock(root):
+    owner = (root / "workspace.lock").open("a")
+    try:
+        fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError as exc:
+        owner.close()
+        raise ValueError("This chat workspace is already open in another server") from exc
+    return owner
+
+
 class Workspace:
     """One local writer, a shared execution host and retained journal readers."""
 
@@ -167,12 +177,7 @@ class Workspace:
         self.config = config
         self.root = config.state_path
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
-        self.owner = (self.root / "workspace.lock").open("a")
-        try:
-            fcntl.flock(self.owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            self.owner.close()
-            raise ValueError("This chat workspace is already open in another server") from exc
+        self.owner = acquire_workspace_lock(self.root)
         self.lock = threading.RLock()
         self.runner = runner
         self.worker = None
@@ -358,6 +363,7 @@ class Workspace:
             return {"agents": self.catalog(), "chats": summaries, "api_version": 2,
                     "state_root_id": self.host.store.root_id if self.host else None,
                     "host_error": self.host.error if self.host else None,
+                    "dispatch_blocked": self.host.dispatch_blocked if self.host else bool(self._blocked_run()),
                     **self._run_page(), "active": next(iter(active_ids), None),
                     "active_ids": active_ids, "blocked": self._blocked_run(),
                     "scheduler_available": False}
@@ -785,6 +791,10 @@ class Workspace:
                     if shared and request.get("payload", {}).get("capability_id") == "web.search.chatgpt":
                         reference["recovery_config"] = str(self.host.config_path)
                         reference["queued_followers"] = [row["id"] for row in shared_runs if row["status"] in {"queued", "claimed"}]
+                    elif (shared and state == "uncertain" and request["payload"]["kind"] in {"agent_job", "model_query"}
+                          and request["scope"]["process_id"] in owners):
+                        reference["recovery_config"] = str(self.host.config_path)
+                        reference["recovery_kind"] = "inference"
                     unresolved.append(reference)
                 backend = result.get("actual_backend") or {}
                 attempted = row.get("attempted_backend") or result.get("extensions", {}).get(

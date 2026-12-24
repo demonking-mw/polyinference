@@ -67,3 +67,18 @@ attempting recovery. Use the explicit `reconcile --confirm-stopped --evidence`
 command only after both provider work and host descendants are known to have
 ended. See the recovery procedure (`design-docs/simplified-os/RUNBOOK.md#recovery`).
 Do not delete journal rows to force a retry.
+
+## Interrupted workspace inference
+
+1. Copy the operation-specific command from **OS Monitoring → Resource holds**.
+   Stop the workspace. Leave the state and its saved configuration in place.
+2. Independently verify that the provider request and host work have ended.
+   If either is unknown, leave the hold in place. Document the operation,
+   observations and times in a small text file without credentials. The CLI
+   records your attestation and cannot check the truth of the evidence.
+3. Run `polyinference reconcile STATE/shared-v2/effective-config.json OPERATION_ID --confirm-stopped --evidence FILE`
+   with the displayed path, operation ID and actual file. Use the separate
+   Search command for ChatGPT Search. Other MCP effects require their verifier.
+4. Restart with the original launch config. The stopped turn fails. Send a
+   new message if needed. Eligible queued turns proceed once all blockers
+   clear. Their deadlines still apply and dependent turns require a saved answer.

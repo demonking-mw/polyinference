@@ -299,6 +299,7 @@ not cover the later provider's enclosing-repository trigger.
 | [FIX-0272](#fix-0272) | 2026-12-24 | Investigate MCP issues #23–#27 |
 | [FIX-0273](#fix-0273) | 2026-12-24 | Enforce project classification for workspace tools and MCP egress |
 | [FIX-0274](#fix-0274) | 2026-12-24 | Ignore disabled command grants when classifying MCP requests |
+| [FIX-0275](#fix-0275) | 2026-12-24 | Drain workspace turns and reconcile stopped inference offline |
 
 
 ## Entry template
@@ -12747,3 +12748,36 @@ copies and nested restricted check output. See the #27 follow-up in
 `docs/temporary/investigations/2026-12-24-mcp-engineering.md`. The tests used
 disposable state and fixture peers. Live services and the full suite were
 outside this run.
+
+<a id="fix-0275"></a>
+
+## FIX-0275 — 2026-12-24 — Drain workspace turns and reconcile stopped inference offline
+
+Status: implemented for #23 from [FIX-0272](#fix-0272).
+
+### Symptom and owning cause
+
+The shared coordinator used a five-second transport cleanup timer for active
+turns. Losing the result left the kernel unable to establish termination,
+blocking dispatch after restart. The CLI expected coding project settings
+even for a saved workspace runtime.
+
+### Implementation and design principle
+
+The first interrupt stops queue promotion and drains running turns under
+their original cutoffs. A second requests cancellation. Preserve the OS
+barrier whenever termination remains uncertain. Show that barrier across
+chats and provide an offline command in Resource holds. Validate the saved
+runtime, locks, owner and inference type before using explicit operator
+evidence. Keep Search verification separate. Mark a confirmed stopped turn
+failed without dispatching it again. The lifecycle log remains a proposal.
+
+### Checks and limits
+
+Both new workspace tests passed with scripted inference. They cover work
+outlasting transport grace, queued work across restart, forced interruption,
+live owner, configuration mismatch, evidence rejection, duplicate recovery
+and a cross-provider follower. The operator must establish actual termination.
+The paired verification log in
+`docs/temporary/investigations/2026-12-24-mcp-engineering.md` records further
+checks and limitations as they complete.

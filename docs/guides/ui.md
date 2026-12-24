@@ -63,6 +63,12 @@ exchange** pins the preceding turn, even when it is still queued or running.
 The server waits for that exact reply. A missing reply fails the dependent
 turn. Prompts and included context share the 12,000-character task bound.
 
+Press Ctrl+C once to stop taking work and let active turns finish within
+their original deadlines. Waiting turns stay queued with the same deadlines.
+Pressing Ctrl+C again forces cancellation and can leave a hold across chats.
+For interrupted inference, open **OS Monitoring → Resource holds** and follow
+the offline procedure in `docs/guides/recovery.md`.
+
 An unresolved operation keeps its observed holds and can defer dispatch
 while the queue continues to accept inputs within its bound. For a shared
 ChatGPT Search hold, use the recovery command shown in OS Monitoring after

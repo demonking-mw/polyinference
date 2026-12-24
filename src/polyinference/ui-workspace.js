@@ -194,7 +194,8 @@ function updateComposer() {
   const missing = item?.fields.find((_, index) => !choices[index]);
   const reason = item?.disabled_reason || (missing && (
     missing.options[0]?.disabled_reason || `Choose a compatible model for ${missing.label.toLowerCase()}.`));
-  const waiting = context?.queued_count && !target ? "Waiting for capacity or an earlier turn." : "";
+  const waiting = context?.queued_count && !target && !state.index?.dispatch_blocked
+    ? "Waiting for capacity or an earlier turn." : "";
   fieldMessage("send-status", pending && !active.sending
     ? "Confirm send checks the saved receipt." : active.notice || reason || waiting || "");
   fieldMessage("send-error", active.error);
@@ -443,8 +444,15 @@ function renderOS() {
         () => openRun(effect.run_id, "agents", "", effect.process_id)));
       if (effect.recovery_config) {
         const quote = value => "'" + value.replaceAll("'", "'\"'\"'") + "'";
-        const command = `polyinference search reconcile ${quote(effect.recovery_config)} ${quote(effect.id)}`;
-        holds.append(node("p", "Stop the workspace server before reconciling this Search operation.", "observation"),
+        const inference = effect.recovery_kind === "inference";
+        const args = `${quote(effect.recovery_config)} ${quote(effect.id)}`;
+        const command = inference
+          ? `polyinference reconcile ${args} --confirm-stopped --evidence /path/to/evidence.txt`
+          : `polyinference search reconcile ${args}`;
+        const instructions = inference
+          ? "Stop the workspace. Verify that the provider and host work have ended. Replace the evidence path with a file documenting that verification, then run the command and restart the workspace."
+          : "Stop the workspace server before reconciling this Search operation.";
+        holds.append(node("p", instructions, "observation"),
           node("pre", command, "recovery-command"),
           button("Copy recovery command", () => navigator.clipboard.writeText(command)));
         if (effect.queued_followers?.length) {
@@ -617,8 +625,10 @@ async function refresh() {
     }
     $("connection").textContent = "Connected";
     $("chat-list").removeAttribute("data-stale");
+    const blocked = index.dispatch_blocked && state.view !== "os"
+      ? "New turns are paused across chats. Open OS Monitoring → Resource holds to review unresolved work." : "";
     fieldMessage("app-error", index.host_error || (otherPending() ?
-      "Pending message belongs to another workspace. Reopen the original workspace to confirm." : ""));
+      "Pending message belongs to another workspace. Reopen the original workspace to confirm." : blocked));
     render();
   } catch (error) {
     if (generation !== state.generation) return;

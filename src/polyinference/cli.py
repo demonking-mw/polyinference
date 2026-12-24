@@ -93,6 +93,35 @@ def _config_text(source):
     return text
 
 
+async def reconcile_workspace(source, operation_id, evidence):
+    from .ui_workspace import acquire_workspace_lock
+    from .ui_workspace_host import install_workspace_search
+
+    root = source.parent.parent
+    if not (root / "workspace-v2.sqlite").is_file():
+        raise ValueError("Missing workspace database")
+    with acquire_workspace_lock(root):
+        config = RuntimeConfig.model_validate_json(
+            _config_text(source), context={"resolve_environment_capacity": False})
+        if config.state_path != source.parent / "state" or not (config.state_path / "records.sqlite").is_file():
+            raise ValueError("Use the original workspace's shared-v2/effective-config.json and journal")
+        runtime = KernelRuntime(config)
+        try:
+            install_workspace_search(runtime)
+            await runtime.open()
+            retained = runtime.records.get("effect/" + operation_id)
+            if not retained:
+                raise ValueError("Unknown workspace operation")
+            request = retained[1]["request"]
+            if (request["payload"]["kind"] not in {"model_query", "agent_job"}
+                    or not runtime.records.get("workspace/process-owner/" + request["scope"]["process_id"])):
+                raise ValueError("Only workspace inference can be confirmed stopped here. MCP requires verified evidence.")
+            await runtime.reconcile_stopped(operation_id, evidence)
+            return runtime.diagnostics()
+        finally:
+            await runtime.close()
+
+
 async def apply_resume(engine, request_ref):
     """Compatibility entry point; coding policy belongs to the agent."""
     if engine.app.ports.records.get("resume-outcome/" + request_ref):
@@ -402,6 +431,10 @@ def main():
         if args.command == "reconcile":
 
             async def recover():
+                source = Path(args.config).resolve()
+                if (source.parts[-2:] == ("shared-v2", "effective-config.json")
+                        and "objective" not in json.loads(_config_text(source))):
+                    return await reconcile_workspace(source, args.operation_id, Path(args.evidence).read_text())
                 runtime = KernelRuntime(load_config(args.config))
                 try:
                     await runtime.open()
@@ -411,7 +444,10 @@ def main():
                 finally:
                     await runtime.close()
 
-            print(json.dumps(asyncio.run(recover()), indent=2))
+            try:
+                print(json.dumps(asyncio.run(recover()), indent=2))
+            except OSError as exc:
+                raise ValueError(f"Could not read reconciliation files: {exc}") from exc
             return
         if args.command == "ui":
             from .ui import serve

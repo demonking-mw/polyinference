@@ -28,6 +28,7 @@ any saved commit as final success.
 | `polyinference search status CONFIG` | Check the saved Chrome session headlessly without submitting a chat. |
 | `polyinference search disconnect CONFIG` | Revoke fresh sends from the dedicated enrollment and retain outstanding evidence. |
 | `polyinference search reconcile CONFIG OPERATION_ID` | Import exact private terminal proof into the original journal using its effective configuration. |
+| `polyinference reconcile STATE/shared-v2/effective-config.json OPERATION_ID --confirm-stopped --evidence FILE` | Resolve one uncertain workspace inference offline. Verify provider and host termination first. See `docs/guides/recovery.md`. |
 | `polyinference export STATE OUTPUT.patch` | Export the initial-to-provisional code diff. |
 | `polyinference ui --state STATE` | View a persisted run in the UI. |
 | `polyinference ui --sim-batch N` | New-run remote Haiku simulation with N workers/slots (1..16), scoped to this server invocation. Works with --port/--config/--state; explicit resume keeps old state's saved settings. |

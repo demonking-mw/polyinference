@@ -1262,6 +1262,12 @@
             "files": [],
             "children": [
               {
+                "id": "request-lifecycle-20261224",
+                "title": "Request history and safe restart",
+                "doc": "docs/temporary/proposals/2026-12-24-request-lifecycle-recovery.md",
+                "files": []
+              },
+              {
                 "id": "standalone-scheduler-design-20261108",
                 "title": "Process-only scheduler and OS resource distribution (proposed)",
                 "doc": "docs/temporary/proposals/2026-11-08-standalone-scheduler-design.md",

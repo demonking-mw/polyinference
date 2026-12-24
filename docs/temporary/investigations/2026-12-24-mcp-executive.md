@@ -22,6 +22,34 @@ When a process has both file access and permission to contact a public tool, the
 
 **[#23 · Interrupting a turn can block the workspace after restart](https://github.com/demonking-mw/polyinference/issues/23)**
 
+**#23 implemented · 24 December, before testing.** First Ctrl+C drains active turns to their deadlines. A forced stop keeps uncertain work on hold. OS Monitoring shows how to reconcile stopped inference offline. The original findings below predate this change.
+
+The broader request log and restart reconstruction remain a proposal in `docs/temporary/proposals/2026-12-24-request-lifecycle-recovery.md`.
+
+**#23 verification log**
+- Graceful close passed. A turn outlasted transport grace and its queued follower ran once after restart.
+- Forced close passed. Recovery rejected a live owner, changed config, missing or blank evidence and duplicate settlement. No replay.
+- Map generation caught an empty proposal branch. Converting it to a leaf.
+- Documentation map regenerated successfully after the correction.
+- Ruff, JavaScript syntax and Git whitespace checks passed.
+- Documentation, graph and saved project checklist checks passed. Guide length advisories remain.
+- Chromium with HTTP fixtures passed. Ctrl+C drained in 6.88 s. Both answers survived restart, with one charge per turn.
+- Chromium double interrupt passed. The warning and command matched the hold. After verified fixture shutdown, only the queued chat ran.
+- Browser suite had 17 passes and four expected failures covering attachment replacement, history paging, Search cleanup attribution and account contention.
+- The deadline fixture omitted required limits. Startup rejected it before a turn ran.
+- Deadline retest passed. A 4.5 s turn had 3.07 s left at shutdown. Restart showed the unresolved hold without replay.
+- Live Sol → Strata passed. Sol finished 25.92 s after Ctrl+C (14,859 tokens). Local answered 4 after restart (406 tokens). No holds.
+- Picker fixture found the enclosing checkout. Limiting Git discovery to the test directory restored its intended nonrepository state.
+- Repository picker passed in isolation with Git discovery bounded.
+- Concurrent Chromium test passed. Two active turns drained together and the third ran once after restart.
+- SIGKILL during fixture inference passed. The warning survived reload. Offline recovery released the queued chat without replay.
+- Live Strata → Sol passed. Local finished 132.55 s after Ctrl+C (3,860 tokens). Sol answered 4 after restart (13,722 tokens). No holds.
+- Broader suite had 199 passes, the picker failure resolved above, five expected MCP/Search failures and one skipped live Search test.
+- Two simultaneous holds passed. The third chat stayed queued until both fixture operations were independently reconciled.
+- Live forced stop passed. After verifying host and Strata shutdown, the UI command released the hold. Queued Sol answered 4 once (13,708 tokens).
+- Final report sync, documentation, graph and whitespace checks passed. No #23 regression observed in the tested paths.
+
+
 The five-second shutdown window can expire while a model is still working. The workspace then lacks proof that it stopped, and the recovery command expects a coding project. Interrupting either provider left a new chat on the other provider waiting for at least 20 seconds. With a 60-second window the same cloud task finished during shutdown in 16.66 seconds. Separately, once the local server had stopped, the existing recovery mechanism released the reservation and the queued cloud chat answered.
 
 **Decision.** Allow active work to finish within its deadline and give operators a recovery path for this workspace. Longer shutdowns are the trade-off. Require proof of termination before releasing resources, or the system may run work twice.

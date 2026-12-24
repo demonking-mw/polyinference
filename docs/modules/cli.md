@@ -24,6 +24,11 @@ invocation fails. Use fresh state for a changed manifest.
 `workspace CONFIG [--port PORT] [--sim-haiku]` serves the general-agent chat workspace from
 a generic RuntimeConfig. Its state directory becomes the workspace root for
 fresh invocations and retained chats. See `docs/modules/ui.md`.
+For offline inference reconciliation, the saved `shared-v2/effective-config.json`
+selects the workspace runtime. It takes the workspace and kernel locks, restores
+Search registration and checks the operation owner and type before settlement.
+Coding runs still use the agent configuration. MCP retains its own verifier.
+
 execute(..., resume_request_ref=...) calls ProjectAgent.resume after loading the
 saved configuration and validating program compatibility. Coding recovery policy
 lives in agent/resume.py; apply_resume remains a compatibility wrapper. CLI resume

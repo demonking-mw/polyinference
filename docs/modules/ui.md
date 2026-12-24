@@ -54,6 +54,12 @@ and reserved Steer conversions in total. The OS retains its endpoint, pool,
 worker and budget limits. Eligible queued entries restore in their original
 order and within their original deadlines. Settled abandoned residents
 release capacity through the OS. An uncertain effect retains its owner.
+On shutdown, the coordinator stops promotion and drains active turns until
+their individual cutoffs. A second interrupt requests cancellation. Uncertain
+effects still block dispatch. The index reports that barrier and OS Monitoring
+exposes the saved config and operation for offline recovery. Restore fails a
+confirmed stopped turn without regenerating it once its holds have cleared.
+
 `tests/test_ui_workspace.py` exercises HTTP ordering and fixture recovery.
 `tests/test_ui_workspace_browser.py` drives the real browser workspace.
 `GET /api/workspace/os` reads the workspace-wide observation independently

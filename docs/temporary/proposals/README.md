@@ -4,6 +4,7 @@ Some proposals are unimplemented; others were superseded or implemented with
 narrower scope. Use the current task group and the fix ledger to establish which
 parts are still open.
 
+- [Request history and safe restart](2026-12-24-request-lifecycle-recovery.md)
 - [Process-only scheduler and OS resource distribution (proposed)](2026-11-08-standalone-scheduler-design.md)
 - [Plan: develop in the user's actual repository](2026-10-19-in-place-repository-plan.md)
 - [Optional OS context handling and memory compaction](2026-10-20-optional-os-context-proposal.md)

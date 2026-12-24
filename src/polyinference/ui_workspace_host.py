@@ -25,6 +25,15 @@ def role_alias(role, binding):
     return f"workspace.{role}.{binding}"
 
 
+def install_workspace_search(runtime):
+    if runtime.config.web_search_provider == "chatgpt":
+        try:
+            return install(runtime, enrollment_path(runtime.config), recovery=True)
+        except FileNotFoundError:
+            # A workspace can be opened before Search enrollment.
+            return None
+
+
 def completed_request(key, value, find_record):
     if key.startswith("mcp/completion/"):
         return value.get("process_id"), key
@@ -62,6 +71,7 @@ class WorkspaceHost:
         self.search_egress = None
         self.config = workspace.config
         self.stopping = False
+        self.dispatch_blocked = False
         self.ready = Future()
         self.thread = threading.Thread(target=lambda: asyncio.run(self._serve()), name="workspace-coordinator")
         self.thread.start()
@@ -104,12 +114,7 @@ class WorkspaceHost:
                     await asyncio.wait_for(self.wake.wait(), 0.25)
                 except asyncio.TimeoutError:
                     pass
-            if self.tasks:
-                _, pending = await asyncio.wait(list(self.tasks.values()), timeout=self.config.tuning.native_shutdown_seconds)
-                for task in pending:
-                    task.cancel()
-                if pending:
-                    await asyncio.gather(*pending, return_exceptions=True)
+            await self._drain()
         finally:
             if not self.ready.done():
                 self.ready.set_exception(RuntimeError("Workspace coordinator exited during startup"))
@@ -118,6 +123,30 @@ class WorkspaceHost:
                     await self.runtime.close()
             finally:
                 self.store.db.close()
+
+    async def _drain(self):
+        # Each admitted turn keeps its original cutoff, including time spent queued.
+        timers = []
+        try:
+            for invocation_id, task in self.tasks.items():
+                row = self.workspace.runs[invocation_id]
+                if row["status"] == "claimed":
+                    task.cancel()  # No process started. Restore the turn on reopen.
+                    continue
+                remaining = (datetime.fromisoformat(row["cutoff"]) - now()).total_seconds()
+                timers.append(self.loop.call_later(max(0, remaining), task.cancel))
+            await asyncio.gather(*self.tasks.values(), return_exceptions=True)
+        finally:
+            for timer in timers:
+                timer.cancel()
+
+    def force_stop(self):
+        def cancel_active():
+            for task in self.tasks.values():
+                task.cancel()
+
+        if not self.loop.is_closed():
+            self.loop.call_soon_threadsafe(cancel_active)
 
     async def _open(self):
         from .ui_workspace import write_json
@@ -147,11 +176,7 @@ class WorkspaceHost:
         else:
             write_json(self.config_path, content)
         self.runtime = KernelRuntime(self.config)
-        if self.config.web_search_provider == "chatgpt":
-            try:
-                self.search_egress = install(self.runtime, search_path, recovery=True)
-            except FileNotFoundError:
-                pass
+        self.search_egress = install_workspace_search(self.runtime)
         await self.runtime.open()
 
     @property
@@ -195,6 +220,13 @@ class WorkspaceHost:
         return self._save(row, status=status, finished_at=now().isoformat(), **details)
 
     def _restore(self):
+        stopped = set()
+        for _, _, effect in self.runtime.records.scan("effect/"):
+            if effect.get("reconciliation") == "operator_confirmed_stopped":
+                pid = effect["request"]["scope"]["process_id"]
+                owner = self.runtime.records.get("workspace/process-owner/" + pid)
+                if owner:
+                    stopped.add(owner[1]["id"])
         for row in self.store.turns():
             if row["status"] == "blocked":
                 if row["config_pin"] == self.pin and row["program"] == program_ref(row["agent"]).model_dump(mode="json"):
@@ -204,9 +236,11 @@ class WorkspaceHost:
                 retained = self.runtime.records.get(f"general-agents/invocations/{row['id']}/result/{row['agent']}")
                 if retained:
                     self._finish(row, "completed", answer=retained[1]["answer"], artifact=retained[1]["artifact"])
-                elif self._release(row["id"], recover=not row.get("terminal_error") and
+                elif self._release(row["id"], recover=row["id"] not in stopped and not row.get("terminal_error") and
                                    datetime.fromisoformat(row["cutoff"]) > now()):
-                    if row.get("terminal_error"):
+                    if row["id"] in stopped:
+                        self._finish(row, "failed", error="Interrupted operation confirmed stopped. Send a new message to retry.")
+                    elif row.get("terminal_error"):
                         self._finish(row, "failed", error=row["terminal_error"])
                     elif datetime.fromisoformat(row["cutoff"]) <= now():
                         self._finish(row, "failed", error="Invocation deadline expired")
@@ -259,12 +293,15 @@ class WorkspaceHost:
 
     def _pump(self):
         with self.workspace.lock:
+            if self.workspace.closing:
+                return
             self._project_requests()
             for row in self.store.pending_steers():
                 self._project_steer(row)
             waiting_for_steer = {row["chat_id"] for row in self.store.pending_steers()}
             heads = set()
             blocked = self.runtime.dispatch_blocked() or self.workspace._legacy_blocked_run()
+            self.dispatch_blocked = bool(blocked)
             for row in self.workspace.ordered_runs():
                 if not row.get("shared") or row["status"] not in OPEN | {"reconciliation", "blocked"}:
                     continue
@@ -353,6 +390,8 @@ class WorkspaceHost:
             self.capacity_changed.clear()
             try:
                 if self.runtime.dispatch_blocked():
+                    if self.stopping:
+                        raise asyncio.CancelledError
                     raise ResidentCapacityFull("The OS is waiting for an unresolved effect")
                 driver = self.runtime.processes.start(process_id, perform)
             except ResidentCapacityFull:
