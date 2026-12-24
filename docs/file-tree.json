@@ -1274,6 +1274,12 @@
                 "files": []
               },
               {
+                "id": "mcp-reply-evidence-20261224",
+                "title": "MCP reply evidence across restarts",
+                "doc": "docs/temporary/proposals/2026-12-24-mcp-reply-evidence.md",
+                "files": []
+              },
+              {
                 "id": "standalone-scheduler-design-20261108",
                 "title": "Process-only scheduler and OS resource distribution (proposed)",
                 "doc": "docs/temporary/proposals/2026-11-08-standalone-scheduler-design.md",

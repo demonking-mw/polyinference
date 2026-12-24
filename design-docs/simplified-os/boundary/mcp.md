@@ -275,7 +275,13 @@ For a matched `JSONRPCResponse`, call the expected result class's
 `model_validate(reply.result)`. Handle `JSONRPCError` separately from a
 successful envelope containing `CallToolResult.isError`. In either case the
 broker applies the durable settlement and external-write evidence rules below.
-A decoder/validation exception after send follows that same certainty path.
+Distinguish a lost exchange from a rejected result. An exact, complete,
+synchronous read response with a recognizable tool result and invalid content
+establishes termination. Return a bounded invalid-result outcome to the broker
+without the payload. The broker verifies the session generation and wire ID,
+then settles the read and releases its slot in the same transaction. Preserve
+uncertainty for malformed envelopes, partial streams, task handles, conflicting
+session or request identities, and invalid external-write results.
 Use plain asyncio subprocess pipes for stdio. For HTTP construct one
 `httpx.AsyncClient(trust_env=False, follow_redirects=False)` per session
 owner, using httpx's default zero transport retries. POST with

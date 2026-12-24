@@ -391,7 +391,7 @@ async def test_sdk_search_receipt_replay_and_grants(tmp_path, monkeypatch, mcp_e
         peer.requests.clear()
 
 
-@pytest.mark.parametrize("mode", ["description", "required", "dialect", "output", "malformed", "quota", "lost"])
+@pytest.mark.parametrize("mode", ["description", "required", "dialect", "output", "malformed", "widget", "quota", "lost"])
 async def test_search_failure_certainty(tmp_path, monkeypatch, mcp_extra, mode):
     peer = search_peer()
     drift = mode in {"description", "required", "dialect", "output"}
@@ -410,6 +410,8 @@ async def test_search_failure_certainty(tmp_path, monkeypatch, mcp_extra, mode):
         peer.on_list = list_changed
     elif mode == "malformed":
         peer.reply["content"][0]["text"] = "new format"
+    elif mode == "widget":
+        peer.reply["content"] = [{"type": "widget", "private": "discard me"}]
     elif mode == "quota":
         peer.reply.update(isError=True)
     else:
@@ -424,12 +426,16 @@ async def test_search_failure_certainty(tmp_path, monkeypatch, mcp_extra, mode):
         tools = runtime.bind_tools("demo", "demo", classification="public", tool_egress=search.public_search_egress())
         obs = await tools.call(search.ALIAS, {"query": "public"}, step="lookup")
         expected = {"drift": ("denied", "catalog_pin_mismatch"), "malformed": ("failed", "search_result_invalid"),
+                    "widget": ("failed", "search_result_invalid"),
                     "quota": ("failed", "remote_tool_error"), "lost": ("uncertain", "reply_unresolved")}
         assert (obs.state, obs.error_code) == expected["drift" if drift else mode]
         assert peer.methods().count("tools/call") == int(not drift)
         assert bool(runtime.records.get("mcp/pool/exa-public")[1]["holds"]) == (mode == "lost")
         if mode == "malformed":
             assert obs.artifact_refs and obs.observation is None
+        if mode == "widget":
+            assert not obs.artifact_refs and obs.observation is None
+            assert "discard me" not in obs.model_dump_json()
     finally:
         await runtime.close()
 

@@ -47,6 +47,10 @@ class RPCError:
         self.code = code
 
 
+class InvalidToolResult:
+    """A matched synchronous tool reply. Never forward the rejected payload or SDK diagnostics."""
+
+
 def bounded_json(data: bytes):
     if len(data) > FRAME_BYTES:
         raise WireFailure("MCP frame exceeds the byte limit")
@@ -288,6 +292,10 @@ class Session:
                 raise WireFailure("Unexpected MCP HTTP content type")
             if result is None:
                 raise WireFailure("MCP response ended before the matching reply")
+            if isinstance(result, InvalidToolResult) and (
+                response.status_code != 200 or response.headers.get("Mcp-Session-Id", self.http_id) != self.http_id
+            ):
+                raise WireFailure("Unconfirmed MCP tool response")
             if method == "initialize" and not isinstance(result, RPCError):
                 session_id = response.headers.get("Mcp-Session-Id")
                 if session_id is not None and (not 1 <= len(session_id) <= 256
@@ -341,9 +349,20 @@ class Session:
             raise WireFailure("MCP reply ID does not match the admitted request")
         if isinstance(message, wire.JSONRPCError):
             return RPCError(message.error.code)
+        result = message.result
+        if method == "tools/call":
+            meta = result.get("_meta")
+            if ("task" in result or "taskId" in result or "inputRequests" in result
+                    or (isinstance(meta, dict) and "io.modelcontextprotocol/related-task" in meta)):
+                raise WireFailure("Asynchronous MCP tool replies are unsupported")
         try:
-            return RESULTS[method].model_validate(message.result, strict=True)
+            return RESULTS[method].model_validate(result, strict=True)
         except ValidationError as exc:
+            # A different method's result or a continuation cannot prove that
+            # the admitted tool finished. Only recognize the synchronous shape.
+            if (method == "tools/call" and "content" in result
+                    and result.keys() <= {"content", "structuredContent", "isError", "_meta"}):
+                return InvalidToolResult()
             raise WireFailure("MCP result did not match the expected method") from exc
 
     async def delete(self):

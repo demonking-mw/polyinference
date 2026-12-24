@@ -301,6 +301,7 @@ not cover the later provider's enclosing-repository trigger.
 | [FIX-0274](#fix-0274) | 2026-12-24 | Ignore disabled command grants when classifying MCP requests |
 | [FIX-0275](#fix-0275) | 2026-12-24 | Drain workspace turns and reconcile stopped inference offline |
 | [FIX-0276](#fix-0276) | 2026-12-24 | Release the Search account after verified setup failure |
+| [FIX-0277](#fix-0277) | 2026-12-24 | Settle malformed synchronous MCP read replies |
 
 
 ## Entry template
@@ -12816,3 +12817,36 @@ rollback, deadline, disconnect, late submission, another journal and replay.
 See `docs/temporary/investigations/2026-12-24-mcp-engineering.md` for results.
 The wider proposal in `docs/temporary/proposals/2026-12-24-search-recovery.md`
 is outside this implementation.
+
+<a id="fix-0277"></a>
+
+## FIX-0277 — 2026-12-24 — Settle malformed synchronous MCP read replies
+
+Status: implemented for #25 from [FIX-0272](#fix-0272). Follows the
+broker settlement rules in [FIX-0220](#fix-0220).
+
+### Symptom and owning cause
+
+A reply with the right ID and an invalid content block blocked unrelated
+local tools. The transport matched the envelope but converted SDK validation
+errors into the same exception as a lost reply. The broker retained capacity
+and required reconciliation without a verifier.
+
+### Implementation and design principle
+
+The transport can report a matched synchronous result with rejected content
+without forwarding the body. The broker checks the read grant and session
+identity before recording a failed read with confirmed termination and no
+effects. Reuse the normal atomic settlement, delivery and replay logic.
+Invalid writes, partial streams and uncertain identities retain their holds.
+
+### Checks and limits
+
+The GitHub reproduction on `d61322e` denied a local write. On this patch
+the image and widget both failed, released capacity and allowed that write.
+The focused tests passed 26 cases with the existing #26 expected failure.
+Both independent Everything transports passed. Tests cover rejection,
+replay after restart, task handles, wrong IDs, conflicting HTTP sessions,
+uncertain writes, cancellation and built-in Search. Prior unknown operations
+remain unresolved. See the verification log in
+`docs/temporary/investigations/2026-12-24-mcp-engineering.md`.

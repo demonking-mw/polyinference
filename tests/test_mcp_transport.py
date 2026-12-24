@@ -815,6 +815,135 @@ async def test_http_sessions_and_deferred_delivery_are_invocation_owned(tmp_path
         await runtime.close()
 
 
+@pytest.mark.parametrize("transport", ["stdio", "json", "sse"])
+@pytest.mark.parametrize("block", [{"type": "widget"}, {"type": "text"}])
+async def test_invalid_read_reply_releases_once_and_replays_after_restart(
+    tmp_path, monkeypatch, mcp_extra, transport, block,
+):
+    cfg = http_config(tmp_path)
+    invalid = {"content": [block]}
+    peer = Peer()
+    if transport == "stdio":
+        source = tmp_path / "read_peer.py"
+        source.write_text("""
+import json, sys
+for line in sys.stdin:
+    msg = json.loads(line)
+    if "id" not in msg:
+        continue
+    if msg["method"] == "initialize":
+        result = {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}},
+                  "serverInfo": {"name": "fixture", "version": "1"}}
+    elif msg["method"] == "tools/list":
+        result = {"tools": [{"name": "echo", "inputSchema": json.loads(sys.argv[1])}]}
+    else:
+        with open(sys.argv[2], "a") as calls:
+            print(msg["params"]["arguments"]["message"], file=calls)
+        result = json.loads(sys.argv[3]) if msg["params"]["arguments"]["message"] == "bad" else {"content": []}
+    print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}), flush=True)
+""")
+        log = tmp_path / "calls"
+        raw = cfg.model_dump(mode="json")
+        raw["mcp"]["servers"]["fixture"] = {
+            "transport": "stdio", "pool": "endpoint", "principal": "fixture-principal",
+            "argv": [sys.executable, str(source), json.dumps(ECHO_SCHEMA), str(log), json.dumps(invalid)],
+        }
+        cfg = type(cfg).model_validate(raw)
+    else:
+        async def respond(msg):
+            if msg["params"]["arguments"]["message"] == "bad":
+                answer = {"jsonrpc": "2.0", "id": msg["id"], "result": invalid}
+                if transport == "sse":
+                    return stream_reply(b"data: " + canonical(answer) + b"\n\n", content_type="text/event-stream")
+                return json_reply(answer)
+
+        peer.on_call = respond
+        peer.install(monkeypatch)
+
+    for reopen in (False, True):
+        runtime = KernelRuntime(cfg)
+        try:
+            await runtime.open()
+            if not reopen:
+                process(runtime, "a", ["test.echo"])
+                process(runtime, "b", ["artifacts.put"])
+            tools = client(runtime, "a")
+            obs = await tools.call("test.echo", {"message": "bad"}, step="first")
+            assert (obs.state, obs.execution_termination, obs.error_code) == (
+                "failed", "confirmed_stopped", "result_unverified")
+            assert not obs.artifact_refs and not obs.observation
+            result = runtime.records.get("effect/" + obs.operation_id)[1]["result"]
+            assert result["effects"] == "none" and result["revision"] == 1
+            assert not runtime.dispatch_blocked()
+            assert not runtime.records.get("mcp/pool/endpoint")[1]["holds"]
+            if not reopen:
+                original = obs
+                local = runtime.bind_tools("b", "independent", classification="public")
+                assert (await local.call("artifacts.put", {"data": "eA=="}, step="put")).state == "succeeded"
+            else:
+                assert obs == original
+                assert (await tools.call("test.echo", {"message": "good"}, step="next")).state == "succeeded"
+        finally:
+            await runtime.close()
+    if transport == "stdio":
+        assert log.read_text().splitlines() == ["bad", "good"]
+    else:
+        assert peer.methods().count("tools/call") == 2
+
+
+@pytest.mark.parametrize("fault", [
+    "wrong-id", "string-id", "wrong-session", "ambiguous", "truncated-sse", "task", "related-task",
+    "wrong-method", "accepted", "write",
+])
+async def test_invalid_reply_without_terminal_read_evidence_keeps_hold(tmp_path, monkeypatch, mcp_extra, fault):
+    write = fault == "write"
+    peer = Peer(schema=CHECKOUT_SCHEMA if write else ECHO_SCHEMA)
+    peer.install(monkeypatch)
+
+    async def respond(msg):
+        result = {"content": [{"type": "widget"}]}
+        answer = {"jsonrpc": "2.0", "id": msg["id"], "result": result}
+        if fault == "wrong-id":
+            answer["id"] += 1
+        elif fault == "string-id":
+            answer["id"] = str(msg["id"])
+        elif fault == "wrong-session":
+            return json_reply(answer, headers={"Mcp-Session-Id": "other"})
+        elif fault == "ambiguous":
+            answer["error"] = {"code": -1, "message": "invalid"}
+        elif fault == "truncated-sse":
+            return stream_reply(b"data: " + canonical(answer) + b"\n", content_type="text/event-stream")
+        elif fault == "task":
+            result["task"] = {"taskId": "later"}
+        elif fault == "related-task":
+            result["_meta"] = {"io.modelcontextprotocol/related-task": {"taskId": "later"}}
+        elif fault == "wrong-method":
+            answer["result"] = {"tools": []}
+        elif fault == "accepted":
+            return json_reply(answer, status=202)
+        return json_reply(answer)
+
+    peer.on_call = respond
+    runtime = KernelRuntime(http_config(tmp_path, write=write))
+    if write:
+        runtime.register_mcp_write("test.echo", program=WRITE_PROGRAM,
+                                   verify_completion=lambda *_: pytest.fail("Malformed write reached verifier"))
+    try:
+        await runtime.open()
+        process(runtime, "a", ["test.echo"], program=WRITE_PROGRAM if write else None)
+        failed = await client(runtime, "a").call("test.echo", {"message": "test"}, step="first")
+        assert (failed.state, failed.execution_termination, failed.error_code) == (
+            "uncertain", "unknown", "reply_unresolved")
+        assert runtime.dispatch_blocked()
+        assert runtime.records.get("mcp/pool/endpoint")[1]["holds"] == {"mcp/call/" + failed.operation_id: "tool"}
+        if write:
+            assert any(row["operation_id"] == failed.operation_id
+                       for _, _, row in runtime.records.scan("permit/mcp-external/"))
+        assert peer.methods().count("tools/call") == 1
+    finally:
+        await runtime.close()
+
+
 async def test_stdio_keeps_working_directory_and_memory_private(tmp_path, mcp_extra):
     source = tmp_path / "session_peer.py"
     source.write_text("""
@@ -1020,8 +1149,8 @@ def test_bounded_json_rejects_malformed_frames(mcp_extra, payload):
         bounded_json(payload)
 
 
-@pytest.mark.parametrize("cancel_status", [202, 400])
-async def test_http_cancel_followed_by_a_matched_read_reply(tmp_path, monkeypatch, mcp_extra, cancel_status):
+@pytest.mark.parametrize(("cancel_status", "malformed"), [(202, False), (400, False), (202, True)])
+async def test_http_cancel_followed_by_a_matched_read_reply(tmp_path, monkeypatch, mcp_extra, cancel_status, malformed):
     """Compare an accepted and a rejected cancellation, including a kernel reopen."""
     notifications = []
 
@@ -1043,6 +1172,8 @@ async def test_http_cancel_followed_by_a_matched_read_reply(tmp_path, monkeypatc
         if frame["params"]["arguments"]["message"] == "first":
             entered.set()
             await release.wait()
+            if malformed:
+                return json_reply({"jsonrpc": "2.0", "id": frame["id"], "result": {"content": [{"type": "widget"}]}})
 
     peer.on_call = wait_for_cancel
     raw = http_config(tmp_path).model_dump(mode="json")

@@ -140,6 +140,30 @@ The broader proposal is in `docs/temporary/proposals/2026-12-24-search-recovery.
 
 ## [#25](https://github.com/demonking-mw/polyinference/issues/25) · A matched read reply loses its completion evidence
 
+**#25 implemented · 24 December, before testing.** A matched, final read reply with invalid content now fails that read and releases its slot. Unverified writes, task handles and incomplete or mismatched replies retain their holds. Earlier findings below predate the fix.
+
+The broader proposal is in `docs/temporary/proposals/2026-12-24-mcp-reply-evidence.md`.
+
+**#25 implementation checks**
+- GitHub reproduction on d61322e confirmed one stuck slot and a denied local write for the widget. The image control released capacity.
+- Focused suite passed 26 cases. The existing #26 cancellation rejection remains an expected failure.
+- Stdio, HTTP JSON and SSE released malformed reads. Restart replayed the failure without resending.
+- Wrong IDs, conflicting sessions, partial streams, task handles and malformed writes kept holds. Accepted cancellation stayed cancelled.
+- GitHub reproduction on the patch passed. Both replies failed with confirmed termination, zero holds and a successful local write.
+- Both independent Everything checks passed. Stdio and HTTP each sent a successful Echo request only once.
+- Ruff, whitespace and project checklist checks passed.
+- Documentation generation, navigation, graph and whitespace checks passed. Guide length advisories remain.
+- First live harness run stopped before launch. The test reused the Strata profile variable for the Search descriptor.
+- Live Chromium retest passed. Sol (13,755 tokens) received a malformed fixture reply. Strata answered 9 (280 tokens). Zero holds or resends across restart.
+- Loopback SSE passed. Missing text failed cleanly, the next Search succeeded, and reload and restart sent no duplicates.
+- Chromium negative controls passed. Wrong ID and truncated SSE each kept one hold, one queued chat and one wire request through restart.
+- MCP, workspace and documentation suites passed 152 cases. Four existing expected failures and one skipped signed-in Search test.
+- Concurrent UI check passed. Two malformed reads shared one slot in order and a third valid search succeeded without duplicate requests.
+- Chromium suite passed 27 cases. Four known expected failures cover attachment replacement, paging, Search cleanup attribution and busy-ledger contention.
+- Legacy journal check passed. An existing uncertain read retained its hold without opening another session. No retroactive recovery.
+- Final report sync, documentation, graph and whitespace checks passed. Source and tests remained unchanged during UI QA.
+
+
 **Experiment.** A real stdio child returned the same request ID with different content. Valid text succeeded. A schema-valid image failed with `result_unverified` and released capacity. An unknown widget and a text block missing its text both produced `uncertain/unknown/reply_unresolved`, one retained tool slot and denial of another process's local `artifacts.put`. A wrong ID also retained a slot. The fixture had no installed verifier. On loopback HTTP a matched JSON-RPC error and image both allowed another read. The widget blocked that read and remained blocking after reopen.
 
 **Why these tests.** Valid text verifies the peer. An image is valid on the wire but unsupported by the broker. A widget and text without a value break SDK validation in different ways. Changing just the ID tests the safety boundary for unrelated responses. An independent local artifact write has no need for the remote pool, so its denial isolates the global barrier. The HTTP server and reopen check exclude a stdio-only parsing problem and a transient in-memory lock. A matched JSON-RPC error provides the reference failure path.

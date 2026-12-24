@@ -86,6 +86,30 @@ A setup exception can leave the account reserved. The worker can also mark a con
 
 **[#25 · A malformed reply blocks unrelated operations](https://github.com/demonking-mw/polyinference/issues/25)**
 
+**#25 implemented · 24 December, before testing.** A matched, final read reply with invalid content now fails that read and releases its slot. Unverified writes, task handles and incomplete or mismatched replies retain their holds. Earlier findings below predate the fix.
+
+The broader proposal is in `docs/temporary/proposals/2026-12-24-mcp-reply-evidence.md`.
+
+**#25 implementation checks**
+- GitHub reproduction on d61322e confirmed one stuck slot and a denied local write for the widget. The image control released capacity.
+- Focused suite passed 26 cases. The existing #26 cancellation rejection remains an expected failure.
+- Stdio, HTTP JSON and SSE released malformed reads. Restart replayed the failure without resending.
+- Wrong IDs, conflicting sessions, partial streams, task handles and malformed writes kept holds. Accepted cancellation stayed cancelled.
+- GitHub reproduction on the patch passed. Both replies failed with confirmed termination, zero holds and a successful local write.
+- Both independent Everything checks passed. Stdio and HTTP each sent a successful Echo request only once.
+- Ruff, whitespace and project checklist checks passed.
+- Documentation generation, navigation, graph and whitespace checks passed. Guide length advisories remain.
+- First live harness run stopped before launch. The test reused the Strata profile variable for the Search descriptor.
+- Live Chromium retest passed. Sol (13,755 tokens) received a malformed fixture reply. Strata answered 9 (280 tokens). Zero holds or resends across restart.
+- Loopback SSE passed. Missing text failed cleanly, the next Search succeeded, and reload and restart sent no duplicates.
+- Chromium negative controls passed. Wrong ID and truncated SSE each kept one hold, one queued chat and one wire request through restart.
+- MCP, workspace and documentation suites passed 152 cases. Four existing expected failures and one skipped signed-in Search test.
+- Concurrent UI check passed. Two malformed reads shared one slot in order and a third valid search succeeded without duplicate requests.
+- Chromium suite passed 27 cases. Four known expected failures cover attachment replacement, paging, Search cleanup attribution and busy-ledger contention.
+- Legacy journal check passed. An existing uncertain read retained its hold without opening another session. No retroactive recovery.
+- Final report sync, documentation, graph and whitespace checks passed. Source and tests remained unchanged during UI QA.
+
+
 The transport matches a read reply to the request, then loses that information when it rejects the contents. A malformed reply prevented even a local write. A normal error allowed work to continue. In a separate HTTP test, the malformed reply still blocked new work after the kernel restarted.
 
 **Decision.** Mark the read failed when its final reply establishes that work ended. Test wrong IDs, incomplete replies and writes separately. Treating those as finished could conceal active work or duplicate a change.

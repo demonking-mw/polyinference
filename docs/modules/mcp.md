@@ -225,6 +225,21 @@ deadline and enforce the original absolute authority deadline independently.
 A queued call can expire unsent. A sent call with unknown termination retains
 its slot and blocks new kernel dispatch pending reconciliation.
 
+For a synchronous read, a complete `tools/call` response can establish
+termination even if the SDK rejects a content block. The transport requires
+the exact integer ID, a recognized tool result with `content`, and a complete
+frame. For HTTP this path requires HTTP 200 and no conflicting session ID.
+The broker checks the owning session and journaled dispatch. It records
+`failed/confirmed_stopped/none` with `result_unverified` or, for built-in Exa,
+`search_result_invalid`. Cancellation still fences delivery. Replaying the
+same step returns its receipt. Invalid SDK payloads produce no artifact.
+
+Malformed writes, task handles, unrecognized result shapes, wrong IDs,
+partial events and invalid envelopes lack this evidence. Preserve their
+holds and use the usual reconciliation path. This change applies to newly
+observed replies. It cannot reconstruct a dropped reply from an older journal.
+The transport tests cover stdio, JSON, SSE, cancellation and replay across restart.
+
 On restart, queued calls reuse their monotonic deadline when the saved clock
 domain can be verified. A queued call with a mismatched domain expires
 unsent. Queued journals written by earlier brokers retain their original UTC
