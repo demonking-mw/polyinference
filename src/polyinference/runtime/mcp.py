@@ -375,6 +375,15 @@ class MCPBroker:
                                   profile.principal, digest(canonical(authority))]))[7:]
         return owner, self.sessions.get(owner)
 
+    def _egress_binding(self, request, alias):
+        binding = self.runtime.tool_service.request_binding(request)
+        egress = binding["egress"].get(alias)
+        ref = request.payload.arguments
+        if (ref.classification != binding["classification"] or ref.scope != request.scope
+                or not self.can_send(alias, ToolEgress.model_validate(egress) if egress else None, ref.classification)):
+            raise KnownUnsent("egress_denied", "denied")
+        return binding
+
     def _new_session(self, owner, server, invocation):
         profile = self.config.servers[server]
         args, executable_digest, _ = self.profiles[server]
@@ -427,12 +436,7 @@ class MCPBroker:
                 if ownership is not None:
                     ownership.validate_arguments(arguments)
                     arguments = {**arguments, **host_arguments}
-                binding = self.runtime.tool_service.request_binding(request)
-                egress = binding["egress"].get(row["alias"])
-                label = request.payload.arguments.classification
-                if (label != binding["classification"] or request.payload.arguments.scope != request.scope
-                        or not self.can_send(row["alias"], ToolEgress.model_validate(egress) if egress else None, label)):
-                    raise KnownUnsent("egress_denied", "denied")
+                binding = self._egress_binding(request, row["alias"])
                 if row["alias"] in self.adapter_pins:
                     arguments = search.wire_arguments(arguments)
                     if len(canonical(arguments)) > ARGUMENT_BYTES or not self.search_wire_validator.is_valid(arguments):
@@ -460,6 +464,7 @@ class MCPBroker:
                         if (self.sessions.get(owner) is not session
                                 or self._head(pool, claimant=key, locked_session=session) != key):
                             continue
+                        self._egress_binding(request, row["alias"])
                         if session.catalog is None:
                             control = self._claim_control(
                                 row, "discovery", deadline, session=session, call=(key, revision), selected_pool=(pv, pool)
@@ -842,6 +847,7 @@ class MCPBroker:
                         pkey: pool, ekey: {**effect, "state": state, "result": result_body}})
         immutable[f"mcp/receipt/{op}/{result.revision}"] = result_body
         self.records.compare_and_publish(expected, updates, immutable)
+        self.runtime.tool_service.index_effect(updates[ekey])
         ownership = self._write_ownership(row)
         if ownership is not None and state != "uncertain":
             ownership.settled(updates[key])

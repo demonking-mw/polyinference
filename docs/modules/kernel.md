@@ -44,7 +44,11 @@ callbacks keep the relevant holds for reconciliation.
 An enabled `mcp` block loads the optional broker under the coordinator lease.
 It pins the catalog, creates a journal namespace, restores tool and control
 owners, and charges remote steps before pool admission. Resume uses pinned
-verification to settle a held exchange. See `docs/modules/mcp.md`.
+verification to settle a held exchange. Local tool settlement and reconstruction
+from host receipts classify full results and excerpts before publication.
+On open the kernel indexes successful receipts before accepting new work, so
+outbound admission can account for data the process previously received. See
+`docs/modules/mcp.md`.
 Recovered accounting and application notification are restartable. Explicit Resume
 also attempts status/receipt recovery for isolated generations without making them
 blocking. Their original delivery remains discarded after physical settlement. Native jobs with

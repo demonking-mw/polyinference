@@ -399,6 +399,8 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                 await self._dispatch_once(request, effect_key, native_reply=receipt)
         # Recovery does not infer that a lost process/HTTP connection means stopped.
         for key, rev, body in self.records.scan("effect/"):
+            if self.tool_service:
+                self.tool_service.index_effect(body)
             if body["state"] in {"submitting", "active"}:
                 self.records.compare_and_publish({key: rev}, {key: {**body, "state": "uncertain"}})
         await self.reconcile_known()
@@ -457,7 +459,7 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
             raw = canonical(output)
             classification, extensions, immutable = "project", {}, {}
             if self.tool_service and isinstance(payload, CapabilityCall) and self.tool_service.request_binding(request):
-                classification = payload.arguments.classification
+                classification = self.tool_service.local_result_label(request, arguments)
             full = self.artifacts.put(raw, request.scope, classification=classification)
             outputs = [full]
             if self.tool_service and request.extensions.get("mcp/invocation"):
@@ -486,18 +488,15 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                 continuation_ref=None,
                 extensions=extensions,
             )
-            self.records.compare_and_publish(
-                {key: rev},
-                {
-                    key: {
-                        **body,
-                        "state": "succeeded",
-                        "result": result.model_dump(mode="json"),
-                        "reconciliation": "durable_host_receipt",
-                    }
-                },
-                immutable,
-            )
+            settled = {
+                **body,
+                "state": "succeeded",
+                "result": result.model_dump(mode="json"),
+                "reconciliation": "durable_host_receipt",
+            }
+            self.records.compare_and_publish({key: rev}, {key: settled}, immutable)
+            if self.tool_service:
+                self.tool_service.index_effect(settled)
 
     async def close(self):
         if self.closing:
@@ -1322,7 +1321,7 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                     result = await capability.handler(request, arguments)
                     raw = canonical(result)
                     if bound_tool:
-                        classification = payload.arguments.classification
+                        classification = self.tool_service.local_result_label(request, arguments)
                         full = self.artifacts.put(raw, request.scope, classification=classification)
                         observation, immutable = self.tool_service.retain_observation(
                             request, full, result if isinstance(result, str) else raw.decode())
@@ -1472,8 +1471,10 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
             await self._publish_native_result(request, key, result, restoring=native_reply is not None)
         else:
             revision, retained = self.records.get(key)
-            self.records.compare_and_publish({key: revision},
-                {key: {**retained, "state": state, "result": result.model_dump(mode="json")}}, immutable)
+            settled = {**retained, "state": state, "result": result.model_dump(mode="json")}
+            self.records.compare_and_publish({key: revision}, {key: settled}, immutable)
+            if self.tool_service:
+                self.tool_service.index_effect(settled)
         self._effect_status(request, False)
         return result
 

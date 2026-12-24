@@ -24,7 +24,8 @@ def config(tmp, *, servers=None, tools=None, enable=True):
     )
 
 
-def process(runtime, pid, grants, *, classification="public", invocation=None, workspace=None, program=None):
+def process(runtime, pid, grants, *, classification="public", invocation=None, workspace=None, program=None,
+            input_refs=()):
     scope = runtime.scope.model_copy(update={"process_id": pid})
     source = runtime.artifacts.put(b"fixture", scope, classification=classification)
     spec = ProcessSpec.model_validate({
@@ -32,7 +33,7 @@ def process(runtime, pid, grants, *, classification="public", invocation=None, w
         "required_features": [], "extensions": {"mcp/invocation": invocation} if invocation else {},
         "process_id": pid, "parent_process_id": None, "role": "general", "entry_point": "fixture",
         "task_spec_ref": None, "attempt_id": None, "workspace_id": workspace,
-        "input_refs": [source], "program": program or TEMPLATE["program"],
+        "input_refs": [source, *input_refs], "program": program or TEMPLATE["program"],
         "limits": runtime.config.limits, "output_schema_ref": "fixture/1",
         "grant_ref": "grant/run", "budget_account_ref": "budget/run",
         "schedule": static_schedule(TEMPLATE["schedule"], runtime.config, "general"),

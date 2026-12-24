@@ -4,6 +4,8 @@ These dated reports preserve observations, hypotheses and limits. They do not
 authorize a live run or Resume. Keep supporting data with its report, and keep
 accepted behavior and current settings in the maintained guides.
 
+- [MCP bugs #23–#27 · Engineering investigation](2026-12-24-mcp-engineering.md) — Version A explains the tests, root causes, proposed repairs and regression risks.
+- [MCP bugs #23–#27 · Executive assessment](2026-12-24-mcp-executive.md) — Version B summarizes impact, priority and release criteria.
 - [MCP issue validation and concurrent browser tests](2026-12-14-mcp-issue-validation.md) — 20 GitHub issue verdicts, reproduction steps and live Strata results.
 - [Verify PolyInference MCP on feature/mcp](2026-11-18-mcp-tester-handoff.md)
 - [Concurrent workspace integration test log and scheduler readiness](2026-11-24-concurrent-workspace-qualification.md)

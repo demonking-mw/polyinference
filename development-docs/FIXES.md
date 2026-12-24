@@ -296,6 +296,9 @@ not cover the later provider's enclosing-repository trigger.
 | [FIX-0269](#fix-0269) | 2026-12-14 | Reopen and verify ChatGPT Search sign-in |
 | [FIX-0270](#fix-0270) | 2026-12-14 | Use GPT-6.2 Instant for ChatGPT Search |
 | [FIX-0271](#fix-0271) | 2026-12-14 | Preserve Search keyring access and reopen sign-in |
+| [FIX-0272](#fix-0272) | 2026-12-24 | Investigate MCP issues #23–#27 |
+| [FIX-0273](#fix-0273) | 2026-12-24 | Enforce project classification for workspace tools and MCP egress |
+| [FIX-0274](#fix-0274) | 2026-12-24 | Ignore disabled command grants when classifying MCP requests |
 
 
 ## Entry template
@@ -12634,3 +12637,113 @@ sign-in window was visible during the live check. After sign-in and Chrome
 exit, the real stdio MCP worker submitted a connection-check prompt and
 returned the verified reply. The workspace restarted with a fresh journal so
 the previous MCP pins and evidence stayed intact.
+
+<a id="fix-0272"></a>
+
+## FIX-0272 — 2026-12-24 — Investigate MCP issues #23–#27
+
+Status: investigation at `f89f403`. No implementation changed.
+
+### Symptoms and owning causes
+
+Interrupted workspace inference outlived the host grace, and the coding CLI
+rejected the workspace recovery config. Search reserved an account through
+setup exceptions and recorded send intent before session checks. The MCP
+transport discarded the distinction between invalid matched read content and
+a lost reply. Rejected HTTP cancellation retained its own control after the
+read ended. Bound workspace output inherited the argument label, and copied
+text used the original binding on its next send.
+
+### Findings and design principle
+
+Follow [FIX-0220](#fix-0220), [FIX-0238](#fix-0238) and
+[FIX-0265](#fix-0265). Settle each owner only on evidence for that exchange.
+Enforce source classification when retaining results and when sending derived
+data. The December 14 investigation is the comparison baseline. Proposed
+repairs and risks are in `docs/temporary/investigations/2026-12-24-mcp-engineering.md`
+and `docs/temporary/investigations/2026-12-24-mcp-executive.md`.
+
+### Checks and limits
+
+Reproduced all five on disposable state. Used live Codex and Strata turns,
+intercepted Chrome session requests, synthetic Search receipts, stdio and
+loopback HTTP peers, and a synthetic file marker with an in-memory receiver.
+Confirmed recovery of the interrupted local operation after provider shutdown.
+Selected tests yielded 48 passes and two expected failures (HTTP cancellation
+400 and the Search POST 503 control). No live Search submission or full-suite
+run. The proposed production changes remain unverified.
+
+<a id="fix-0273"></a>
+
+## FIX-0273 — 2026-12-24 — Enforce project classification for workspace tools and MCP egress
+
+Status: implemented for issue #27. Follows [FIX-0272](#fix-0272) and
+[FIX-0223](#fix-0223).
+
+### Symptom and owning cause
+
+A public binding could give `files.read` a public result label. A later
+MCP step classified copied text from the original binding without accounting
+for workspace access or the process's prior observations.
+
+### Implementation and design principle
+
+The OS applies a project minimum to workspace results, including excerpts
+and bound results reconstructed from durable host receipts. The effective
+process label includes trusted inputs, workspace capability grants and
+successful retained observations. Both SDK surfaces use the floor. The broker
+rechecks the classification before discovery and submission, including for
+previously retained unsent steps. On open, the OS rebuilds the floor from the
+journal and presents legacy workspace references with corrected labels under
+their original scope and grants. Stored receipts keep their original values.
+The conservative process rule covers plain copied arguments. An isolated
+public process retains access to public tools.
+
+### Checks and limits
+
+Offline fixtures cover read, list, search, command output, stricter labels,
+artifact copies and explicit input grants, SDK status and replay, recovery of
+a durable notification receipt, and an unsent step retained before a workspace
+grant. The public-only peer received only the independent public call.
+
+The offline run of `test_mcp_transport.py`, `test_builtin_web_search.py`,
+`test_mcp_base_install.py`, `test_project_docs.py`, `test_capability_boundary.py`,
+`test_runtime_general.py` and `test_workspace_outputs.py` yielded 114 passes
+and one expected failure for issue #26. Ruff, documentation generation and
+validation, Obsidian graph validation and the Git whitespace check passed.
+Live endpoints and the full test suite were outside this run.
+
+<a id="fix-0274"></a>
+
+## FIX-0274 — 2026-12-24 — Ignore disabled command grants when classifying MCP requests
+
+Status: implemented. Corrects the grant check introduced in [FIX-0273](#fix-0273).
+
+### Symptom and owning cause
+
+A public process lost public search when its only workspace grants were
+disabled shell or check commands. Discovery excluded those commands while
+the OS still counted their grants as project access.
+
+### Implementation and design principle
+
+Tool discovery and process-wide workspace classification now share the
+execution-mode filter. The runtime still checks every workspace owned by
+the process. Trusted inputs and successful observations independently set
+the minimum label, including after grant revocation and restart.
+
+### Checks and limits
+
+Before the correction all three disabled-only cases failed. The updated
+offline MCP, workspace, runtime and documentation suites passed 138 tests
+with one expected failure for #26. Chromium passed nine browser tests with
+three existing expected failures for attachment replacement, history paging
+and cleanup attribution. A separate browser adapter verified disabled commands,
+mixed file access and isolated search. The original #27 reproduction sent zero
+markers. Replaying a previous denial kept its receipt and a new step succeeded.
+
+The offline checks also reproduced two separate issues with legacy artifact
+copies and nested restricted check output. See the #27 follow-up in
+`docs/temporary/investigations/2026-12-24-mcp-engineering.md`. The tests used
+disposable state and fixture peers. Live services and the full suite were
+outside this run.

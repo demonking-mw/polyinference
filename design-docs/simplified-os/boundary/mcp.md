@@ -96,6 +96,18 @@ Profiles and executable installation are operator-owned. Pin resolved executable
 
 Add a separately pinned tool-egress grant, keyed by process and alias, naming allowed server/principal and maximum data classification. At dispatch check it and the descriptor ceiling against the highest trusted classification of the arguments and contributing inputs. Unlabelled derived model arguments inherit the highest classification of that turn's input. Unknown provenance gets `restricted`. Use the existing order public < project < restricted. Label results at least as strictly as the arguments, with an optional higher configured result classification. Apply existing model-destination rules to any later context containing them. Isolate raw artifacts by scope, scrub credentials from diagnostics and expose only sizes, identities, state and timing in scheduler events.
 
+The OS gives workspace results a `project` minimum and includes current
+workspace capability grants and successful retained observations in the
+process's effective outbound classification. Apply the same execution-mode
+filter to discovery and to workspace grants across the process. Exclude
+disabled shell and check commands while preserving the classification of
+prior results after a grant is revoked. Apply the floor in both SDK
+projections and at the final broker admission, including queued or restored
+requests. Preserve more restrictive input and result labels. Project old
+under-labelled workspace observations through their exact retained references
+and preserve the original journal evidence. Independent public lookups can
+use a separate process with public inputs and no workspace access.
+
 For built-ins implement an in-process MCP tools/list and tools/call adapter bound by trusted bootstrap to the same client context. Use the ordinary capability path once per call. Its host-supplied step and workspace binding stay outside model-generated arguments. Local tools need no subprocess, remote permission or endpoint queue. Keep registry schema, effective process and workspace grants, relative paths, generation, expected content, byte limits, check-name grants, shell gate, private environment and delivery conflict checks on the existing code paths. File writes use the generation captured when the request was created. Expose artifacts as scoped `artifacts.put` (base64 bytes) and `artifacts.read` (reference, offset and length) capabilities with explicit grants and the bounds below. Restrict process registration, grant changes, workspace creation/commit/retain, named-command registration, publication, model submission, reconciliation and operator Resume to their existing trusted ports. Applications may still use them as before.
 
 ### Bootstrap and caller binding

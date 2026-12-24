@@ -103,8 +103,15 @@ unresolved exchange retains the endpoint slot for reconciliation.
 
 After `KernelRuntime.open()`, trusted bootstrap registers a process with the
 needed capability and supplies its invocation ID and egress grant. The label
-must reflect the source of the arguments. The client also checks the process's
-input labels. Omitted provenance defaults to `restricted`.
+must reflect the source of the arguments. Omitted provenance defaults to
+`restricted`. The runtime raises the effective label to include the process's
+input labels, successful retained tool observations and a `project` minimum
+for enabled workspace capabilities granted to the process. When
+`shell_execution` or `check_execution` is `disabled`, the runtime ignores
+the corresponding command grant when determining workspace access.
+File access or a previous project read still requires a destination that
+accepts project data. Run independent public lookups in a separate process
+with public inputs and no workspace access.
 
 ```python
 tools = runtime.bind_tools(
@@ -126,6 +133,14 @@ fences delivery for a possible send. Stable step keys replay retained outcomes.
 with a host-provided step. Local file, command, output and notification calls
 reuse their existing process and workspace grants. Artifact chunks are scoped
 by exact reference and bounded by the smaller of 32 KiB and the OS limit.
+Workspace results and their excerpts carry at least `project`. Stricter labels
+carry through artifact copies and reads. Both SDK surfaces apply the same
+classification on status and replay. Reopening the kernel restores the process
+classification from retained receipts. Older workspace observations are
+presented with corrected labels and their exact original references remain
+usable under the original authority. The journal preserves the original receipt.
+The broker checks the current label before discovery and tool submission, so a
+previously recorded unsent step can be denied after a workspace grant changes.
 
 The standard local tool names available to a suitably granted process are
 `files.list`, `files.read`, `files.search`, `files.write`, `files.patch`,

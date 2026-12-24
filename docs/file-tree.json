@@ -1408,6 +1408,18 @@
             "files": [],
             "children": [
               {
+                "id": "mcp-engineering-20261224",
+                "title": "MCP bugs #23–#27 · Engineering investigation",
+                "doc": "docs/temporary/investigations/2026-12-24-mcp-engineering.md",
+                "files": []
+              },
+              {
+                "id": "mcp-executive-20261224",
+                "title": "MCP bugs #23–#27 · Executive assessment",
+                "doc": "docs/temporary/investigations/2026-12-24-mcp-executive.md",
+                "files": []
+              },
+              {
                 "id": "mcp-issue-validation-20261214",
                 "title": "MCP issue validation and concurrent browser tests",
                 "doc": "docs/temporary/investigations/2026-12-14-mcp-issue-validation.md",

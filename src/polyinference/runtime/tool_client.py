@@ -54,6 +54,13 @@ def step_key(invocation, process, step):
     return "mcp/step/" + digest(canonical([invocation, process, step]))[7:]
 
 
+def _discard_disabled_commands(config, capabilities):
+    if config.shell_execution == "disabled":
+        capabilities.discard("shell.run")
+    if config.check_execution == "disabled":
+        capabilities.discard("checks.run")
+
+
 def capabilities_for(runtime, process, workspace_id):
     granted = set(process["capabilities"])
     available = granted.intersection(runtime.capabilities.definitions)
@@ -65,26 +72,107 @@ def capabilities_for(runtime, process, workspace_id):
         if manifest.process_id == grant.process_id == process["process_id"]:
             workspace_tools.difference_update(grant.capabilities)
     available.difference_update(workspace_tools)
-    if runtime.config.shell_execution == "disabled":
-        available.discard("shell.run")
-    if runtime.config.check_execution == "disabled":
-        available.discard("checks.run")
+    _discard_disabled_commands(runtime.config, available)
     return available
 
 
 class ToolService:
     def __init__(self, runtime):
         self.runtime = runtime
+        self._observed: dict[str, Classification] = {}
+        self._legacy_observations: dict[str, ObservationRef] = {}
+        self._legacy_grants: dict[str, str] = {}
+        self._legacy_refs: dict[str, ArtifactRef] = {}
         runtime.register_capability("artifacts.put", self.put, input_type=ArtifactPut, effect_class="private_write")
         runtime.register_capability("artifacts.read", self.read, input_type=ArtifactRead)
+
+    def effective_label(self, process_id, label):
+        # Plain arguments can contain copies of earlier results or process inputs.
+        label = classification_max(label, self._observed.get(process_id, "public"))
+        if self._legacy_refs:
+            inputs = (self._classified_ref(ArtifactRef.model_validate(ref))
+                      for ref in self.spec(process_id)["input_refs"])
+            label = classification_max(label, *(ref.classification for ref in inputs))
+        if label == "public" and self._has_workspace_access(process_id):
+            return "project"
+        return label
+
+    def _has_workspace_access(self, process_id):
+        records = self.runtime.records
+        process = records.get("process/" + process_id)[1]
+        capabilities = self.runtime.capabilities.definitions
+        workspace_tools = {name for name in process["capabilities"]
+                           if name in capabilities and capabilities[name].workspace}
+        _discard_disabled_commands(self.runtime.config, workspace_tools)
+        return bool(workspace_tools) and any(
+            grant["process_id"] == process_id and workspace_tools.intersection(grant["capabilities"])
+            for _, _, grant in records.scan("workspace-grant/")
+        )
+
+    def local_result_label(self, request, arguments):
+        payload = request.payload
+        label = self.effective_label(request.scope.process_id, payload.arguments.classification)
+        if payload.workspace_id:
+            label = classification_max(label, "project")
+        if payload.capability_id == "artifacts.read":
+            ref = self.authorized_ref(request.scope, ArtifactRef.model_validate(arguments["ref"]))
+            label = classification_max(label, ref.classification)
+        return label
+
+    def index_effect(self, effect):
+        """Rebuild the same process floor on open as on successful publication."""
+        result = effect.get("result")
+        if not result or result["state"] != "succeeded":
+            return
+        request = effect["request"]
+        payload = request["payload"]
+        if payload["kind"] != "capability_call":
+            return
+        raw = result.get("extensions", {}).get("mcp/observation")
+        if not payload.get("workspace_id") and not raw:
+            return
+        pid = request["scope"]["process_id"]
+        label = payload["arguments"]["classification"]
+        if raw:
+            label = classification_max(label, raw["classification"])
+        if payload.get("workspace_id"):
+            label = classification_max(label, "project")
+        self._observed[pid] = classification_max(label, self._observed.get(pid, "public"))
+        if raw and raw["classification"] != label:
+            # Present pre-#27 workspace receipts at their true floor. Preserve
+            # the original receipt and grant only its exact, relabelled refs.
+            old = ObservationRef.model_validate(raw)
+            full = old.full_ref.model_copy(update={"classification": label})
+            short = old.excerpt_ref.model_copy(update={"classification": label})
+            self._legacy_observations[old.operation_id] = old.model_copy(update={
+                "classification": label, "full_ref": full, "excerpt_ref": short,
+            })
+            for original, corrected in ((old.full_ref, full), (old.excerpt_ref, short)):
+                original_key = artifact_key(original)
+                self._legacy_grants[artifact_key(corrected)] = original_key
+                self._legacy_refs[original_key] = corrected
+
+    def projected_result(self, result):
+        corrected = self._legacy_observations.get(result.operation_id)
+        if not corrected:
+            return result
+        return result.model_copy(update={
+            "output_refs": [corrected.full_ref, corrected.excerpt_ref],
+            "extensions": {**result.extensions, "mcp/observation": corrected.model_dump(mode="json")},
+        })
+
+    def _classified_ref(self, ref):
+        return self._legacy_refs.get(artifact_key(ref), ref)
 
     def authorized_ref(self, scope, ref):
         spec = self.spec(scope.process_id)
         if ref.model_dump(mode="json") in spec["input_refs"]:
-            return ref
-        if ref.scope != scope or not self.runtime.records.get(artifact_key(ref)):
+            return self._classified_ref(ref)
+        key = artifact_key(ref)
+        records = self.runtime.records
+        if ref.scope != scope or not (records.get(key) or records.get(self._legacy_grants.get(key, key))):
             raise ValueError("Artifact reference exceeds the bound process authority")
-        return ref
+        return self._classified_ref(ref)
 
     def spec(self, process_id):
         process = self.runtime.records.get("process/" + process_id)
@@ -102,7 +190,8 @@ class ToolService:
         binding = self.runtime.records.get("mcp/binding/" + request.scope.process_id)
         if not binding or binding[1]["invocation"] != invocation:
             raise ValueError("MCP invocation binding unavailable")
-        return binding[1]
+        saved = binding[1]
+        return {**saved, "classification": self.effective_label(request.scope.process_id, saved["classification"])}
 
     async def put(self, request, arguments):
         self.request_binding(request) or self._require_client()
@@ -110,7 +199,7 @@ class ToolService:
         if len(data) > min(CHUNK_BYTES, request.limits.max_output_bytes):
             raise ValueError("Artifact chunk exceeds the MCP byte limit")
         ref = self.runtime.artifacts.put(data, request.scope, "application/octet-stream",
-                                        classification=request.payload.arguments.classification)
+                                        classification=self.local_result_label(request, arguments))
         self.runtime.records.put_once(artifact_key(ref), {"ref": ref.model_dump(mode="json")})
         return {"ref": ref.model_dump(mode="json")}
 
@@ -143,10 +232,12 @@ class ToolService:
             raise ValueError("Tool observation is outside this invocation")
         result = row[1].get("result")
         cancel = self.runtime.mcp._cancelled(value.operation_id, row[1]["request"]["scope"]["process_id"])
+        corrected = self._legacy_observations.get(value.operation_id)
         if (not result or result["state"] != "succeeded" or cancel
                 or result["record_id"] != value.receipt_ref
-                or result["extensions"].get("mcp/observation") != value.model_dump(mode="json")):
+                or (value != corrected and result["extensions"].get("mcp/observation") != value.model_dump(mode="json"))):
             raise ValueError("Tool observation differs from retained receipt or delivery is fenced")
+        value = corrected or value
         self.runtime.artifacts.read(value.excerpt_ref)
         self.runtime.artifacts.read(value.full_ref)
         return value, ArtifactRef.model_validate(row[1]["request"]["payload"]["arguments"])
@@ -193,19 +284,23 @@ class BoundTools:
             if runtime.workspaces.current(self.workspace_id).process_id != process_id:
                 raise ValueError("MCP client cannot bind another process's workspace")
         labels = [ref["classification"] for ref in spec["input_refs"]]
-        self.classification = classification_max(LABEL.validate_python(classification), *labels)
+        self._binding_label = classification_max(LABEL.validate_python(classification), *labels)
         self.egress = EGRESS.validate_python(tool_egress or {})
         if self.egress.keys() - set(self._process()["capabilities"]):
             raise ValueError("MCP egress grant exceeds process capability grants")
         record = {"invocation": self.invocation, "scope": self.scope.model_dump(mode="json"),
                   "egress": {alias: grant.model_dump(mode="json") for alias, grant in self.egress.items()},
-                  "classification": self.classification, "workspace_id": self.workspace_id}
+                  "classification": self._binding_label, "workspace_id": self.workspace_id}
         self.deadline = deadline
         if deadline is not None:
             if not isinstance(deadline, datetime) or deadline.utcoffset() is None:
                 raise ValueError("An inherited tool deadline must include a timezone")
             record["deadline"] = deadline.isoformat()
         runtime.records.put_once("mcp/binding/" + process_id, record)
+
+    @property
+    def classification(self):
+        return self.service.effective_label(self.process_id, self._binding_label)
 
     def _process(self):
         return self.runtime.records.get("process/" + self.process_id)[1]
@@ -294,8 +389,7 @@ class BoundTools:
             if cap.effect_class != "read":
                 expected = await rt.workspaces.revision(workspace_id)
         if name == "artifacts.read":
-            ref = ArtifactRef.model_validate(arguments.get("ref"))
-            self.service.authorized_ref(self.scope, ref)
+            ref = self.service.authorized_ref(self.scope, ArtifactRef.model_validate(arguments.get("ref")))
             label = classification_max(label, ref.classification)
         payload = CapabilityCall(capability_id=name, schema_digest=cap.schema_digest,
                                  arguments=rt.artifacts.put(canonical(arguments), self.scope, classification=label),
@@ -317,6 +411,7 @@ class BoundTools:
         return request.model_copy(update={"intent_digest": operation_fingerprint(request)})
 
     def _project(self, request, result):
+        result = self.service.projected_result(result)
         cancelled = self.runtime.mcp._cancelled(request.operation_id, self.process_id)
         label = request.payload.arguments.classification
         if cancelled and result.state != "uncertain":

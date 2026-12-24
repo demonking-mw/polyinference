@@ -16,6 +16,7 @@ from polyinference.mcp_contracts import VerifiedToolEvidence
 from polyinference.primitives import canonical, digest, now
 from polyinference.runtime.kernel import KernelRuntime
 from polyinference.runtime.processes import request_resume
+from polyinference.runtime.tool_client import step_key
 
 ECHO_SCHEMA = {"type": "object", "properties": {"message": {"type": "string"}}, "required": ["message"]}
 CHECKOUT_SCHEMA = {
@@ -133,6 +134,256 @@ async def test_local_projection_uses_existing_grants_and_scoped_artifacts(tmp_pa
         projected = await local.call_tool("user.notify", args, step="notify")
         assert projected["structuredContent"]["receipt_ref"] == direct.receipt_ref
         assert len(runtime.records.scan("user-message/")) == 1
+    finally:
+        await runtime.close()
+
+
+@pytest.mark.parametrize("grants,execution,enabled", [
+    (["shell.run"], {}, set()),
+    (["checks.run"], {}, set()),
+    (["shell.run", "checks.run"], {}, set()),
+    (["shell.run", "checks.run"], {"shell_execution": "trusted"}, {"shell.run"}),
+    (["shell.run", "checks.run"], {"check_execution": "trusted"}, {"checks.run"}),
+    (["shell.run", "checks.run", "files.read"], {}, {"files.read"}),
+], ids=["disabled-shell", "disabled-checks", "both-disabled", "enabled-shell", "enabled-checks", "file-access"])
+async def test_workspace_command_modes_control_public_egress(
+    tmp_path, repository, monkeypatch, mcp_extra, grants, execution, enabled,
+):
+    peer = Peer()
+    peer.install(monkeypatch)
+    cfg = http_config(tmp_path).model_copy(update={"repository": str(repository), **execution})
+    runtime = KernelRuntime(cfg)
+    try:
+        await runtime.open()
+        base = await runtime.workspaces.initialize()
+        runtime.tools.register_check({"name": "show", "argv": ["cat", "a.py"]})
+        process(runtime, "worker", [*grants, "test.echo"], workspace="ws")
+        await runtime.workspaces.create("ws", "worker", "task", base, [], ["a.py"], capabilities=grants)
+        sdk = client(runtime, "worker")
+        local = runtime.bind_mcp_tools("worker", "fixture", classification="public", tool_egress=sdk.egress)
+        expected = enabled or {"test.echo"}
+        assert {item["name"] for item in await sdk.list()} == expected
+        assert {item["name"] for item in (await local.list_tools())["tools"]} == expected | {
+            "operations.status", "operations.wait", "operations.cancel",
+        }
+        for name in set(grants) - enabled:
+            args = {"script": "cat a.py"} if name == "shell.run" else {"name": "show"}
+            assert (await sdk.call(name, args, step=name)).error_code == "capability_denied"
+
+        args = {"message": "public query"}
+        result = await sdk.call("test.echo", args, step="search")
+        replay = await local.call_tool("test.echo", args, step="search")
+        assert replay["structuredContent"] == result.model_dump(mode="json")
+        if enabled:
+            assert (result.classification, result.error_code) == ("project", "egress_denied")
+            assert not peer.requests
+        else:
+            assert (result.classification, result.state) == ("public", "succeeded")
+            assert peer.methods().count("tools/call") == 1
+    finally:
+        await runtime.close()
+
+
+async def test_workspace_read_fences_public_egress_across_clients_and_restart(
+    tmp_path, repository, monkeypatch, mcp_extra,
+):
+    peer = Peer()
+    peer.install(monkeypatch)
+    cfg = http_config(tmp_path).model_copy(update={"repository": str(repository), "shell_execution": "trusted"})
+    options = {
+        "classification": "public", "workspace_id": "ws",
+        "tool_egress": {"test.echo": {"server": "fixture", "principal": "fixture-principal",
+                                     "max_classification": "public"}},
+    }
+    runtime = KernelRuntime(cfg)
+    try:
+        await runtime.open()
+        base = await runtime.workspaces.initialize()
+        workspace_tools = ["files.read", "files.list", "shell.run"]
+        process(runtime, "reader", [*workspace_tools, "artifacts.put", "artifacts.read", "test.echo"])
+        await runtime.workspaces.create("ws", "reader", "task", base, [], ["a.py"], capabilities=workspace_tools)
+        reader = runtime.bind_tools("reader", "a", **options)
+        second = runtime.bind_mcp_tools("reader", "a", **options)
+        denied = await reader.call("test.echo", {"message": "public"}, step="before")
+        assert (denied.classification, denied.error_code) == ("project", "egress_denied")
+
+        listed = await reader.call("files.list", {}, step="list")
+        assert listed.structured["paths"] == ["a.py"] and listed.classification == "project"
+        command = await reader.call("shell.run", {"script": "cat a.py"}, step="command")
+        assert command.structured["stdout"] == "VALUE = 1\n" and command.classification == "project"
+
+        result = await reader.call("files.read", {"path": "a.py"}, step="read")
+        assert result.structured["content"] == "VALUE = 1\n"
+        assert result.classification == "project"
+        ref = result.as_observation_ref()
+        assert ref.full_ref.classification == ref.excerpt_ref.classification == "project"
+        assert all(item.classification == "project" for item in result.artifact_refs)
+        assert (await reader.status("read")) == result
+        local_status = await second.call_tool("operations.status", {"step": "read"}, step="inspect")
+        assert local_status["structuredContent"] == result.model_dump(mode="json")
+        # Revoking the grant cannot undo the process's earlier observations.
+        runtime.workspaces.configure_grant("ws", capabilities=[])
+        assert "test.echo" not in {item["name"] for item in (await second.list_tools())["tools"]}
+        args = {"message": result.structured["content"]}
+        blocked = await second.call_tool("test.echo", args, step="send")
+        assert blocked["structuredContent"]["error_code"] == "egress_denied"
+        assert blocked["structuredContent"]["execution_termination"] == "not_started"
+        assert not peer.requests
+    finally:
+        await runtime.close()
+
+    runtime = KernelRuntime(cfg)
+    try:
+        await runtime.open()
+        reader = runtime.bind_tools("reader", "a", **options)
+        assert (await reader.call("test.echo", args, step="new-send")).error_code == "egress_denied"
+        assert await reader.call("files.read", {"path": "a.py"}, step="read") == result
+        chunk = await reader.call("artifacts.read", {"ref": ref.full_ref.model_dump(mode="json")}, step="chunk")
+        assert chunk.state == "succeeded" and chunk.classification == "project"
+        copied = await reader.call("artifacts.put", {"data": chunk.structured["data"]}, step="copy")
+        assert copied.structured["ref"]["classification"] == "project"
+        reread = await reader.call("artifacts.read", {"ref": copied.structured["ref"]}, step="reread")
+        assert reread.structured["data"] == chunk.structured["data"] and reread.classification == "project"
+        process(runtime, "other", ["test.echo"])
+        independent = await client(runtime, "other").call("test.echo", {"message": "public"}, step="search")
+        assert independent.state == "succeeded"
+        messages = [json.loads(req.content)["params"]["arguments"]["message"] for req in peer.requests
+                    if req.method == "POST" and json.loads(req.content)["method"] == "tools/call"]
+        assert messages == ["public"]
+    finally:
+        await runtime.close()
+
+
+@pytest.mark.parametrize("binding,expected", [
+    ("public", "project"), ("project", "project"), ("restricted", "restricted"),
+])
+async def test_workspace_floor_preserves_stricter_labels_and_project_egress(
+    tmp_path, repository, monkeypatch, mcp_extra, binding, expected,
+):
+    peer = Peer()
+    peer.install(monkeypatch)
+    data = http_config(tmp_path).model_dump(mode="json")
+    data["repository"] = str(repository)
+    data["mcp"]["tools"]["test.echo"]["max_classification"] = "project"
+    runtime = KernelRuntime(type(http_config(tmp_path)).model_validate(data))
+    try:
+        await runtime.open()
+        base = await runtime.workspaces.initialize()
+        process(runtime, "reader", ["files.search", "test.echo"])
+        await runtime.workspaces.create("ws", "reader", "task", base, [], ["a.py"], capabilities=["files.search"])
+        tools = runtime.bind_tools("reader", "a", classification=binding, workspace_id="ws", tool_egress={
+            "test.echo": {"server": "fixture", "principal": "fixture-principal", "max_classification": "project"},
+        })
+        found = await tools.call("files.search", {"pattern": "VALUE"}, step="search")
+        assert found.classification == expected
+        message = found.structured["matches"][0]["text"]
+        result = await tools.call("test.echo", {"message": message}, step="send")
+        assert result.classification == expected
+        if binding == "restricted":
+            assert result.error_code == "egress_denied" and not peer.requests
+        else:
+            assert result.state == "succeeded" and peer.methods().count("tools/call") == 1
+    finally:
+        await runtime.close()
+
+
+async def test_legacy_public_workspace_receipt_is_protected_on_reopen(tmp_path, repository, monkeypatch, mcp_extra):
+    peer = Peer()
+    peer.install(monkeypatch)
+    cfg = http_config(tmp_path).model_copy(update={"repository": str(repository)})
+    grant = {"test.echo": {"server": "fixture", "principal": "fixture-principal", "max_classification": "public"}}
+    runtime = KernelRuntime(cfg)
+    try:
+        await runtime.open()
+        base = await runtime.workspaces.initialize()
+        process(runtime, "reader", ["files.read", "artifacts.read", "test.echo"])
+        await runtime.workspaces.create("ws", "reader", "task", base, [], ["a.py"], capabilities=["files.read"])
+        tools = runtime.bind_tools("reader", "a", classification="public", workspace_id="ws", tool_egress=grant)
+        # Write an old-format result and its exact artifact grants through the normal journal.
+        with monkeypatch.context() as legacy:
+            legacy.setattr(runtime.tool_service, "effective_label", lambda process_id, label: label)
+            legacy.setattr(runtime.tool_service, "local_result_label", lambda request, arguments: "public")
+            legacy.setattr(runtime.tool_service, "index_effect", lambda effect: None)
+            original = await tools.call("files.read", {"path": "a.py"}, step="read")
+        assert original.classification == "public"
+        key = "effect/" + original.operation_id
+        saved = runtime.records.get(key)
+    finally:
+        await runtime.close()
+
+    runtime = KernelRuntime(cfg)
+    try:
+        await runtime.open()
+        tools = runtime.bind_tools("reader", "a", classification="public", workspace_id="ws", tool_egress=grant)
+        assert "test.echo" not in {item["name"] for item in await tools.list()}
+        replay = await tools.call("files.read", {"path": "a.py"}, step="read")
+        assert replay == await tools.status("read")
+        assert replay.classification == "project" and replay.structured == original.structured
+        assert [ref.classification for ref in replay.artifact_refs] == ["project", "project"]
+        for observation in (original.observation, replay.observation):
+            resolved, _ = runtime.tool_service.resolve_observation(observation, "a")
+            assert resolved == replay.observation
+        for step, observation in (("old", original.observation), ("relabeled", replay.observation)):
+            chunk = await tools.call("artifacts.read", {"ref": observation.full_ref.model_dump(mode="json")},
+                                     step=step)
+            assert chunk.state == "succeeded" and chunk.classification == "project"
+        blocked = await tools.call("test.echo", {"message": replay.structured["content"]}, step="send")
+        assert blocked.error_code == "egress_denied" and not peer.requests
+        legacy_full = original.observation.full_ref
+        process(runtime, "consumer", ["artifacts.read", "test.echo"], input_refs=[legacy_full])
+        consumer = client(runtime, "consumer")
+        assert "test.echo" not in {item["name"] for item in await consumer.list()}
+        consumed = await consumer.call("artifacts.read", {"ref": legacy_full.model_dump(mode="json")}, step="read")
+        assert consumed.state == "succeeded" and consumed.classification == "project"
+        assert runtime.records.get(key) == saved
+    finally:
+        await runtime.close()
+
+
+async def test_restored_steps_use_current_workspace_floor(tmp_path, repository, monkeypatch, mcp_extra):
+    peer = Peer()
+    peer.install(monkeypatch)
+    cfg = http_config(tmp_path).model_copy(update={"repository": str(repository)})
+    runtime = KernelRuntime(cfg)
+    try:
+        await runtime.open()
+        base = await runtime.workspaces.initialize()
+        process(runtime, "reader", ["files.read", "test.echo", "user.notify"])
+        tools = client(runtime, "reader")
+        identity = step_key(tools.invocation, tools.process_id, "before-grant")
+        arguments = {"message": "public fixture"}
+        request = await tools._request("test.echo", arguments, "before-grant", identity.rsplit("/", 1)[1])
+        assert request.payload.arguments.classification == "public"
+        runtime.records.put_once(identity, {
+            "intent": digest(canonical(["test.echo", arguments])),
+            "request": request.model_dump(mode="json"),
+        })
+
+        def interrupt_publication(*args):
+            raise asyncio.CancelledError
+
+        with monkeypatch.context() as interrupted:
+            interrupted.setattr(runtime.tool_service, "retain_observation", interrupt_publication)
+            notification = await tools.call("user.notify", {"text": "Local fixture receipt"}, step="notify")
+        assert notification.state == "uncertain"
+        assert runtime.records.get("user-message/" + notification.operation_id)
+        await runtime.workspaces.create("ws", "reader", "task", base, [], ["a.py"], capabilities=["files.read"])
+    finally:
+        await runtime.close()
+
+    runtime = KernelRuntime(cfg)
+    try:
+        await runtime.open()
+        tools = client(runtime, "reader")
+        recovered = await tools.status("notify")
+        assert recovered.state == "succeeded" and recovered.classification == "project"
+        assert [ref.classification for ref in recovered.artifact_refs] == ["project", "project"]
+        assert recovered == await tools.call("user.notify", {"text": "Local fixture receipt"}, step="notify")
+        assert len(runtime.records.scan("user-message/")) == 1
+        assert "test.echo" not in {item["name"] for item in await tools.list()}
+        result = await tools.call("test.echo", arguments, step="before-grant")
+        assert (result.error_code, result.execution_termination) == ("egress_denied", "not_started")
+        assert not peer.requests
     finally:
         await runtime.close()
 
