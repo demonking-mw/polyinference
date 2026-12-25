@@ -398,6 +398,13 @@ not cover the later provider's enclosing-repository trigger.
 | [FIX-0371](#fix-0371) | 2026-12-25 | Release a failed outer journal transaction before settlement |
 | [FIX-0372](#fix-0372) | 2026-12-25 | Count each parallel step’s wait up to its own grant |
 | [FIX-0373](#fix-0373) | 2026-12-25 | Explain retained managed work before a direct send |
+| [FIX-0374](#fix-0374) | 2026-12-25 | Wait for a busy Search account before the first managed handoff |
+| [FIX-0375](#fix-0375) | 2026-12-24 | Trace ChatGPT Search failures to Chrome's socket path |
+| [FIX-0376](#fix-0376) | 2026-12-24 | Shorten the live Search launcher's temporary path |
+| [FIX-0377](#fix-0377) | 2026-12-24 | Release a definitively rejected HTTP MCP cancellation |
+| [FIX-0378](#fix-0378) | 2026-12-24 | Trace three Simple follow-up failures in the V2 workspace |
+| [FIX-0379](#fix-0379) | 2026-12-25 | Make V2 request outcomes and chat state visible |
+| [FIX-0380](#fix-0380) | 2026-12-25 | Merge V2 chat and monitoring while preserving managed model brackets |
 
 
 ## Entry template
@@ -16817,3 +16824,285 @@ retest, an independent chat answered while a managed reminder stayed queued
 past release. A normal restart delivered the original reminder once in time,
 with zero retries. Used one local model and a plain configuration. No
 managed-only account settings were converted.
+
+<a id="fix-0374"></a>
+
+## FIX-0374 — 2026-12-25 — Wait for a busy Search account before the first managed handoff
+
+Status: implemented
+
+Related history includes [FIX-0276](#fix-0276), [FIX-0337](#fix-0337), [FIX-0367](#fix-0367), [FIX-0370](#fix-0370).
+
+### Problem
+
+An unrelated writer on the Search account database could leave a managed chat
+running indefinitely. The unsent Search ticket was still queued and the
+workspace refused independent work.
+
+### What was wrong
+
+The managed graph classified every propagated SQLite write failure as possible
+damage to its own journal. The separate account ledger can briefly report
+SQLITE_BUSY during availability or claim, before authorizing even one external
+send.
+
+### How it was fixed
+
+Wrap the built-in Search ownership checks at managed dispatch only. Treat that
+specific contention as unavailable capacity and yield before the next check.
+Keep the original ticket and sending cutoff. A cancelled or expired waiter that
+never claimed the account needs no ledger release. Actual claims, receipts and
+later settlement keep the broker’s checks.
+
+### Design principle enforced or reconstructed
+
+Establish which resource is busy and whether a call could already have been
+handed off. Keep ambiguous writes fenced. A pre-send capacity check must never
+clear an account another worker owns.
+
+### Verification
+
+Reproduced with a synthetic locked Search account and two failing workspace
+regressions. Verified one reply on the original operation after unlocking,
+cancellation with zero sends while locked, a subsequent independent turn, and
+the existing browser cases with and without a competing writer. Exclusive read
+contention defers. A different storage error and settlement failures still
+propagate. No live Search service was contacted.
+
+<a id="fix-0375"></a>
+
+## FIX-0375 — 2026-12-24 — Trace ChatGPT Search failures to Chrome's socket path
+
+Imported from the parallel MCP checkout’s FIX-0NaN. Checks below describe
+that checkout at the time of the entry.
+
+Status: investigation. No implementation changed.
+
+### Symptom and owning cause
+
+Two Simple lookups returned `browser_unavailable` after successful MCP
+discovery. The local test launcher set `TMPDIR` to the checkout's absolute
+build directory. The stdio transport added a private worker directory and
+Chrome added its own directory and `SingletonSocket`. Both Chrome processes
+aborted at `process_singleton_posix.cc:315` with “Socket path too long”.
+
+### Findings and design principle
+
+Allow room for the full Unix socket name when choosing the temporary root.
+A short root such as `/tmp` preserves private worker directories. The
+preparation failure released the account as designed in [FIX-0276](#fix-0276).
+Neither attempt reached the session check described in [FIX-0269](#fix-0269).
+
+### Checks and limits
+
+Matched the workspace and MCP journals to the Search receipts and system
+crash reports at 18:46:08 and 18:48:52 Toronto time. Both receipts recorded
+no effects. A disposable Unix socket bind failed at 119 bytes under the build
+directory and succeeded at 79 bytes under `/tmp`. No live request, login
+check, workspace restart or browser retry was performed.
+
+<a id="fix-0376"></a>
+
+## FIX-0376 — 2026-12-24 — Shorten the live Search launcher's temporary path
+
+Imported from the parallel MCP checkout’s FIX-0NaN. Checks below describe
+that checkout at the time of the entry.
+
+Status: implemented in the local, Git-ignored launcher only.
+
+### Symptom and cause
+
+The launcher's checkout-relative temporary root caused both Chrome startup
+failures in [FIX-0375](#fix-0375). An existing workspace keeps its original
+environment until it exits.
+
+### Change and design principle
+
+`build/live-search-simple/launch.sh` exports `TMPDIR=/tmp` before Python
+starts so the worker can create private directories within Chrome's socket
+path limit. The duplicate-launch message explains how to restart. Keep the
+existing workspace, enrollment and provider configuration intact.
+
+### Checks and limits
+
+Bash syntax and embedded Python compilation passed. A mocked launch from
+outside the checkout verified the temporary root, ChatGPT selection, port
+34415, cleanup and duplicate-launch handling. The running workspace was
+left undisturbed. No live search or sign-in check was run.
+
+<a id="fix-0377"></a>
+
+## FIX-0377 — 2026-12-24 — Release a definitively rejected HTTP MCP cancellation
+
+Imported from the parallel MCP checkout’s FIX-0NaN. Checks below describe
+that checkout at the time of the entry.
+
+Status: implemented for #26 from [FIX-0272](#fix-0272). Preserves the
+independent tool settlement in [FIX-0277](#fix-0277).
+
+### Symptom and owning cause
+
+An HTTP 400 or refused connection on a cancellation blocked unrelated calls
+through restart. The generic auxiliary send reduced all failures to uncertain
+delivery. The original read could finish but its separate control stayed held.
+
+### Implementation and design principle
+
+Classify only the HTTP cancellation exchange. A complete bounded 400 without a
+session conflict, an empty 202 or a direct connection establishment failure
+settles that control with a distinct reason. Use the broker's existing atomic
+release. Keep the tool's own termination, effect evidence and delivery fence
+independent. Leave timeouts, incomplete responses and ambiguous sends held.
+
+### Checks and limits
+
+The issue script blocked on `28b3f41` and passed on this patch. All 15
+focused cases passed. Explicit Resume worked after rejection and refusal.
+An old unresolved journal still requires evidence. A simulated lost write
+retained its conflict permit. The MCP and workspace suite passed 139 cases
+with three expected failures and a skipped signed-in Search check. Browser
+tests passed 27 with four existing expected failures.
+
+Chromium used the real workspace, an SDK cancellation and a loopback MCP
+peer. Live Sol and Strata follow-ups exercised the 400 path. Additional
+scripted runs covered one slot, TCP refusal, concurrent cancellation, 202,
+503 and a lost response. No production MCP service was tested. See
+`docs/temporary/investigations/2026-12-24-mcp-engineering.md`.
+
+<a id="fix-0378"></a>
+
+## FIX-0378 — 2026-12-24 — Trace three Simple follow-up failures in the V2 workspace
+
+Imported from the parallel MCP checkout’s FIX-0NaN. Checks below describe
+that checkout at the time of the entry.
+
+Status: investigation following [FIX-0265](#fix-0265). No implementation changed.
+
+### Trigger and owning cause
+
+Three text-only follow-ups failed after four successful decisions and three
+successful document lookups. Simple offers the lookup even for an empty
+corpus and keeps offering it on the final local decision. Only a nonempty
+final answer can succeed then. The host replaces non-timeout exceptions
+with a generic referral to process monitoring. The final decision payload
+was unavailable, so lookup exhaustion is likely and the exact exception
+remains unconfirmed.
+
+### Findings and design principle
+
+Separate task outcome from effect success. Offer only useful capabilities,
+allow clarification when facts are missing and retain a safe failure reason.
+The composer resets prior-exchange selection after acknowledgement and offers
+only the latest eligible turn. Drafts and selection use page-local maps.
+
+### Checks and limits
+
+Compared the browser study at 20:01:48, 20:31:13 and 20:34:20 Toronto time
+against the workspace host, composer and Simple graph. Two failures had
+previous context enabled. No replay, fault injection or live provider rerun.
+External study evidence is in `../testing/usage-2026-12-24/LOG.md`.
+
+<a id="fix-0379"></a>
+
+## FIX-0379 — 2026-12-25 — Make V2 request outcomes and chat state visible
+
+Imported from the parallel MCP checkout’s FIX-0NaN. Checks below describe
+that checkout at the time of the entry.
+
+Status: implemented in the browser workspace.
+Related history: [FIX-0265](#fix-0265), [FIX-0268](#fix-0268),
+[FIX-0378](#fix-0378).
+
+### Problem
+
+Chat referred failed requests to a list of successful operations. Users
+lost options after sending, drafts after reload and model choices after
+switching agents. An immediate follow-up could offer Send during worker
+startup. Attaching a folder, comparing tables and inspecting narrow
+process rows were difficult or unavailable.
+
+### What was wrong
+
+The browser mostly displayed process state and omitted the corresponding
+request evidence. The host can also supply only a generic failure reason.
+The composer coupled settings to disposable drafts and used the currently
+running ID alone to detect a busy chat. A queued or claimed first turn can
+precede that ID. The document input handled selected text files only.
+
+### How it was fixed
+
+The V2 HTML, CSS and JS now link the outcome to the submitted turn and
+show expandable context, timing, operation errors and resource records.
+The options menu remembers per-chat choices. Separate tab storage keeps
+drafts scoped to their workspace and preserves the original receipt check.
+Queue targets accepted work during startup. Editing a failed prompt keeps
+the user's current settings. File and folder drops, image previews, reply
+formatting, copy actions and narrow layouts use existing workspace routes.
+
+### Design principle enforced or reconstructed
+
+Distinguish the user's outcome from successful operations. Preserve the
+selected context and surface its effective scope at send time. A browser
+can show missing evidence and offer a safe edit without inventing a cause,
+changing the execution record or silently resubmitting work.
+
+### Verification
+
+`tests/test_ui_workspace_browser.py` and `tests/test_ui_workspace.py` passed
+54 checks with two existing expected failures for Search cleanup ownership
+and synthetic account contention. Four focused Chromium cases passed again
+after preserving paused choices across receipt recovery and extending paste,
+reload and retry coverage. An independent screenshot walkthrough found
+and rechecked the model reset, queue transition and mobile wrapping.
+See `../testing/usage-2026-12-24/LOG.md`. Inference was scripted. The
+original exceptions remain unknown. Images use text documents with an
+encoded thumbnail. No native vision, scheduler or backend change.
+
+<a id="fix-0380"></a>
+
+## FIX-0380 — 2026-12-25 — Merge V2 chat and monitoring while preserving managed model brackets
+
+Status: implemented
+
+Related history includes [FIX-0280](#fix-0280), [FIX-0366](#fix-0366), [FIX-0373](#fix-0373), [FIX-0374](#fix-0374), [FIX-0377](#fix-0377), [FIX-0379](#fix-0379).
+
+### Problem
+
+The parallel MCP revision 35edd0f and the managed host changed the same
+composer, monitor, test and documentation boundaries. Its catalog can override
+a model inside a binding. That would allow a managed choice without the route’s
+configured bracket, limits or authorization. The merged form initially
+displayed two adjacent Auto controls without visible labels.
+
+### What was wrong
+
+The direct host could remember a context preference for a later turn. A managed
+continuation must keep the selected identity, revision and occurrence. V2 also
+needs the original draft while an acknowledgement is missing, and a separate
+state for the next request.
+
+### How it was fixed
+
+Integrate the HTTP cancellation change and V2 outcome details, attachments,
+reply rendering, settings and tab-scoped recovery. Label Model and Priority
+separately. Save the original timing, permission, files and predecessor for an
+unsent managed draft. Retain the pending receipt independently. Clear timing,
+search consent and context after acceptance. Preserve the scheduler’s
+configured pins, Auto router and model brackets. Omit discovery, catalog
+overrides and per-process primary substitution. Renumber the five imported
+historical entries above to avoid conflicting IDs.
+
+### Design principle enforced or reconstructed
+
+A browser preference is never a route grant. Restoring a draft must preserve
+its constraints without resubmitting work. A confirmed response and a new
+request have separate lifetimes.
+
+### Verification
+
+The first integrated Chromium pass had 82 passes and the existing cleanup
+ownership expected failure. Both new reload cases passed. The label and
+viewport checks passed 15 cases. All 66 transport tests passed with local
+fixtures. An isolated packaged workspace showed both controls and recovered a
+High draft after reload. Its independent Top request completed on the local
+model. No live provider discovery or paid service was used.

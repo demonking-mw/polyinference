@@ -18,7 +18,7 @@ polyinference workspace /path/to/your-general-agents.json --port 8766
 Add `--sim-haiku` to use remote Haiku in the local model role. This requires
 `ANTHROPIC_API_KEY` and a data policy that permits the cloud destination
 through the local binding. Mixed agents still use the separately configured
-cloud binding for their cloud role. The picker labels the stand-in as cloud
+cloud binding for their cloud role. The composer labels the stand-in as cloud
 inference. It has two inference slots, each with a 96,000-token input allowance
 and a 32,000-token output ceiling, including thinking. Workspace startup
 opens its journal and restores accepted work under the original pins.
@@ -27,47 +27,69 @@ The Cloud option shows **GPT‑6.1 Sol · Cloud (Codex subscription)** in the
 standard configuration. The native app-server checks for a ChatGPT login
 before submitting each turn. See `docs/guides/cloud-codex-default.md`.
 
-- **Chat** has agent, model, and scheduling controls in the composer. Simple uses
-  either a compatible local or cloud model. Supervisor, Research, and Writer
-  each show a field for their local and cloud roles. The composer previews
-  permitted destinations for prompts and excerpts. For a standalone public message in Simple or
-  Research, select **Allow public web search** to let the configured provider
-  handle search queries. The v2 launcher defaults to ChatGPT Search MCP.
-  Direct workspace launches use Exa automatically unless a provider is selected.
-  Search and previous-exchange options live under **More options (+)**.
-  Attaching documents or including a previous exchange selects the private
-  corpus path. An operator can disable the public option in the configuration.
-- **OS Monitoring** shows the whole workspace without selecting an invocation.
-  It shows current capacity and live reservations and waiters, retained holds,
-  the MCP pool and owner for retained tool or discovery exchanges,
-  process and operation totals, and provider-reported tokens across retained
-  records. Managed requests show configured quotas in **Scheduled work**.
-  Work elsewhere may use the same limits without reporting it here.
-- **Agent Monitoring** shows sortable process rows and recorded model
-  attempts. **View processes** under a reply opens that invocation directly.
+### Send a request
 
-Send in one chat, then open or select another chat to send again while the first
-is running. The sidebar ring uses the running agent's color. The number counts
-confirmed inference and outbound MCP requests for that prompt. It resets for
-the next prompt when that turn becomes current.
+In **Chat**, choose an agent and open the model button beside it. Simple
+uses one compatible local or cloud model. Supervisor, Research and Writer
+have separate local and cloud roles. Check the destinations for your prompt
+and excerpts. If a saved choice is unavailable, choose a replacement for
+that role before sending.
 
-An idle chat offers **Send**. In a busy chat, **Queue** creates another turn.
-Use **Separate chat** to open an independent draft while the current chat
-is busy. The first draft stays in its chat. **Steer this request** is available
-on adapters that can consume a correction. If the original turn finishes too
-soon, restore the unapplied text as a draft. Confirm a change to Queue before
-paying for another turn. **Workspace** appears for agents with a workspace input.
-Choosing a workspace clears public search in a scheduled workspace. For a
-standalone public query, choose an agent that needs no workspace, clear the
-attachment and previous-exchange options, and enable public search again.
+Open **••• Options** or select the context label below the message to
+choose what to include.
+
+- With scheduling enabled, **Include previous exchange** links the draft to
+  one specific message and reply. A queued turn can wait for that answer.
+- **Allow public web search** permits public queries for standalone Simple
+  and Research prompts when enabled by the operator. The V2 launcher defaults
+  to ChatGPT Search MCP. Running `polyinference workspace` directly defaults
+  to Exa unless a provider is selected. Choosing search clears previous
+  context and vice versa. Attachments pause search. Check the mode again
+  after removing them.
+
+The **Workspace** field appears above the message for agents with a
+workspace input. Choosing one clears public search when scheduling is enabled.
+
+Press **Enter** to submit or **Shift+Enter** for a new line. An idle chat
+offers **Send**. During a running turn, **Queue** creates a separate request.
+For a correction to the running turn, use **Steer this request** when
+available. Keep the same agent and models and enter text alone. If the turn
+finishes too soon, restore the unapplied text as a draft and decide whether
+to submit it as another turn. A new turn may incur charges.
+Use **Separate chat** to work independently while the current chat is busy.
+
+With scheduling enabled, choose context or public search again for each new
+message. A new chat reuses agent and model choices and starts without files,
+context, search or a workspace selection. When browser session storage is
+available, reloading the same tab restores the selected chat and its drafts,
+including attachments, for this workspace. Keep the tab open if you see a
+storage warning. Save any unsent material you need before closing it.
+
+### Include files
+
+Use **Attach** for files and images or **••• Options → Attach folder** for a
+directory. You can also drop files, images or folders onto the conversation
+or paste an image into the message. Select an attachment to preview it.
+Use **×** to remove it or **Clear all** to start over. Adding the same path
+again replaces that file. Relative paths can contain up to 128 characters.
+The browser skips hidden items and `node_modules`.
+
+Attach up to 64 documents totaling at most 128,000 bytes after conversion.
+Use UTF-8 text or supported raster images up to 20 MB each. The browser
+converts each image into a text document with dimensions, sampled colors,
+a brightness map and an encoded JPEG preview. The agent can look up excerpts.
+Native vision and OCR are unavailable. File contents may reach the selected
+model. If a selection fails, earlier attachments stay in place. Clear or
+reselect the files before sending.
 
 ### Prioritize and schedule work
 
-1. Pick an agent. Leave its model on **Auto** to consider compatible providers
-   or pin a specific destination. The picker distinguishes subscriptions
+1. Leave each role on **Auto** to consider compatible configured providers
+   or pin a specific destination. The choices distinguish subscriptions
    from metered routes, even for the same model. Auto can use metered
-   service where authorized. Open **+ → Preview request** to inspect
-   possible routes without sending the task. Preview checks configuration.
+   service where authorized. Open **••• Options → Preview request** to
+   inspect eligible routes, billing and quality brackets without sending
+   the task to a provider. Preview checks configuration.
    Full input, account, credential and live capacity checks happen at dispatch.
 2. Choose **Priority**. Auto starts at Mid and adjusts as the agent works.
    In chat, **Auto → Low** means the selection is still Auto and its current
@@ -120,9 +142,9 @@ attachment and previous-exchange options, and enable public search again.
    a reliable estimate. This can happen when it takes longer than expected.
    Paused schedules retain the original start. Completed rows show
    when work finished. Open the row for the submission time.
-   **Outstanding only** hides finished requests. **Show chat
-   titles** reveals sidebar titles, which can contain prompt text, in this
-   tab. Use **Filter scheduled work** to match a request ID, agent, status,
+   **Outstanding only** hides finished requests. **Show chat titles** adds
+   sidebar titles, which can contain prompt text, to **Scheduled work** in
+   this tab. Use **Filter scheduled work** to match a request ID, agent, status,
    priority or a visible chat title. Hiding titles clears this filter. Use
    the page buttons for more than 75 matches. **Reported tokens** are counts
    from the provider. **Reserved tokens** cover pending calls. Completed calls
@@ -156,11 +178,9 @@ a missed occurrence, check the new occurrence number before retrying an old
 control. **Edit queued request** is available before the input has been
 claimed or referenced by a follow-up. A corrected repeat carries that text
 to its future occurrences.
-To follow up before the next repeat, open **+** and choose **Use reply from
-occurrence** with the displayed number. If execution has already claimed
-the request you want to edit, review the correction
-and explicitly send a follow-up if needed. Edits and ordinary unsent drafts
-stay in the tab's memory. Save them before closing the tab.
+If execution has already claimed the request you want to edit, review the
+correction and explicitly send a follow-up if needed. Save any unfinished
+correction before reloading or closing the tab.
 
 Accepted work survives browser closure. **Confirm send** resolves an uncertain
 acknowledgement on the original workspace without sending a replacement.
@@ -174,13 +194,19 @@ of the application keeps an activated turn’s elapsed time. After a machine
 reboot an active turn may expire if the original clock can no longer be
 verified. Future starts still use the saved schedule.
 
-Attach up to 64 UTF-8 text files totaling at most 128 KB. **Include previous
-exchange** pins the preceding turn, even when it is still queued or running.
-While disconnected, you can edit a linked draft. Sending it waits for the
-workspace to reconnect and verify the selected reply. If the selection changed,
-use **More options** to clear it or choose the updated exchange.
-If that turn starts later, the action changes to **Queue** and your draft
-defaults to the same start. It will run once. Use **Scheduled** to change
+### Follow up on a specific reply
+
+In a managed chat, **Include previous exchange** pins the preceding turn,
+even while it waits or runs. To use a completed answer before the next repeat, open
+**••• Options** and choose **Use reply from occurrence** with its number.
+While disconnected, you can edit a linked draft. Sending and preview wait
+for the workspace to reconnect and verify the selected reply. If the turn,
+its text or the occurrence changed, clear the selection in **••• Options**
+or explicitly choose the updated exchange. Reloading keeps the original
+selection.
+
+If the selected turn starts later, the action changes to **Queue** and the
+draft defaults to the same start. It will run once. Use **Scheduled** to change
 the start, set limits or choose a repeat. Clearing the start begins the
 runtime allowance when you queue the message, even while it waits.
 Without a link, you can still send a separate request right away.
@@ -192,15 +218,47 @@ older turns stay out of the new request. A missing reply fails the dependent
 turn and ends any repeats that need that reply. If the selected occurrence
 was skipped, review the new number and select it again before sending.
 If the follow-up already failed, wait for the replacement answer. In that chat,
-enter a new message and choose **More options → Use reply from occurrence**
+enter a new message and choose **••• Options → Use reply from occurrence**
 with the new number. This leaves the original failure in the transcript.
-Prompts and included context share the 12,000-character task bound.
+Prompts and included context share the 12,000-character task bound. The
+counter includes the selected answer once available.
+
+### Follow work and investigate failures
+
+Filter the sidebar by chat title. The ring uses the running agent's color.
+The number counts confirmed inference and outbound MCP requests for that
+prompt and resets for the next prompt. Use **Copy reply** to copy an answer.
+
+- **View processes** under a reply opens that invocation in **Agent
+  Monitoring**. Check the request outcome first. All recorded operations
+  can succeed while the request fails. Expand **Request details and context**
+  for the submitted prompt, previous exchange, model choices and identifiers.
+  Open **Execution timeline** or select a process in the sortable table to
+  inspect attempts and recorded errors.
+- **OS Monitoring** covers the whole workspace. Use **Inspect latest issue**
+  or expand **Recent requests** to open a specific request. Check capacity,
+  reservations, waiters, process and operation counts, provider-reported
+  tokens and resource holds. MCP holds identify the pool and owner. Missing
+  journals and usage reports limit the totals. **Scheduled work** shows
+  configured quotas. Other clients may use the same limits without reporting
+  it here.
+- For a failed request, use **Back to chat** and then **Edit and retry**.
+  Finish or clear any current draft first. This restores only the prompt.
+  Review the current settings, reattach files and restate any missing facts
+  before submitting.
+
+### Direct mode and shutdown
 
 In direct debug mode, chats with unfinished managed work remain readable.
 The composer explains why sending is unavailable. Choose **New chat** for
 an independent request or reopen with scheduling to continue the old work.
 For a completed managed reply, clear **Include previous exchange** to start
-an independent turn or reopen with scheduling to include that reply.
+an independent turn or reopen with scheduling to include that reply. In
+direct mode, context and search settings can carry over within a chat.
+Check the mode before sending another prompt. If a direct adapter offers
+**Steer**, review the confirmation before allowing a new billable turn
+when steering fails. A draft with scheduling constraints requires the
+managed workspace.
 
 Press Ctrl+C once to stop taking work and let active turns finish within
 their original deadlines. Waiting turns stay queued with the same deadlines.

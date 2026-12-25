@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+import sqlite3
+import threading
 from contextlib import closing
 from datetime import timedelta
 
@@ -16,6 +18,7 @@ from polyinference.primitives import now
 from polyinference.runtime.inference import HTTPInference
 from polyinference.runtime.storage import Records
 from polyinference.scheduler.graphs import managed_program_ref
+from polyinference.scheduler.parking import _SearchCapacity
 from polyinference.ui_workspace import Workspace
 
 
@@ -87,6 +90,79 @@ def settle(effective, call, ledger, answer="Orchid-392"):
     })
     assert asyncio.run(operate(effective, "reconcile", call["operation_id"]))["state"] == "settled"
     assert ledger.available()
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_account_writer_contention_does_not_fence_workspace(search, monkeypatch, cancel):
+    config, ledger, prompts, queries = search
+    result = {**ledger._empty_result(None), "post_status": 200, "after_detail_status": 200,
+              "posted_user_found": True, "assistant_tail_text": "Orchid-392",
+              "conversation_id": "fixture-managed", "stream_event_count": 3}
+    (ledger.directory / "fixture.json").write_text(json.dumps({"result": result}), encoding="utf-8")
+    busy = threading.Event()
+    original = SearchLedger.claim
+
+    def observed(self, *args):
+        try:
+            return original(self, *args)
+        except sqlite3.OperationalError as exc:
+            if exc.sqlite_errorcode == sqlite3.SQLITE_BUSY:
+                busy.set()
+            raise
+
+    monkeypatch.setattr(SearchLedger, "claim", observed)
+    with closing(Workspace(config)) as ws, closing(sqlite3.connect(ledger.path)) as writer:
+        writer.execute("BEGIN IMMEDIATE")
+        try:
+            key = ws.start(dict(body(ws, "Public task"), public_search=True))["id"]
+            assert busy.wait(5)
+            assert ws.host.call(lambda: ws.host.error) is None
+            assert not queries and not writer.execute("SELECT 1 FROM owner").fetchall()
+            call, = ws.host.call(ws.host.runtime.records.scan, "mcp/call/")
+            assert call[2]["state"] == "queued" and not call[2].get("sent_at")
+            if cancel:
+                control(ws, key, "cancel")
+                assert stopped(ws, key)["status"] == "cancelled"
+                assert not queries and not writer.execute("SELECT 1 FROM receipts").fetchall()
+        finally:
+            writer.rollback()
+        if not cancel:
+            assert stopped(ws, key)["answer"] == "done"
+            finished, = ws.host.call(ws.host.runtime.records.scan, "mcp/call/")
+            assert finished[2]["operation_id"] == call[2]["operation_id"]
+            assert queries == ["first"] and "Orchid-392" in str(prompts[1])
+        assert ledger.available()
+        assert not ws.host.error
+        other = ws.start(body(ws, "Independent question"))["id"]
+        assert stopped(ws, other)["answer"] == "done"
+        assert len(prompts) == (2 if cancel else 3)
+
+
+def test_busy_search_only_defers_unclaimed_account_access(search, monkeypatch):
+    _, ledger, _, _ = search
+    capacity = _SearchCapacity(ledger)
+    row = {"operation_id": "first", "external_write_key": "test", "execution_termination": "not_started"}
+    with closing(sqlite3.connect(ledger.path)) as writer:
+        writer.execute("BEGIN EXCLUSIVE")
+        assert not capacity.available()
+        capacity.settled(row)
+        with pytest.raises(sqlite3.OperationalError):
+            capacity.settled(dict(row, sent_at=now().isoformat()))
+        monkeypatch.setattr(ledger, "claim", lambda *_args: True)
+        assert capacity.claim(None, row, {})
+        with pytest.raises(sqlite3.OperationalError):
+            capacity.settled(row)
+        writer.rollback()
+        capacity.release(row)
+        writer.execute("BEGIN IMMEDIATE")
+        capacity.settled(row)
+
+    def storage_error(*_args):
+        raise sqlite3.OperationalError("unrelated error")
+
+    monkeypatch.setattr(ledger, "claim", storage_error)
+    with pytest.raises(sqlite3.OperationalError, match="unrelated error"):
+        capacity.claim(None, row, {})
 
 
 def test_reopen_queued_search_preserves_the_original_call(search):

@@ -8,6 +8,16 @@
 }
 .chat-item.has-top .chat-name::before { content: "↑ Top "; color: var(--amber); font-weight: 650; }
 .composer-selectors .schedule { flex: 0 0 84px; }
+.composer-selectors .model-control { flex: 0 1 auto; }
+.composer-selectors #models-toggle { max-width: min(180px, 100%); }
+.composer-selectors #scheduling { color: var(--accent); }
+.composer-selectors #scheduling.top-priority { color: #392006; }
+.composer-selectors .selector-caption { font-size: 11px; line-height: 1; padding-inline: 3px; }
+.composer-controls, .composer-selectors { align-items: end; }
+.composer-selectors .control { gap: 3px; }
+@media (max-height: 480px) {
+  .composer-selectors .selector-caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 #schedule-open { flex: none; max-width: 132px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .composer-selectors > .control:first-child select { max-width: none; }
 #schedule-open.planned, .schedule-actions [aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
@@ -78,6 +88,6 @@
   .composer-selectors .model-control { flex: 1; }
   #models-toggle { width: 100%; }
 }
-body[data-short] .workspace-strip { display: none; }
+body[data-short] #workspace-field { display: none; }
 body[data-short] .composer { margin-top: 0; }
 body[data-short] .schedule-top, body[data-short] #toggle-chats { min-height: 32px; }

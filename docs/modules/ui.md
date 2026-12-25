@@ -9,7 +9,7 @@ The local test runner hosts fresh runs, project selection and inspection without
 | [src/polyinference/ui_workspace.py](../../src/polyinference/ui_workspace.py) | Role-aware catalog, Send/Queue/Steer validation and shared or legacy journal inspection. |
 | [src/polyinference/ui_workspace_host.py](../../src/polyinference/ui_workspace_host.py) | Workspace-owned coordinator, kernel, deadlines, queue promotion, settled-process cleanup and progress projection. |
 | [src/polyinference/ui_workspace_store.py](../../src/polyinference/ui_workspace_store.py) | Durable root ID, immutable acknowledgements, waiting inputs, Steer reservations and deduplicated completion projection. |
-| [ui-workspace.html](../../src/polyinference/ui-workspace.html), [ui-workspace.css](../../src/polyinference/ui-workspace.css), [ui-workspace.js](../../src/polyinference/ui-workspace.js) | Workspace header, chat composer, system-wide OS Monitoring and invocation-specific Agent Monitoring. |
+| [ui-workspace.html](../../src/polyinference/ui-workspace.html), [ui-workspace.css](../../src/polyinference/ui-workspace.css), [ui-workspace.js](../../src/polyinference/ui-workspace.js) | Responsive chat, drafts, attachments, reply rendering, workspace-wide OS Monitoring and invocation-specific Agent Monitoring. |
 | [src/polyinference/agent/endpoint_probe.py](../../src/polyinference/agent/endpoint_probe.py) | Application-owned artifact-only 64-token endpoint probe using ordinary OS grants/accounting, without coding services or Git. |
 | [src/polyinference/ui_repository.py](../../src/polyinference/ui_repository.py) | Filesystem/project picker, new/nested project observations and suggested checks. |
 
@@ -36,6 +36,16 @@ requires confirmation and a rejected message cannot promote a later draft.
 Top remains available while an earlier control request is pending. A later
 response from the earlier action cannot replace the latest feedback.
 
+The composer saves unsent text, attachments, settings and the selected chat
+in browser session storage keyed by workspace root. Pending receipts stay
+separate from editable drafts. A storage failure warns the user to keep the
+tab open. New chats inherit only agent and model choices. **Edit and retry**
+copies the failed prompt into an empty draft with its current options.
+Managed drafts retain the selected reply ID, input revision and applicable
+occurrence across a reload. A missing or changed selection requires review
+before preview or submission. After acceptance, the next managed prompt
+requires a fresh choice to include context or permit public search.
+
 The direct composer uses the retained chat history to explain managed work
 before a user submits a new message. It keeps drafts editable and allows
 receipt confirmation while withholding new sends until the observed tail
@@ -48,21 +58,35 @@ over the OS state in `STATE/shared-v2/state/`. The effective configuration
 is written privately to `STATE/shared-v2/effective-config.json`.
 Invocation IDs scope checkpoints, corpus, bindings and inspection. Older
 `STATE/invocations/ID/` journals remain readable at their original paths.
-Model selection validates configured locations, protocol, credentials and
-applicable data policy. The standard GPT‑6.1 Sol Cloud option uses the
+The workspace catalog supplies the configured options for each role. The
+native `#models select` fields preserve the role bindings. Managed mode adds **Auto**
+for roles with eligible providers. A missing pin requires an explicit new
+selection. The server checks each role against the catalog, including location,
+protocol, credentials and data policy. The standard GPT‑6.1 Sol Cloud option uses the
 Codex subscription. The agent runner and OS verify the native account
 and model before a turn. See `docs/guides/cloud-codex-default.md`.
 The `--sim-haiku` launch flag overlays the local binding with the Haiku
-preset with two slots. The model picker and pinned invocation identify it as a cloud
+preset with two slots. The composer and pinned invocation identify it as a cloud
 stand-in. The adapter preserves the other role and narrows the original data
 policy to the authorized destination for each simulated step.
 
-The composer offers the configured public search provider for standalone Simple
-and Research messages when the profile is available. The bundled launcher
-defaults to ChatGPT Search MCP. The server validates the same choice,
-pins it to the message ID. A hold can keep accepted work waiting for OS
-dispatch. OS Monitoring identifies the pool, stage
-and owning process for each live or retained MCP hold.
+The Options menu offers the configured public search provider for standalone
+Simple and Research messages. The bundled launcher defaults to ChatGPT Search
+MCP. Search and previous context are mutually exclusive. Documents pause
+search. Selecting a workspace clears search for managed turns. The composer
+shows the effective mode and the server validates and pins the choice to
+the message ID. A hold can keep accepted work waiting for OS dispatch.
+OS Monitoring identifies the pool, stage and owning process for each live
+or retained MCP hold.
+
+File and folder selection, drag and drop, and pasted images share attachment
+validation and previews. A rejected batch preserves the previous selection
+and blocks submission until the user reviews it. The browser converts raster
+images to UTF-8 documents containing dimensions, sampled colors, a brightness
+map and an encoded JPEG thumbnail. The ordinary document path accepts up to
+64 documents totaling 128,000 bytes. It grants no filesystem access or native
+vision capability. Reply formatting builds text nodes, tables, code blocks
+and HTTP(S) links without interpreting raw HTML.
 
 The workspace runs independent chats concurrently up to the OS bounds and
 serializes turns within a chat. The managed application permits 64 immediately
@@ -84,18 +108,21 @@ The managed host may resume a verified pending Search reply through its
 original checkpoint. It checks the operation, tool, process, send window
 and result delivery before clearing the provisional uncertainty error.
 
-`tests/test_ui_workspace.py` exercises HTTP ordering and fixture recovery.
-`tests/test_ui_workspace_browser.py` drives the real browser workspace.
 `GET /api/workspace/os` reads the workspace-wide observation independently
-of the selected reply or invocation. Agent Monitoring keeps the per-invocation
-process view. The workspace selects `ScheduledHost` when scheduling is enabled.
+of the selected reply or invocation. Recent requests link to Agent Monitoring,
+which joins the selected chat turn with its process and attempt records.
+The request summary and execution timeline distinguish the agent's outcome
+from individual operation success. Missing records limit the diagnosis.
+
+The workspace selects `ScheduledHost` when scheduling is enabled.
 It supplies model Auto selection, per-step invocation, timing controls and
 post-send Top. The host calls the same admission validation before a preview
 or send. The authenticated loopback handlers delegate read-only decisions to
 `POST /api/workspace/preview` and current status and actions to
 `GET` and `POST /api/workspace/scheduler`. Operator controls require the observed
 root and a turn revision. The scheduler annotates model choices with billing
-class and disambiguates duplicate labels by binding. Completed summaries
+class and disambiguates duplicate labels by binding. Expand a route in
+preview or monitoring to inspect its quality bracket. Completed summaries
 use the finish time. The full receipt keeps submission, scheduled start and
 per-step projections separate. An Auto badge shows the current service level.
 The calendar passes a custom elapsed interval in whole minutes. For an early
@@ -171,7 +198,10 @@ definition; the client retains rejected drafts without an independent fixed cap.
 and [browser logic](../../tests/ui_start.test.cjs).
 The [workspace integration](../../tests/test_ui_workspace.py) exercises role
 selection, the loopback routes, live and finished inspection, deduplication and
-restart using the real OS with scripted inference.
+restart using the real OS with scripted inference. The
+[browser tests](../../tests/test_ui_workspace_browser.py) cover draft isolation,
+receipt confirmation, attachments, queue transitions, reply formatting,
+narrow screens and failure inspection with scripted providers.
 
 UI guide (`docs/guides/ui.md`) · Project guide (`docs/guides/projects.md`) · Inspection (`docs/modules/inspection.md`).
 

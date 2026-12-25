@@ -1149,10 +1149,33 @@ def test_bounded_json_rejects_malformed_frames(mcp_extra, payload):
         bounded_json(payload)
 
 
-@pytest.mark.parametrize(("cancel_status", "malformed"), [(202, False), (400, False), (202, True)])
-async def test_http_cancel_followed_by_a_matched_read_reply(tmp_path, monkeypatch, mcp_extra, cancel_status, malformed):
-    """Compare an accepted and a rejected cancellation, including a kernel reopen."""
+@pytest.mark.parametrize(("cancel_status", "read", "settlement"), [
+    (202, "valid", "cancel_notification_acknowledged"),
+    (202, "malformed", "cancel_notification_acknowledged"),
+    (400, "valid", "cancel_notification_rejected_400"),
+    (400, "malformed", "cancel_notification_rejected_400"),
+    (400, "first", "cancel_notification_rejected_400"),
+    (400, "lost", "cancel_notification_rejected_400"),
+    (httpx.ConnectError, "valid", "cancel_notification_connect_failed"),
+    (None, "valid", None),  # No spare slot for a notification.
+    (503, "valid", None),
+    (httpx.ReadError, "valid", None),
+    (httpx.WriteError, "valid", None),
+    (httpx.ReadTimeout, "valid", None),
+    ("wrong-session", "valid", None),
+    ("nonempty-202", "valid", None),
+    ("partial-400", "valid", None),
+])
+async def test_http_cancel_and_read_settle_independently(
+        tmp_path, monkeypatch, mcp_extra, cancel_status, read, settlement):
+    """Vary each exchange independently and check the exact owners through reopen."""
     notifications = []
+    cancelling, finish_cancel = asyncio.Event(), asyncio.Event()
+
+    class BrokenStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b"partial"
+            raise httpx.ReadError("interrupted body")
 
     class CancelPeer(Peer):
         async def handle(self, request):
@@ -1160,6 +1183,17 @@ async def test_http_cancel_followed_by_a_matched_read_reply(tmp_path, monkeypatc
                 frame = json.loads(await request.aread())
                 if frame["method"] == "notifications/cancelled":
                     notifications.append(frame)
+                    if read == "first":
+                        cancelling.set()
+                        await finish_cancel.wait()
+                    if isinstance(cancel_status, type):
+                        raise cancel_status("transport failure", request=request)
+                    if cancel_status == "wrong-session":
+                        return stream_reply(b"", status=400, headers={"Mcp-Session-Id": "other"})
+                    if cancel_status == "nonempty-202":
+                        return stream_reply(b"unexpected", status=202)
+                    if cancel_status == "partial-400":
+                        return httpx.Response(400, stream=BrokenStream())
                     return stream_reply(b"" if cancel_status == 202 else b'{"error":"unsupported"}',
                                         status=cancel_status)
             return await super().handle(request)
@@ -1172,31 +1206,73 @@ async def test_http_cancel_followed_by_a_matched_read_reply(tmp_path, monkeypatc
         if frame["params"]["arguments"]["message"] == "first":
             entered.set()
             await release.wait()
-            if malformed:
+            if read == "lost":
+                raise httpx.ReadError("lost tool reply")
+            if read == "malformed":
                 return json_reply({"jsonrpc": "2.0", "id": frame["id"], "result": {"content": [{"type": "widget"}]}})
 
     peer.on_call = wait_for_cancel
     raw = http_config(tmp_path).model_dump(mode="json")
-    raw["mcp"]["servers"]["fixture"]["capacity"] = 2
+    raw["mcp"]["servers"]["fixture"]["capacity"] = 1 if cancel_status is None else 2
     settings = type(http_config(tmp_path)).model_validate(raw)
     runtime = KernelRuntime(settings)
+    unresolved = cancel_status is not None and settlement is None
+
+    def holds():
+        return runtime.records.get("mcp/pool/endpoint")[1]["holds"]
+
     try:
         await runtime.open()
         process(runtime, "a", ["test.echo"])
         process(runtime, "b", ["test.echo"])
         a = client(runtime, "a", invocation="a")
+        b = client(runtime, "b", invocation="b")
         first = asyncio.create_task(a.call("test.echo", {"message": "first"}, step="read"))
         try:
             await asyncio.wait_for(entered.wait(), 5)
+            [(owner, _, call)] = runtime.records.scan("mcp/call/")
+            if read == "first":
+                pending = asyncio.create_task(a.cancel("read"))
+                await asyncio.wait_for(cancelling.wait(), 5)
+                release.set()
+                await asyncio.wait_for(first, 5)
+                assert list(holds().values()) == ["cancel"]
+                finish_cancel.set()
+                await asyncio.wait_for(pending, 5)
+            else:
+                await a.cancel("read")
+                assert holds()[owner] == "tool"
+                assert len(holds()) == 1 + int(unresolved)
+                if settlement and read == "valid":
+                    other = await asyncio.wait_for(b.call("test.echo", {"message": "early"}, step="early"), 5)
+                    assert other.state == "succeeded" and holds() == {owner: "tool"}
             await a.cancel("read")
         finally:
+            finish_cancel.set()
             release.set()
             result = await asyncio.wait_for(first, 10)
-        assert len(notifications) == 1
-        assert (result.state, result.execution_termination) == ("cancelled", "confirmed_stopped")
-        b = client(runtime, "b", invocation="b")
+        controls = [(key, row) for key, _, row in runtime.records.scan("mcp/control/") if row["kind"] == "cancel"]
+        assert len(notifications) == len(controls) == int(cancel_status is not None)
+        if controls:
+            [(control, row)] = controls
+            assert row["original_owner"] == owner
+            assert row["session_generation"] == call["session_generation"]
+            assert row["wire_id"] == call["wire_id"] == notifications[0]["params"]["requestId"]
+            assert row["state"] == ("uncertain" if unresolved else "settled")
+            assert row.get("settlement") == settlement
+        assert not result.artifact_refs
+        if read == "lost":
+            assert result.state == "uncertain"
+            expected = {owner: "tool"}
+        else:
+            assert (result.state, result.execution_termination) == ("cancelled", "confirmed_stopped")
+            expected = {control: "cancel"} if unresolved else {}
+        assert holds() == expected
         other = await asyncio.wait_for(b.call("test.echo", {"message": "second"}, step="unrelated"), 10)
-        holds = runtime.records.get("mcp/pool/endpoint")[1]["holds"]
+        if expected:
+            assert (other.state, other.error_code) == ("denied", "reconciliation_required")
+        else:
+            assert other.state == "succeeded"
     finally:
         await runtime.close()
 
@@ -1204,12 +1280,17 @@ async def test_http_cancel_followed_by_a_matched_read_reply(tmp_path, monkeypatc
     try:
         await reopened.open()
         retained = reopened.records.get("mcp/pool/endpoint")[1]["holds"]
-        if cancel_status == 400 and (other.state, other.error_code) == ("denied", "reconciliation_required"):
-            assert retained == holds and list(holds.values()) == ["cancel"]
+        assert retained == expected
+        if controls:
+            assert reopened.records.get(control)[1] == row
+        if unresolved:
             signal = request_resume(reopened.records, request_id="cancel-recovery")
             with pytest.raises(RuntimeError, match="MCP recovery unresolved.*notifications/cancelled"):
                 await reopened.prepare_resume(signal)
-            pytest.xfail("#26 rejected cancellation retains a control hold after a matched read reply")
-        assert other.state == "succeeded" and not holds and not retained
+        elif not expected:
+            assert not reopened.mcp.control_holds()
+            again = client(reopened, "b", invocation="b")
+            assert (await again.call("test.echo", {"message": "after"}, step="after")).state == "succeeded"
+        assert len(notifications) == int(cancel_status is not None)
     finally:
         await reopened.close()

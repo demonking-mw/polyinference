@@ -1,11 +1,62 @@
-"""Allow a waiting MCP reader to lend its worker, never its broker reservation."""
+"""Manage tool waits without taking over the broker's physical reservations."""
 
 import asyncio
+import sqlite3
 from collections import deque
+from dataclasses import replace
 from datetime import datetime
+from time import monotonic
 
+from ..chatgpt_search import ALIAS, SearchLedger
 from ..runtime.mcp_deadline import MCPDeadline
 from ..runtime.processes import ResidentCapacityFull
+
+
+class _SearchCapacity:
+    """Treat contention in the separate Search account as unavailable capacity."""
+
+    def __init__(self, ledger):
+        self.ledger = ledger
+        self.retry_at = 0.0
+        self.claimed = None
+
+    def __getattr__(self, name):
+        return getattr(self.ledger, name)
+
+    def _try(self, method, *args):
+        try:
+            return method(*args)
+        except sqlite3.OperationalError as exc:
+            if getattr(exc, "sqlite_errorcode", None) != sqlite3.SQLITE_BUSY:
+                raise
+            # Search closes the transaction before propagating BUSY. No
+            # tool handoff can occur until a claim actually returns True.
+            # Hold off the next head check so the broker yields to timers,
+            # cancellations and other drivers rather than spinning on claim.
+            self.retry_at = monotonic() + 0.25
+            return False
+
+    def available(self):
+        return monotonic() >= self.retry_at and self._try(self.ledger.available)
+
+    def claim(self, broker, row, arguments):
+        if not self._try(self.ledger.claim, broker, row, arguments):
+            return False
+        self.claimed = row["operation_id"]
+        return True
+
+    def release(self, row):
+        self.ledger.release(row)
+        if self.claimed == row["operation_id"]:
+            self.claimed = None
+
+    def settled(self, row):
+        # A cancelled or expired waiter never owned the account. Do not
+        # require a write lock to release a claim it never acquired.
+        if (not row.get("sent_at") and row["execution_termination"] == "not_started"
+                and self.claimed != row["operation_id"]):
+            return
+        self.ledger.settled(row)
 
 
 class Parking:
@@ -16,7 +67,11 @@ class Parking:
         self.watchers = {}
         self.waiting = {}
         self.returning = deque()
-        if getattr(gate.runtime, "mcp", None) and not gate.control.manual:
+        broker = getattr(gate.runtime, "mcp", None)
+        adapter = getattr(broker, "adapters", {}).get(ALIAS)
+        if adapter and isinstance(adapter.ownership, SearchLedger):
+            broker.adapters[ALIAS] = replace(adapter, ownership=_SearchCapacity(adapter.ownership))
+        if broker and not gate.control.manual:
             gate.runtime.processes.read_waiter = self
 
     def occupied(self):

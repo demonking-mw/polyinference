@@ -178,6 +178,49 @@ The broader proposal is in `docs/temporary/proposals/2026-12-24-mcp-reply-eviden
 
 ## [#26](https://github.com/demonking-mw/polyinference/issues/26) · Rejected HTTP cancellation leaves a separate hold
 
+**#26 implemented · 24 December, before testing.** A complete HTTP 400 rejection or failed connection now releases only the cancellation slot. The original tool still needs a terminal reply. Uncertain delivery and historical holds remain protected.
+
+The broader recovery plan is proposed only in `docs/temporary/proposals/2026-12-24-mcp-cancellation-recovery.md`.
+
+**#26 implementation checks**
+
+- 15 focused cases passed. Both reply orders, one or two slots, repeat cancel, lost tool replies and uncertain notifications preserved the expected owners across restart.
+- Issue script with async IPC enabled after two sandbox stalls reproduced the block on 28b3f41. The patch left zero holds and B succeeded.
+- Chromium with a two-slot loopback peer and SDK cancellation passed HTTP 400. Only A stayed held until its reply. The UI marked A failed, and fresh chats completed before and after restart without replay.
+- Live Chromium 400 passed. Sol initiated search (13,746 tokens). Strata answered 7 before and after restart (291 and 270 tokens). One lookup, one cancel, no holds.
+- Browser suite passed 27 with four existing expected failures in quotes, history, Search cleanup and account contention.
+- Chromium 202 passed with no residual hold. The one-slot control skipped the notification and completed both follow-up chats.
+- Real TCP refusal in Chromium passed. The server received no cancellation, the tool kept its slot until completion and both follow-ups ran.
+- Wider suite passed 139. Three expected failures cover #28 and Search defaults. Signed-in Search was skipped.
+- First 503 browser check timed out expecting Failed. The UI correctly showed Needs reconciliation and retained just the cancellation.
+- 503 rerun and dropped-response Chromium checks passed. Both retained one cancellation and queued the next chat through restart without resending.
+- Fresh-process Resume passed without replay after new 400 and refusal cases. B ran again. A 28b3f41 journal stayed blocked because the rejection evidence was already lost.
+- Concurrent Chromium test passed. Eight cancel attempts sent one notification. A second search finished while A still held its slot. No replay after restart.
+- Lost write reply with HTTP 400 cancel passed. The original write retained its slot and conflict permit across restart, with no duplicate write or cancel hold.
+- 26 documentation tests, navigation, Obsidian graph, Ruff, whitespace and retained checklist passed. Guide length advisories remain.
+- Final comparison passed after correcting a quoting error in the comparison script. Both test logs match. Source and tests stayed unchanged during QA.
+
+**How to interpret the checks.** `Session.http_cancel` classifies only the
+direct HTTP notification. `request_cancel` passes the reason to the existing
+fenced `_control_terminal` transaction. The transport regression
+`test_http_cancel_and_read_settle_independently` compares the held owner,
+wire ID, session generation and final delivery while varying the two responses
+independently. An interrupted 400 body, conflicting session, nonempty 202,
+read or write loss and timeout must stay uncertain. This guards against
+accidentally freeing a slot on status alone. The write probe checks the
+separate conflict permit because reads alone cannot expose a lost mutation.
+
+Chromium drove Simple chats and inspected the OS view in fresh workspaces.
+The UI has no per-tool cancel button. A test harness called the bound SDK's
+`cancel(step)` on the workspace event loop. An in-memory Exa catalog override
+pointed at a loopback HTTP server with two slots to allow cancellation, or
+one to match the default. Holding the first reply while sending another
+search verified actual slot reuse. Restarting with the same journal and
+counting POSTs distinguished recovery from retry. Only the live 400 run
+used real inference. The MCP peer was controlled throughout.
+
+**Original investigation before the fix**
+
 **Experiment.** Delay read A, request cancellation, then allow its matched reply. Start B from another process and reopen the kernel. In a two-slot loopback HTTP pool A ended `cancelled/confirmed_stopped/none` for both empty 202 and 400. With 202, B ran and no hold survived. With 400, B was denied before any second tool POST. Only a `cancel` control survived restart. The committed Resume test also reported unresolved `notifications/cancelled`. A one-slot mock pool skipped the separate cancellation and B ran. Simulated 503, connection refusal and lost response all took the same blocking path as 400.
 
 **Why these tests.** I held A until cancellation returned, then inspected the owners both before and after releasing A. This removes timing as an explanation and identifies which exchange remains. Capacity one tests the branch that cannot allocate a cancellation slot. Capacity two lets the notification travel. Holding A's final response constant while varying 202 and 400 tests the effect of rejection. A real HTTP server confirms the mock result and counts tool POSTs. Connection refusal, 503 and lost response test whether the implementation preserves distinctions between a proven pre-send failure, a server error and an ambiguous send. Reopen and Resume test whether the owner can outlive the process.

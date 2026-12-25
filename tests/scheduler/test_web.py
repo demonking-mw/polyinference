@@ -1191,3 +1191,79 @@ def test_unused_native_steer_is_recoverable_without_an_extra_request(
     finally:
         release.set()
         workspace.close()
+
+
+def test_tab_reload_keeps_scheduled_draft_and_original_scope(managed):
+    page, workspace, sent, _ = managed
+    assert page.locator(".composer-selectors .selector-caption").all_text_contents() == ["Model", "Priority"]
+    assert page.locator("#destination").inner_text() == "Auto routing"
+    page.locator("#message").fill("Prepare opening notes")
+    page.locator("#files").set_input_files({"name": "rota.txt", "mimeType": "text/plain", "buffer": b"East"})
+    page.get_by_role("button", name="Remove rota.txt").wait_for()
+    page.locator("#models-toggle").click()
+    page.locator("#models select").select_option("local")
+    page.keyboard.press("Escape")
+    page.locator("#scheduling").select_option("high")
+    page.locator("#schedule-open").click()
+    tomorrow = datetime.now(ZoneInfo("America/Toronto")) + timedelta(days=1)
+    start = tomorrow.strftime("%Y-%m-%dT07:15")
+    page.locator("[name=release_at]").fill(start)
+    page.locator("[name=repeat]").select_option("daily")
+    page.locator("[name=count]").fill("3")
+    page.get_by_role("button", name="Apply to draft").click()
+    page.reload()
+    page.locator("#schedule-open").wait_for()
+    assert not workspace.runs and not sent
+    assert page.locator("#scheduling").input_value() == "high"
+    assert page.locator("#models select").input_value() == "local"
+    page.locator("#schedule-open").click()
+    assert page.locator("[name=release_at]").input_value() == start
+    with page.expect_response("**/api/workspace/preview") as preview:
+        page.locator("#preview-request").click()
+    assert preview.value.ok
+    expected = preview.value.request.post_data_json
+    assert expected["scheduling"]["count"] == 3 and expected["scheduling"]["priority"] == "high"
+    assert expected["text"] == "Prepare opening notes" and expected["documents"] == {"rota.txt": "East"}
+    page.get_by_role("button", name="Close", exact=True).click()
+    with page.expect_response("**/api/workspace/send") as response:
+        page.locator("#send").click()
+    assert response.value.ok
+    body = response.value.request.post_data_json
+    for key in ("scheduling", "models", "documents", "text"):
+        assert body[key] == expected[key]
+    page.get_by_role("button", name="Edit queued request").wait_for()
+    page.reload()
+    page.get_by_role("button", name="Edit queued request").wait_for()
+    assert page.locator("#message").input_value() == ""
+    assert page.locator("#scheduling").input_value() == "auto"
+    assert page.locator(".attachment-chip").count() == 0
+    assert len(workspace.runs) == 1 and not sent
+
+
+def test_restore_linked_draft_checks_the_selected_revision(managed):
+    page, workspace, sent, _ = managed
+    page.locator("#message").fill("Plan site visit")
+    page.locator("#schedule-open").click()
+    tomorrow = datetime.now(ZoneInfo("America/Toronto")) + timedelta(days=1)
+    page.locator("[name=release_at]").fill(tomorrow.strftime("%Y-%m-%dT09:00"))
+    page.get_by_role("button", name="Apply to draft").click()
+    page.locator("#send").click()
+    page.get_by_role("button", name="Edit queued request").wait_for()
+    page.locator("#message").fill("Check the original site")
+    page.locator("#mode").click()
+    page.locator("#include-previous").check()
+    page.keyboard.press("Escape")
+    page.locator("#scheduling").select_option("low")
+    page.reload()
+    page.locator("#send[data-action=queue]:enabled").wait_for()
+    assert page.locator("#include-previous").is_checked()
+    assert page.locator("#scheduling").input_value() == "low"
+    page.get_by_role("button", name="Edit queued request").click()
+    page.get_by_label("Corrected message").fill("Plan alternate site visit")
+    page.get_by_role("button", name="Apply correction").click()
+    page.get_by_text("Input v2", exact=True).wait_for()
+    page.reload()
+    page.get_by_text("The previous exchange changed", exact=False).wait_for()
+    assert page.locator("#send").is_disabled()
+    assert page.locator("#message").input_value() == "Check the original site"
+    assert len(workspace.runs) == 1 and not sent

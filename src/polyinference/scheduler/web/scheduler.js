@@ -119,12 +119,12 @@ function createWorkspaceScheduler() {
     select.replaceChildren(...priorities.map(value => option(capital(value), value)));
   }
 
-  // Keep private drafts in memory. Warn on navigation, even from a different
-  // chat or while a previous state root is disconnected.
+  // Ordinary drafts are tab-scoped. Corrections, reads in flight and
+  // failed storage still need a warning when the user leaves.
   const corrections = new Map();
   window.addEventListener("beforeunload", event => {
     const dirty = drafts => [...drafts.values()].some(value => !value.pending &&
-      (value.text || value.readingFiles || Object.keys(value.documents).length));
+      (value.readingFiles || (state.storageFailed && (value.text || value.scheduling || Object.keys(value.documents).length))));
     if (corrections.size || dirty(state.drafts) || [...state.workspaces.values()].some(root => dirty(root.drafts))) {
       event.preventDefault();
       event.returnValue = true;
@@ -169,7 +169,11 @@ function createWorkspaceScheduler() {
   const timing = button("Schedule", scheduleDialog);
   timing.id = "schedule-open";
   timing.setAttribute("aria-haspopup", "dialog");
-  selector.parentElement.firstChild.textContent = "Priority";
+  const priorityCaption = selector.parentElement.querySelector(".sr-only");
+  priorityCaption.textContent = "Priority";
+  priorityCaption.className = "selector-caption";
+  const modelCaption = node("span", "Model", "selector-caption");
+  $("models-toggle").before(modelCaption);
   selector.parentElement.after(timing);
   $("chat-title").after(independent, top);
   independent.hidden = timing.hidden = top.hidden = true;
@@ -179,9 +183,10 @@ function createWorkspaceScheduler() {
   const priorReply = button("Use last completed occurrence", () => {
     const id = chatSummary()?.prior_occurrence;
     if (!id || !revisionOf(id)) return;
-    Object.assign(draft(), {previous: true, previousId: id, previousRevision: revisionOf(id),
+    Object.assign(draft(), {previous: true, publicSearch: false, previousId: id, previousRevision: revisionOf(id),
       previousOccurrence: occurrenceOf(id)});
     $("include-previous").checked = true;
+    saveDrafts();
     updateComposer();
   }, "quiet");
   priorReply.hidden = true;
@@ -201,6 +206,7 @@ function createWorkspaceScheduler() {
   steer.hidden = true;
   selector.addEventListener("change", () => {
     draft().scheduling = {...selected(), priority: selector.value};
+    saveDrafts();
     updateComposer();
   });
 
@@ -256,11 +262,13 @@ function createWorkspaceScheduler() {
     const settings = draftSchedule();
     const active = draft();
     const available = enabled();
+    priorityCaption.classList.toggle("sr-only", !available);
+    modelCaption.hidden = !available;
     const previous = active.previous && active.previousId;
     const version = active.previousRevision ? " v" + active.previousRevision : "";
     const occurrence = state.rows.find(row => row.id === summary?.prior_occurrence)?.scheduling?.occurrence;
     const fromSeries = previous && previous === summary?.prior_occurrence;
-    const changed = previous && ((!fromSeries && (previous !== summary?.tail_invocation_id ||
+    const changed = available && active.previous && (!previous || (!fromSeries && (previous !== summary?.tail_invocation_id ||
       ["failed", "cancelled"].includes(summary?.tail_status))) ||
       (active.previousOccurrence && active.previousOccurrence !== occurrenceOf(previous)) ||
       (active.previousRevision && active.previousRevision !== revisionOf(previous)));
@@ -270,7 +278,7 @@ function createWorkspaceScheduler() {
     contextNote.textContent = previous ? " · " + (active.previousOccurrence
       ? "Occurrence " + active.previousOccurrence + " · " : "")
       + previous.slice(0, 8) + version : occurrence ? " · waits for the next scheduled reply" : "";
-    if (available && !state.rows.some(row => row.id === summary?.tail_invocation_id)) {
+    if (available && !active.previous && !state.rows.some(row => row.id === summary?.tail_invocation_id)) {
       $("include-previous").disabled = true;
     }
     const staleLink = available && previous && disconnected();
@@ -327,6 +335,10 @@ function createWorkspaceScheduler() {
     top.setAttribute("aria-label", "Top · " + top.title);
     if (available) {
       $("queue").hidden = true;
+      if (modelChoices().some(route => route?.id === "auto")) {
+        const workspaceName = active.workspace && $("workspace-input").selectedOptions[0]?.text;
+        $("destination").textContent = ["Auto routing", workspaceName].filter(Boolean).join(" · ");
+      }
       if (active.workspace && !pending) {
         $("search-option").hidden = true;
         if (active.publicSearch) {
@@ -375,7 +387,7 @@ function createWorkspaceScheduler() {
     } else {
       independent.hidden = steer.hidden = true;
     }
-    more.textContent = available ? "Unsent drafts stay in this tab until you leave or reload."
+    more.textContent = available ? "Unsent drafts stay in this tab across reloads. Scheduling applies to one submission."
       : "Direct mode · Scheduling, preview and managed controls are unavailable.";
   }
 
@@ -400,6 +412,7 @@ function createWorkspaceScheduler() {
       await control({action: "top", chat_id: currentChat()});
     } else {
       draft().scheduling = {...selected(), priority: "top"};
+      saveDrafts();
       updateComposer();
     }
   }
@@ -422,8 +435,8 @@ function createWorkspaceScheduler() {
     const stateLabel = item.repeat ? repeatName(item) + " · Occurrence " + item.occurrence
       + " " + item.status : friendly(item.status);
     const series = chat.series_totals;
-    if (series) element.lastChild.textContent = number(series.calls);
-    const count = element.lastChild.textContent;
+    const count = number(series ? series.calls : chat.completed_requests);
+    element.lastChild.textContent = [stateLabel, count + (count === "1" ? " call" : " calls")].join(" · ");
     const calls = count + " completed model or MCP " + (count === "1" ? "call" : "calls")
       + (series ? " in this series" : "");
     const parts = [stateLabel, isTop(item) && "Top", calls,
@@ -546,6 +559,7 @@ function createWorkspaceScheduler() {
         if (!values) return;
         draft().scheduling = values;
         draft().immediateFor = !values.release_at && scheduledInput() ? draft().previousId : null;
+        saveDrafts();
         dialog.close();
         updateComposer();
       } catch (error) {
@@ -732,6 +746,7 @@ function createWorkspaceScheduler() {
       }
       active.text = steer.text;
       active.notice = "Correction restored. Sending it starts a new turn.";
+      saveDrafts();
       renderComposer();
       $("message").focus();
     }, "quiet"));
@@ -775,12 +790,6 @@ function createWorkspaceScheduler() {
       active && item.remaining + " remaining", cancellationScope(item), item.missed && item.missed + " missed"]
       .filter(Boolean).join(" · "), "reply-meta"));
     if (active) reply.append(controls(item, turn));
-  }
-
-  // Keep entries displaced by an incoming page after paging backwards.
-  function keepHistory() {
-    if (!state.olderRuns.length || !state.index) return;
-    state.olderRuns = [...new Map([...state.olderRuns, ...state.index.runs].map(run => [run.id, run])).values()];
   }
 
   const osPanel = node("section", null, "schedule-list");
@@ -1067,6 +1076,6 @@ function createWorkspaceScheduler() {
   }
 
   return {accepted, activeAction,
-    clearSelection: () => agentPanel.replaceChildren(), composer, keepHistory,
+    clearSelection: () => agentPanel.replaceChildren(), composer,
     monitor, preferences, reset, sidebar, steering, tailRevision, turn};
 }

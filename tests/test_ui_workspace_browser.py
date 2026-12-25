@@ -217,12 +217,16 @@ def test_search_conversation_boundary(tmp_path, monkeypatch, browser, fault):
         page.close()
 
 
-@pytest.mark.parametrize("managed", [True, False])
-def test_single_tab_can_send_again_while_other_chat_runs(tmp_path, monkeypatch, browser, managed):
-    if managed:
+@pytest.fixture(params=[True, False])
+def managed(request, monkeypatch):
+    if request.param:
         monkeypatch.delenv("POLYINFERENCE_SCHEDULER", raising=False)
     else:
         monkeypatch.setenv("POLYINFERENCE_SCHEDULER", "off")
+    return request.param
+
+
+def test_single_tab_can_send_again_while_other_chat_runs(tmp_path, monkeypatch, browser, managed):
     started = threading.Event()
     release = threading.Event()
 
@@ -249,13 +253,10 @@ def test_single_tab_can_send_again_while_other_chat_runs(tmp_path, monkeypatch, 
             capture(page, "desktop-composer")
             page.get_by_role("button", name="Send", exact=True).click()
             assert started.wait(5)
+            page.locator("#send[data-action=queue]").wait_for(timeout=7000)
+            assert page.get_by_role("button", name="Steer").count() == 0
             if managed:
-                page.locator("#send[data-action=queue]").wait_for(timeout=7000)
                 page.locator("#independent").wait_for()
-                assert page.get_by_role("button", name="Steer this request").count() == 0
-            else:
-                page.locator("#send[data-action=steer]").wait_for(timeout=7000)
-                page.locator("#queue").wait_for()
             capture(page, "desktop-running")
             second.locator('.chat-item[data-status="running"]').wait_for()
             page.get_by_role("button", name="New chat").click()
@@ -279,7 +280,7 @@ def test_single_tab_can_send_again_while_other_chat_runs(tmp_path, monkeypatch, 
         workspace.close()
 
 
-def test_lost_browser_acknowledgement_is_confirmed_on_original_root(tmp_path, monkeypatch, browser):
+def test_lost_browser_acknowledgement_is_confirmed_on_original_root(tmp_path, monkeypatch, browser, managed):
     async def generate(self, *_args, **_kwargs):
         return {"text": '{"final":"Original run"}', "model": self.endpoint.model}
 
@@ -297,6 +298,10 @@ def test_lost_browser_acknowledgement_is_confirmed_on_original_root(tmp_path, mo
                 route.abort()
 
             page.route("**/api/workspace/send", lose_response)
+            if not managed:
+                page.click("#more-toggle")
+                page.check("#include-previous")
+                page.keyboard.press("Escape")
             page.locator("#files").set_input_files({"name": "固有.txt", "mimeType": "text/plain", "buffer": b"private"})
             page.locator("#message").fill("Résumé 🌳")
             page.get_by_role("button", name="Send", exact=True).click()
@@ -321,6 +326,8 @@ def test_lost_browser_acknowledgement_is_confirmed_on_original_root(tmp_path, mo
             page.reload()
             page.get_by_role("button", name="Confirm send").click()
             page.get_by_text("Original run", exact=True).wait_for()
+            if not managed:
+                page.get_by_text("Previous exchange included", exact=True).wait_for(timeout=8000)
             assert len(original.index()["runs"]) == 1
             [confirmation] = posts
             assert "private" not in confirmation and "Résumé" not in confirmation
@@ -331,12 +338,7 @@ def test_lost_browser_acknowledgement_is_confirmed_on_original_root(tmp_path, mo
 
 @pytest.mark.parametrize("width,height", [(1440, 900), (1280, 720), (1024, 600), (768, 600),
                                          (390, 844), (320, 568), (844, 390)])
-@pytest.mark.parametrize("managed", [True, False])
-def test_composer_actions_fit_with_long_draft_and_files(tmp_path, browser, width, height, monkeypatch, managed):
-    if managed:
-        monkeypatch.delenv("POLYINFERENCE_SCHEDULER", raising=False)
-    else:
-        monkeypatch.setenv("POLYINFERENCE_SCHEDULER", "off")
+def test_composer_actions_fit_with_long_draft_and_files(tmp_path, browser, width, height, managed):
     workspace = Workspace(config_for(tmp_path))
     try:
         with server_for(workspace) as (_, url):
@@ -388,6 +390,355 @@ def test_composer_actions_fit_with_long_draft_and_files(tmp_path, browser, width
                 page.get_by_role("button", name="New chat").wait_for()
                 page.keyboard.press("Escape")
                 assert toggle.evaluate("el => el === document.activeElement")
+            page.close()
+    finally:
+        workspace.close()
+
+
+def test_composer_remembers_mode_and_draft_and_renders_reply(tmp_path, monkeypatch, browser, managed):
+    import json
+
+    from playwright.sync_api import expect
+
+    answer = ("## Morning plan\n\n| Route | Time |\n| --- | --- |\n| A | 08:15 |\n\n"
+              "```python\nif ready:\n    print('go')\n```\n[Guide](https://example.com/)\n"
+              "[invalid](javascript:alert(1)) <img src=x>")
+
+    async def generate(self, *_args, **_kwargs):
+        return {"text": json.dumps({"final": answer}), "model": self.endpoint.model}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    workspace = Workspace(config_for(tmp_path))
+    try:
+        with server_for(workspace) as (_, url):
+            page = browser.new_page(viewport={"width": 1280, "height": 800})
+            errors = []
+            page.on("pageerror", lambda exc: errors.append(str(exc)))
+            page.goto(url)
+            page.locator("#agent option").first.wait_for(state="attached")
+            capture(page, "workspace")
+            message = page.locator("#message")
+            message.fill("x" * 12001)
+            expect(page.locator("#send")).to_be_disabled()
+            expect(page.locator("#send-error")).to_be_visible()
+            message.fill("Morning route timetable")
+            expect(page.locator("#send-error")).to_be_hidden()
+            page.click("#more-toggle")
+            if not managed:
+                page.check("#include-previous")
+            capture(page, "options")
+            page.keyboard.press("Escape")
+            page.click("#models-toggle")
+            choices = page.locator("#models select")
+            expect(choices).to_have_value("auto" if managed else "cloud")
+            choices.select_option("local")
+            page.keyboard.press("Escape")
+            for agent in ["supervisor", "research", "writer"]:
+                page.select_option("#agent", agent)
+                expect(choices).to_have_count(2)
+                for index, role in enumerate(("local", "cloud")):
+                    expect(choices.nth(index)).to_have_value("auto" if managed else role)
+            page.select_option("#agent", "simple")
+            expect(page.locator("#destination")).to_contain_text("Local inference")
+            page.reload()
+            expect(message).to_have_value("Morning route timetable")
+            expect(choices).to_have_value("local")
+            expect(page.locator("#include-previous")).to_be_checked(checked=not managed)
+            with page.expect_request("**/api/workspace/send") as first:
+                message.press("Enter")
+            assert not first.value.post_data_json["include_previous"]
+            expect(page.locator(".answer-table td").first).to_have_text("A")
+            expect(page.locator(".answer a")).to_have_count(1)
+            expect(page.locator(".answer img")).to_have_count(0)
+            expect(page.locator(".answer pre")).to_have_text("if ready:\n    print('go')")
+            if managed:
+                # Scheduling links a specific turn and revision, never an implicit future reply.
+                page.click("#mode")
+                page.check("#include-previous")
+                page.keyboard.press("Escape")
+            expect(page.locator("#mode")).to_have_text("Previous exchange included")
+            capture(page, "formatted-answer")
+            message.fill("z" * 11999)
+            expect(page.locator("#send-error")).to_contain_text("previous exchange exceed")
+            expect(page.locator("#send")).to_be_disabled()
+            message.fill("Use the same table.")
+            message.press("Shift+Enter")
+            expect(message).to_have_value("Use the same table.\n")
+            with page.expect_request("**/api/workspace/send") as second:
+                message.press("Enter")
+            body = second.value.post_data_json
+            assert body["expected_tail_id"] == first.value.post_data_json["id"]
+            if managed:
+                assert body["expected_tail_revision"] == 1
+            assert body["include_previous"] and body["models"] == {"general": "local"}
+            expect(page.locator(".answer-table")).to_have_count(2)
+            page.click("#mode")
+            expect(page.locator("#include-previous")).to_be_checked(checked=not managed)
+            if managed:
+                page.check("#include-previous")
+            page.check("#public-search")
+            expect(page.locator("#include-previous")).not_to_be_checked()
+            page.keyboard.press("Escape")
+            message.fill("A private draft")
+            page.reload()
+            expect(message).to_have_value("A private draft")
+            expect(page.locator("#public-search")).to_be_checked()
+            page.click("#new-chat")
+            expect(page.locator("#public-search")).not_to_be_checked()
+            expect(message).to_be_empty()
+            page.locator(".chat-item").first.click()
+            expect(message).to_have_value("A private draft")
+            assert not errors
+            page.close()
+    finally:
+        workspace.close()
+
+
+def test_monitor_explains_failure_after_successful_operations(tmp_path, monkeypatch, browser):
+    from playwright.sync_api import expect
+
+    async def generate(self, *_args, **_kwargs):
+        return {"text": '{"lookup":"missing notes"}', "model": self.endpoint.model}
+
+    monkeypatch.setenv("POLYINFERENCE_SCHEDULER", "off")
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    workspace = Workspace(config_for(tmp_path))
+    try:
+        with server_for(workspace) as (_, url):
+            page = browser.new_page(viewport={"width": 1366, "height": 900})
+            page.goto(url)
+            page.fill("#message", "Close the last item on the clinic handoff.")
+            page.click("#send")
+            page.get_by_text("Request failed", exact=True).wait_for()
+            page.get_by_role("button", name="View processes").click()
+            summary = page.locator("#run-summary")
+            expect(summary).to_contain_text("Request failed")
+            expect(summary).to_contain_text("All 7 recorded operations succeeded")
+            expect(summary).to_contain_text("no attached files")
+            expect(summary).not_to_contain_text("Check Agent Monitoring for details")
+            expect(page.locator("#process-rows tr")).to_have_count(7)
+            expect(summary.locator("details[open]")).to_have_count(0)
+            capture(page, "agent-failure")
+            page.set_viewport_size({"width": 375, "height": 750})
+            capture(page, "agent-mobile")
+            page.locator("#process-rows button").last.click()
+            expect(page.locator("#process-detail h2")).to_have_text("Answer decision 4")
+            page.click(".return-table")
+            capture(page, "processes-mobile")
+            assert page.locator(".process-table").evaluate("el => el.scrollWidth <= el.clientWidth")
+            assert page.locator("main").evaluate("el => el.scrollWidth <= el.clientWidth")
+            page.set_viewport_size({"width": 1366, "height": 900})
+            summary.get_by_text("Request details and context").click()
+            expect(summary.get_by_text("Submitted prompt")).to_be_visible()
+            page.locator("#process-rows button").last.click()
+            page.get_by_text("Timing, ownership and cleanup").click()
+            expect(page.locator("#process-detail")).to_contain_text("decide-3")
+            page.get_by_role("button", name="View OS resources").click()
+            expect(page.locator("#os-data")).to_contain_text("7 succeeded")
+            expect(page.locator("#os-data details[open]")).to_have_count(0)
+            capture(page, "os-failure")
+            page.set_viewport_size({"width": 375, "height": 750})
+            capture(page, "os-mobile")
+            page.locator(".lane summary").first.click()
+            assert page.locator(".lane dd").first.bounding_box()["width"] > 160
+            page.locator(".lane summary").first.scroll_into_view_if_needed()
+            capture(page, "os-mobile-expanded")
+            page.locator(".lane summary").first.click()
+            assert page.locator("main").evaluate("el => el.scrollWidth <= el.clientWidth")
+            page.set_viewport_size({"width": 1366, "height": 900})
+            page.locator("#os-data summary").first.click()
+            expect(page.locator("#os-data details[open]")).to_have_count(1)
+            page.get_by_role("button", name="Inspect latest issue", exact=False).click()
+            page.get_by_role("button", name="Back to chat").click()
+            page.click("#more-toggle")
+            page.check("#include-previous")
+            page.keyboard.press("Escape")
+            page.get_by_role("button", name="Edit and retry").click()
+            expect(page.locator("#message")).to_have_value("Close the last item on the clinic handoff.")
+            expect(page.locator("#include-previous")).to_be_checked()
+            capture(page, "retry")
+            expect(page.locator(".turn")).to_have_count(1)
+            page.close()
+    finally:
+        workspace.close()
+
+
+def test_drop_directory_image_and_text_in_one_chat(tmp_path, monkeypatch, browser, managed):
+    from playwright.sync_api import expect
+
+    async def generate(self, *_args, **_kwargs):
+        return {"text": '{"final":"Received"}', "model": self.endpoint.model}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    workspace = Workspace(config_for(tmp_path))
+    try:
+        with server_for(workspace) as (_, url):
+            page = browser.new_page(viewport={"width": 1280, "height": 720})
+            page.goto(url)
+            page.locator("#agent option").first.wait_for(state="attached")
+            folder = tmp_path / "Team"
+            (folder / "East").mkdir(parents=True)
+            (folder / "West").mkdir()
+            (folder / "East" / "café.md").write_text("East team", encoding="utf8")
+            (folder / "West" / "café.md").write_text("West team", encoding="utf8")
+            (folder / ".hidden").write_text("ignored", encoding="utf8")
+            picture = tmp_path / "example.png"
+            page.locator(".brand").screenshot(path=picture)
+            page.click("#more-toggle")
+            page.check("#public-search")
+            page.keyboard.press("Escape")
+            session = page.context.new_cdp_session(page)
+            data = {"items": [], "files": [str(folder), str(picture)], "dragOperationsMask": 1}
+            for event in ["dragEnter", "dragOver", "drop"]:
+                session.send("Input.dispatchDragEvent", {"type": event, "x": 660, "y": 400, "data": data})
+            expect(page.locator(".attachment-chip")).to_have_count(3)
+            expect(page.locator("#mode")).to_have_text("Web search paused")
+            page.locator("#files").set_input_files({"name": "add.txt", "mimeType": "text/plain", "buffer": b"add"})
+            expect(page.locator(".attachment-chip")).to_have_count(4)
+            page.get_by_role("button", name="Preview example.png").click()
+            expect(page.locator("#preview-image")).to_be_visible()
+            expect(page.locator("#preview-text")).to_contain_text("Brightness map")
+            capture(page, "image-preview")
+            page.keyboard.press("Escape")
+            page.fill("#message", "Compare these notes")
+            capture(page, "attachments")
+            if managed:
+                page.select_option("#scheduling", "low")
+                page.click("#schedule-open")
+                with page.expect_response("**/api/workspace/preview") as preview:
+                    page.click("#preview-request")
+                assert preview.value.ok, preview.value.text()
+                planned = preview.value.request.post_data_json
+                assert not planned.get("public_search")
+                assert planned["scheduling"]["priority"] == "low"
+                page.get_by_role("button", name="Close", exact=True).click()
+            with page.expect_request("**/api/workspace/send") as request:
+                page.click("#send")
+            body = request.value.post_data_json
+            assert not body.get("public_search")
+            if managed:
+                assert body["documents"] == planned["documents"]
+                assert body["scheduling"] == planned["scheduling"]
+            docs = body["documents"]
+            assert docs.pop("example.png").splitlines()[-1].startswith("data:image/jpeg;base64,")
+            assert docs == {"Team/East/café.md": "East team", "Team/West/café.md": "West team", "add.txt": "add"}
+            expect(page.locator(".answer")).to_have_text("Received")
+            expect(page.locator("#public-search")).to_be_checked(checked=not managed)
+            page.click("#more-toggle")
+            if managed:
+                page.check("#public-search")
+            expect(page.locator("#mode")).to_have_text("Public web search on")
+            with page.expect_file_chooser() as chooser:
+                page.click("#attach-folder")
+            chooser.value.set_files(str(folder))
+            expect(page.locator(".attachment-chip")).to_have_count(2)
+            page.get_by_role("button", name="Remove Team/East/café.md").click()
+            expect(page.locator(".attachment-chip")).to_have_count(1)
+            page.click("#clear-files")
+            expect(page.locator(".attachment-chip")).to_have_count(0)
+            expect(page.locator("#mode")).to_have_text("Public web search on")
+            page.locator("#message").evaluate("""async input => {
+                const canvas = document.createElement("canvas");
+                const blob = await new Promise(resolve => canvas.toBlob(resolve));
+                const clipboardData = new DataTransfer();
+                clipboardData.items.add(new File([blob], "pasted.png", {type: "image/png"}));
+                input.dispatchEvent(new ClipboardEvent("paste", {clipboardData, bubbles: true, cancelable: true}));
+            }""")
+            expect(page.get_by_role("button", name="Preview pasted.png")).to_be_visible()
+            expect(page.locator("#mode")).to_have_text("Web search paused")
+            page.reload()
+            expect(page.get_by_role("button", name="Preview pasted.png")).to_be_visible()
+            expect(page.locator("#mode")).to_have_text("Web search paused")
+            page.close()
+    finally:
+        workspace.close()
+
+
+def test_queue_during_claim_and_return_to_monitor(tmp_path, monkeypatch, browser, managed):
+    """The browser saw the turn just before the worker started running."""
+    from playwright.sync_api import expect
+
+    release = threading.Event()
+
+    async def generate(self, messages, *_args, **_kwargs):
+        if "Initial job" in str(messages):
+            assert await asyncio.to_thread(release.wait, 15)
+        return {"text": '{"final":"Ready"}', "model": self.endpoint.model}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    workspace = Workspace(config_for(tmp_path))
+    try:
+        with server_for(workspace) as (_, url):
+            page = browser.new_page()
+
+            def last_poll(route):
+                response = route.fetch()
+                index = response.json()
+                for chat in index["chats"]:
+                    if chat["active_invocation_id"] and chat["admission_revision"] == 1:
+                        chat.update(active_invocation_id=None, status="claimed", tail_status="claimed", queued_count=1)
+                route.fulfill(response=response, json=index)
+
+            page.route("**/api/workspace", last_poll)
+            page.goto(url)
+            page.fill("#message", "Initial job")
+            with page.expect_request("**/api/workspace/send") as first:
+                page.press("#message", "Enter")
+            expect(page.locator("#send")).to_have_attribute("data-action", "queue")
+            page.fill("#message", "Follow-up")
+            with page.expect_response("**/api/workspace/send") as second:
+                page.press("#message", "Enter")
+            assert second.value.status == 202
+            body = second.value.request.post_data_json
+            assert body["action"] == "queue" and body["target_invocation_id"] == first.value.post_data_json["id"]
+            if managed:
+                assert body["expected_admission_revision"] == 1
+            release.set()
+            expect(page.locator(".answer")).to_have_count(2, timeout=10000)
+            expect(page.locator("#send-status")).to_be_hidden()
+            page.click('[data-view="agents"]')
+            expect(page.locator("#agents-run")).to_have_value(body["id"])
+            expect(page.locator(".summary-prompt")).to_have_text("Follow-up")
+            page.click('[data-view="chat"]')
+            page.route("**/api/workspace/invocation?*", lambda route: route.fulfill(
+                status=503, json={"error": "Records unavailable"}))
+            page.click('[data-view="agents"]')
+            expect(page.locator("#run-summary")).to_contain_text("Process details unavailable")
+            expect(page.locator(".summary-prompt")).to_have_text("Follow-up")
+            page.close()
+    finally:
+        release.set()
+        workspace.close()
+
+
+@pytest.mark.usefixtures("managed")
+def test_blocked_host_disables_send_without_discarding_draft(tmp_path, browser):
+    from playwright.sync_api import expect
+
+    workspace = Workspace(config_for(tmp_path))
+    try:
+        with server_for(workspace) as (_, url):
+            page = browser.new_page()
+
+            def blocked(route):
+                response = route.fetch()
+                index = response.json()
+                index["host_error"] = "Workspace journal unavailable."
+                options = index["agents"][0]["fields"][0]["options"]
+                local = next(option for option in options if option["id"] == "local")
+                local["disabled_reason"] = "Provider credential is missing"
+                route.fulfill(response=response, json=index)
+
+            page.route("**/api/workspace", blocked)
+            page.goto(url)
+            expect(page.locator("#connection")).to_have_text("Workspace unavailable")
+            page.fill("#message", "A draft awaiting recovery")
+            expect(page.locator("#app-error")).to_contain_text("Provider credential is missing")
+            expect(page.locator("#send")).to_be_disabled()
+            page.unroute("**/api/workspace", blocked)
+            page.reload()
+            expect(page.locator("#send")).to_be_enabled()
+            expect(page.locator("#message")).to_have_value("A draft awaiting recovery")
             page.close()
     finally:
         workspace.close()
