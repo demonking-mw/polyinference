@@ -30,6 +30,18 @@ External workloads, account quotas and hardware utilization require their own
 authoritative source. Workspace monitor reads skip event history. Agent
 Monitoring keeps the per-invocation process inspector for pinned bindings and
 observed attempts. A generic paused process does not establish preemption.
+
+In V2 the request outcome comes from the selected turn and invocation.
+Successful operations alone cannot establish a completed answer. The chat
+link pins the request. The monitor joins the matching chat turn to show
+the submitted text, document names, context reference and model choices.
+The process model shows the selected primary. Physical attempts retain
+the revision reported by the provider, including any fallback model.
+It labels missing inspection or chat data and distinguishes recorded errors
+from unknown causes. The timeline, request details and resource records
+start folded and retain their open state during refresh. OS Monitoring
+links recent issues to individual requests. Recent outcomes cover only
+the loaded index, while OS totals cover the observed workspace journals.
 See `docs/modules/ui.md`.
 
 UI Save and automatic archives use the same serializer. Records/events share

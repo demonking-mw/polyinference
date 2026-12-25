@@ -1,5 +1,7 @@
 """Durable, binding-local model availability routing; no agent task semantics."""
 
+from copy import copy
+
 from ..contracts import AgentJob, Feature, ModelQuery, OperationRequest
 from ..primitives import canonical, digest, now, operation_fingerprint
 
@@ -8,11 +10,26 @@ class ModelFallback:
     def __init__(self, runtime):
         self.runtime = runtime
 
+    def pin_primary(self, process_id, binding, model):
+        """Trusted host selection before dispatch. Never accept a model from generated input."""
+        self.runtime.records.put_once("model-primary/" + process_id, {"binding": binding, "model": model})
+
+    def primary(self, request):
+        binding = self.runtime.config.role_bindings[request.payload.role]
+        endpoint = getattr(self.runtime.config, binding)
+        pin = self.runtime.records.get("model-primary/" + request.scope.process_id)
+        if not pin:
+            return endpoint
+        if pin[1]["binding"] != binding:
+            raise ValueError("Pinned model belongs to another binding")
+        model = pin[1]["model"]
+        retry = endpoint.retry_model
+        return endpoint.model_copy(update={"model": model, "retry_model": None if retry and retry.model == model else retry})
+
     def policy(self, request):
         if not isinstance(request.payload, (ModelQuery, AgentJob)):
             return None
-        binding = self.runtime.config.role_bindings[request.payload.role]
-        return getattr(self.runtime.config, binding).retry_model
+        return self.primary(request).retry_model
 
     def root(self, request, key=None):
         if request.extensions.get("runtime/inference-root"):
@@ -25,10 +42,17 @@ class ModelFallback:
         """One selection per logical invocation, shared by response/transport repairs."""
         rt = self.runtime
         binding = rt.config.role_bindings[request.payload.role]
-        endpoint = getattr(rt.config, binding)
+        endpoint = self.primary(request)
+        client = rt.clients[binding]
+        window = binding
+        if endpoint.model != getattr(rt.config, binding).model:
+            # Share the connection pool and lane limits, never mutate another turn's adapter.
+            client = copy(client)
+            client.endpoint = endpoint
+            window += "/" + digest(canonical(endpoint.model))
         policy = endpoint.retry_model
         if not policy:
-            return endpoint, rt.clients[binding], None
+            return endpoint, client, None
         alternate = request.extensions.get("runtime/model-fallback")
         root = self.root(request, key)
         selection_id = alternate["retry_operation_id"] if alternate else root
@@ -37,7 +61,7 @@ class ModelFallback:
         if saved:
             selection = saved[1]
         else:
-            state_key = "model-fallback-state/" + binding
+            state_key = "model-fallback-state/" + window
             prior = rt.records.get(state_key)
             state = (
                 dict(prior[1])
@@ -58,6 +82,7 @@ class ModelFallback:
             selection = {
                 "root": root,
                 "binding": binding,
+                **({"window": window} if window != binding else {}),
                 "sequence": sequence,
                 "epoch": state["epoch"],
                 "model": policy.model if use_retry else endpoint.model,
@@ -73,7 +98,7 @@ class ModelFallback:
             rt.records.compare_and_publish(expected, updated)
         if selection["alternate"]:
             return rt.fallback_clients[binding].endpoint, rt.fallback_clients[binding], selection
-        return endpoint, rt.clients[binding], selection
+        return endpoint, client, selection
 
     def observe(self, request, result, *, final=False):
         rt = self.runtime
@@ -89,7 +114,7 @@ class ModelFallback:
                 and result.extensions.get("polyinference/attempted-backend", {}).get("submitted") is False
             ):
                 token = "model-fallback-unsubmitted/" + root
-                state_key = "model-fallback-state/" + selected["binding"]
+                state_key = "model-fallback-state/" + selected.get("window", selected["binding"])
                 prior = rt.records.get(state_key)
                 if not rt.records.get(token) and prior[1]["epoch"] == selected["epoch"]:
                     state = {
@@ -107,7 +132,7 @@ class ModelFallback:
         token = "model-fallback-observed/" + root
         if rt.records.get(token):
             return
-        state_key = "model-fallback-state/" + selected["binding"]
+        state_key = "model-fallback-state/" + selected.get("window", selected["binding"])
         prior = rt.records.get(state_key)
         state = dict(prior[1])
         if selected["sequence"] >= state["last_main_result"]:

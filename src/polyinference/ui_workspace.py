@@ -25,6 +25,7 @@ from .general_agents.os_v1 import (
     validate_v1_input,
 )
 from .primitives import canonical, digest, now
+from .runtime.model_catalog import PROVIDERS, discover
 from .ui_os import read_snapshot, runtime_view
 from .ui_workspace_host import OPEN, WorkspaceHost, completed_request
 from .ui_workspace_store import WorkspaceRequestError
@@ -80,7 +81,7 @@ def effect_unconfirmed(effect, live):
             or result.get("effects") == "unknown")
 
 
-def process_view(row, spec, effects, lanes, live):
+def process_view(row, spec, effects, lanes, live, primary=None):
     state = row["state"]
     status = row["status"]
     wait = status.get("wait") or {}
@@ -130,7 +131,7 @@ def process_view(row, spec, effects, lanes, live):
     return {
         "id": row["process_id"], "role": role, "step": step, "name": name,
         "parent": spec.get("parent_process_id"), "binding": binding,
-        "model": lanes.get(binding, {}).get("model") if any(
+        "model": (primary or lanes.get(binding, {})).get("model") if any(
             attempt["kind"] in {"model_query", "agent_job"} for attempt in attempts) else None,
         "status": label, "category": category, "reason": reason, "unconfirmed": unconfirmed,
         "started_at": row["started_at"], "finished_at": row["finished_at"],
@@ -175,6 +176,7 @@ class Workspace:
             config = general_agent_haiku_simulation(config)
             runner = partial(runner, simulated_local=True)
         self.config = config
+        self.model_catalog = {}
         self.root = config.state_path
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.owner = acquire_workspace_lock(self.root)
@@ -219,6 +221,13 @@ class Workspace:
     def _folder(self, run_id):
         return self.root / "invocations" / run_id
 
+    async def discover_models(self):
+        """One startup snapshot per server. No metadata calls on index polls or Send."""
+        names = [name for name in ("local", "cloud") if not self._endpoint(name)["disabled_reason"]]
+        results = await asyncio.gather(*(discover(getattr(self.config, name), self.config.tuning)
+                                         for name in names))
+        self.model_catalog = dict(zip(names, results))
+
     def _endpoint(self, name):
         endpoint = getattr(self.config, name)
         location = endpoint.inference_location
@@ -237,7 +246,9 @@ class Workspace:
             reason = "Provider credential is missing"
         else:
             reason = None
-        return {"id": name, "model": endpoint.model, "location": location, "disabled_reason": reason,
+        provider = PROVIDERS.get(endpoint.protocol)
+        return {"id": name, "model": endpoint.model, "provider": provider.label if provider else endpoint.protocol,
+                "location": location, "disabled_reason": reason,
                 "simulated_local": self.sim_haiku and name == "local", "subscription": subscription}
 
     def _allows_role(self, role, choice):
@@ -283,15 +294,31 @@ class Workspace:
         models = {}
         for field in fields:
             role = field["role"]
-            choice = next((item for item in field["options"] if item["id"] == selection[role]), None)
+            if not isinstance(selection[role], str):
+                raise ValueError("Choose a compatible model")
+            binding, separator, model = selection[role].partition(":")
+            choice = next((item for item in field["options"] if item["id"] == binding), None)
             if not choice or choice["disabled_reason"]:
                 raise ValueError(f"{field['label']}: " + (
                     choice["disabled_reason"] if choice else "choose a compatible model"))
-            models[role] = {"binding": choice["id"], "model": choice["model"], "location": choice["location"],
+            if separator:
+                catalog = self.model_catalog.get(binding)
+                if not catalog or model not in catalog.models:
+                    raise ValueError("Model unavailable. Choose a model from the current list.")
+            models[role] = {"binding": binding, "model": model if separator else choice["model"], "location": choice["location"],
                             "simulated_local": choice["simulated_local"], "subscription": choice["subscription"]}
-        bindings = {**self.config.role_bindings, **selection}
+        bindings = {**self.config.role_bindings, **{role: item["binding"] for role, item in models.items()}}
+        endpoints = {}
+        for item in models.values():
+            binding = item["binding"]
+            endpoint = getattr(self.config, binding)
+            if item["model"] != endpoint.model:
+                endpoints[binding] = {**endpoint.model_dump(mode="json"), "model": item["model"]}
+                if endpoint.retry_model and endpoint.retry_model.model == item["model"]:
+                    endpoints[binding]["retry_model"] = None
         config = RuntimeConfig.model_validate({
             **self.config.model_dump(mode="json"),
+            **endpoints,
             "role_bindings": bindings,
             "state_directory": str(self._folder(run_id) / "state"),
         }, context={"resolve_environment_capacity": False})
@@ -361,6 +388,8 @@ class Workspace:
                 rows[-1].get("sequence", 0), rows[-1]["created_at"]), reverse=True)]
             active_ids = [run["id"] for run in self.ordered_runs() if run["status"] == "running"]
             return {"agents": self.catalog(), "chats": summaries, "api_version": 2,
+                    "model_catalog": {key: {"models": entry.models, "notice": entry.notice}
+                                      for key, entry in self.model_catalog.items()},
                     "state_root_id": self.host.store.root_id if self.host else None,
                     "host_error": self.host.error if self.host else None,
                     "dispatch_blocked": self.host.dispatch_blocked if self.host else bool(self._blocked_run()),
@@ -690,7 +719,8 @@ class Workspace:
                 groups.setdefault(effect["request"]["scope"]["process_id"], []).append(effect)
         processes = [process_view(row, records.get("process-spec/" + row["process_id"], {}),
                                   groups.get(row["process_id"], []), lanes,
-                                  live if live_ids is None else invocation_for(row["process_id"]) in live_ids)
+                                  live if live_ids is None else invocation_for(row["process_id"]) in live_ids,
+                                  records.get("model-primary/" + row["process_id"]))
                      for row in os_view["processes"] if only is None or invocation_for(row["process_id"]) == only]
         held = [{"binding": row["key"].split("/")[1], "id": row["key"],
                  "process_id": row.get("process_id"), "tokens": row.get("tokens")}

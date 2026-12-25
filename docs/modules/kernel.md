@@ -21,6 +21,8 @@ model before sending the turn. Protocols without that requirement retain
 their existing definition digest.
 Endpoint retry_model is caller-selected; the kernel runs durable availability
 routing through ModelFallback (`docs/modules/retries.md`) without choosing a coding model default.
+The failure circuit uses the process's pinned primary model. Each choice
+still consumes admission and budgets on the original binding.
 Context preparation measures the complete adapter body, bounds counting by the original deadline,
 enforces a separate byte ceiling and reserves measured/bounded input tokens plus output. The
 OS accepts caller priorities without interpreting coding relevance; see context (`docs/modules/context.md`).

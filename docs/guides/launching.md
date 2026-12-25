@@ -10,8 +10,11 @@ From the checkout in WSL, Linux, or macOS, run:
 
 The [launcher](../../scripts/launch-v2.sh) serves the v2 chat and monitoring UI
 at [localhost:8766](http://localhost:8766). One OS kernel hosts the workspace's
-independent chats and launches Codex app-server on demand. Haiku handles the
-simulated local binding with two inference slots. Complete the project install,
+independent chats. At startup it queries enabled providers in parallel for
+their models, including a short-lived Codex app-server for the subscription.
+Allow up to eight seconds for discovery plus process cleanup. A failed list
+request leaves the configured model in the picker. Haiku is the default for
+the simulated local binding with two inference slots. Complete the project install,
 Codex ChatGPT sign-in and Anthropic key setup first (`setup.md`).
 For eligible messages with **Allow public web search** checked, the launcher
 defaults to ChatGPT Search MCP. Install the Search extra and enroll the

@@ -24,6 +24,10 @@ object at `cloud.retry_model` (or another bound endpoint). The alternate must be
 available through the same provider/protocol and support the declared envelope.
 The opaque `codex_proxy` adapter rejects this option.
 
+In V2 Chat the selected model is primary for the turn. Availability
+cooldowns are independent for different primaries on the same binding.
+Choosing the configured alternate directly disables self-fallback.
+
 ## Seven-call policy
 
 1. A confirmed terminal **provider availability** failure retries the same logical

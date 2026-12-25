@@ -302,6 +302,10 @@ not cover the later provider's enclosing-repository trigger.
 | [FIX-0275](#fix-0275) | 2026-12-24 | Drain workspace turns and reconcile stopped inference offline |
 | [FIX-0276](#fix-0276) | 2026-12-24 | Release the Search account after verified setup failure |
 | [FIX-0277](#fix-0277) | 2026-12-24 | Settle malformed synchronous MCP read replies |
+| [FIX-0280](#fix-0280) | 2026-12-24 | Release a definitively rejected HTTP MCP cancellation |
+| [FIX-0281](#fix-0281) | 2026-12-24 | Trace three Simple follow-up failures in the V2 workspace |
+| [FIX-0282](#fix-0282) | 2026-12-25 | Make V2 request outcomes and chat state visible |
+| [FIX-0283](#fix-0283) | 2026-12-25 | Discover provider models and pin V2 choices per turn |
 
 
 ## Entry template
@@ -12850,3 +12854,222 @@ replay after restart, task handles, wrong IDs, conflicting HTTP sessions,
 uncertain writes, cancellation and built-in Search. Prior unknown operations
 remain unresolved. See the verification log in
 `docs/temporary/investigations/2026-12-24-mcp-engineering.md`.
+
+<a id="fix-0278"></a>
+
+## FIX-0278 — 2026-12-24 — Trace ChatGPT Search failures to Chrome's socket path
+
+Status: investigation. No implementation changed.
+
+### Symptom and owning cause
+
+Two Simple lookups returned `browser_unavailable` after successful MCP
+discovery. The local test launcher set `TMPDIR` to the checkout's absolute
+build directory. The stdio transport added a private worker directory and
+Chrome added its own directory and `SingletonSocket`. Both Chrome processes
+aborted at `process_singleton_posix.cc:315` with “Socket path too long”.
+
+### Findings and design principle
+
+Allow room for the full Unix socket name when choosing the temporary root.
+A short root such as `/tmp` preserves private worker directories. The
+preparation failure released the account as designed in [FIX-0276](#fix-0276).
+Neither attempt reached the session check described in [FIX-0269](#fix-0269).
+
+### Checks and limits
+
+Matched the workspace and MCP journals to the Search receipts and system
+crash reports at 18:46:08 and 18:48:52 Toronto time. Both receipts recorded
+no effects. A disposable Unix socket bind failed at 119 bytes under the build
+directory and succeeded at 79 bytes under `/tmp`. No live request, login
+check, workspace restart or browser retry was performed.
+
+<a id="fix-0279"></a>
+
+## FIX-0279 — 2026-12-24 — Shorten the live Search launcher's temporary path
+
+Status: implemented in the local, Git-ignored launcher only.
+
+### Symptom and cause
+
+The launcher's checkout-relative temporary root caused both Chrome startup
+failures in [FIX-0278](#fix-0278). An existing workspace keeps its original
+environment until it exits.
+
+### Change and design principle
+
+`build/live-search-simple/launch.sh` exports `TMPDIR=/tmp` before Python
+starts so the worker can create private directories within Chrome's socket
+path limit. The duplicate-launch message explains how to restart. Keep the
+existing workspace, enrollment and provider configuration intact.
+
+### Checks and limits
+
+Bash syntax and embedded Python compilation passed. A mocked launch from
+outside the checkout verified the temporary root, ChatGPT selection, port
+34415, cleanup and duplicate-launch handling. The running workspace was
+left undisturbed. No live search or sign-in check was run.
+
+<a id="fix-0280"></a>
+
+## FIX-0280 — 2026-12-24 — Release a definitively rejected HTTP MCP cancellation
+
+Status: implemented for #26 from [FIX-0272](#fix-0272). Preserves the
+independent tool settlement in [FIX-0277](#fix-0277).
+
+### Symptom and owning cause
+
+An HTTP 400 or refused connection on a cancellation blocked unrelated calls
+through restart. The generic auxiliary send reduced all failures to uncertain
+delivery. The original read could finish but its separate control stayed held.
+
+### Implementation and design principle
+
+Classify only the HTTP cancellation exchange. A complete bounded 400 without a
+session conflict, an empty 202 or a direct connection establishment failure
+settles that control with a distinct reason. Use the broker's existing atomic
+release. Keep the tool's own termination, effect evidence and delivery fence
+independent. Leave timeouts, incomplete responses and ambiguous sends held.
+
+### Checks and limits
+
+The issue script blocked on `28b3f41` and passed on this patch. All 15
+focused cases passed. Explicit Resume worked after rejection and refusal.
+An old unresolved journal still requires evidence. A simulated lost write
+retained its conflict permit. The MCP and workspace suite passed 139 cases
+with three expected failures and a skipped signed-in Search check. Browser
+tests passed 27 with four existing expected failures.
+
+Chromium used the real workspace, an SDK cancellation and a loopback MCP
+peer. Live Sol and Strata follow-ups exercised the 400 path. Additional
+scripted runs covered one slot, TCP refusal, concurrent cancellation, 202,
+503 and a lost response. No production MCP service was tested. See
+`docs/temporary/investigations/2026-12-24-mcp-engineering.md`.
+
+<a id="fix-0281"></a>
+
+## FIX-0281 — 2026-12-24 — Trace three Simple follow-up failures in the V2 workspace
+
+Status: investigation following [FIX-0265](#fix-0265). No implementation changed.
+
+### Trigger and owning cause
+
+Three text-only follow-ups failed after four successful decisions and three
+successful document lookups. Simple offers the lookup even for an empty
+corpus and keeps offering it on the final local decision. Only a nonempty
+final answer can succeed then. The host replaces non-timeout exceptions
+with a generic referral to process monitoring. The final decision payload
+was unavailable, so lookup exhaustion is likely and the exact exception
+remains unconfirmed.
+
+### Findings and design principle
+
+Separate task outcome from effect success. Offer only useful capabilities,
+allow clarification when facts are missing and retain a safe failure reason.
+The composer resets prior-exchange selection after acknowledgement and offers
+only the latest eligible turn. Drafts and selection use page-local maps.
+
+### Checks and limits
+
+Compared the browser study at 20:01:48, 20:31:13 and 20:34:20 Toronto time
+against the workspace host, composer and Simple graph. Two failures had
+previous context enabled. No replay, fault injection or live provider rerun.
+External study evidence is in `../testing/usage-2026-12-24/LOG.md`.
+
+<a id="fix-0282"></a>
+## FIX-0282 — 2026-12-25 — Make V2 request outcomes and chat state visible
+
+Status: implemented in the browser workspace.
+Related history: [FIX-0265](#fix-0265), [FIX-0268](#fix-0268),
+[FIX-0281](#fix-0281).
+
+### Problem
+
+Chat referred failed requests to a list of successful operations. Users
+lost options after sending, drafts after reload and model choices after
+switching agents. An immediate follow-up could offer Send during worker
+startup. Attaching a folder, comparing tables and inspecting narrow
+process rows were difficult or unavailable.
+
+### What was wrong
+
+The browser mostly displayed process state and omitted the corresponding
+request evidence. The host can also supply only a generic failure reason.
+The composer coupled settings to disposable drafts and used the currently
+running ID alone to detect a busy chat. A queued or claimed first turn can
+precede that ID. The document input handled selected text files only.
+
+### How it was fixed
+
+The V2 HTML, CSS and JS now link the outcome to the submitted turn and
+show expandable context, timing, operation errors and resource records.
+The options menu remembers per-chat choices. Separate tab storage keeps
+drafts scoped to their workspace and preserves the original receipt check.
+Queue targets accepted work during startup. Editing a failed prompt keeps
+the user's current settings. File and folder drops, image previews, reply
+formatting, copy actions and narrow layouts use existing workspace routes.
+
+### Design principle enforced or reconstructed
+
+Distinguish the user's outcome from successful operations. Preserve the
+selected context and surface its effective scope at send time. A browser
+can show missing evidence and offer a safe edit without inventing a cause,
+changing the execution record or silently resubmitting work.
+
+### Verification
+
+`tests/test_ui_workspace_browser.py` and `tests/test_ui_workspace.py` passed
+54 checks with two existing expected failures for Search cleanup ownership
+and synthetic account contention. Four focused Chromium cases passed again
+after preserving paused choices across receipt recovery and extending paste,
+reload and retry coverage. An independent screenshot walkthrough found
+and rechecked the model reset, queue transition and mobile wrapping.
+See `../testing/usage-2026-12-24/LOG.md`. Inference was scripted. The
+original exceptions remain unknown. Images use text documents with an
+encoded thumbnail. No native vision, scheduler or backend change.
+
+<a id="fix-0283"></a>
+## FIX-0283 — 2026-12-25 — Discover provider models and pin V2 choices per turn
+
+Status: implemented.
+Related history: [FIX-0152](#fix-0152), [FIX-0282](#fix-0282).
+
+### Problem
+
+The V2 model picker exposed only the default on each binding. Users could
+have several eligible models on one subscription or API account.
+
+### What was wrong
+
+The browser and acceptance path selected a role binding. The shared kernel
+used one primary endpoint per binding. Replacing that shared endpoint would
+change other chats and mix the availability history of different models.
+
+### How it was fixed
+
+The workspace launcher queries enabled providers concurrently on every
+start. The runtime model catalog owns provider authentication reuse,
+pagination and list parsing. The picker groups and searches model IDs.
+The host validates the binding and catalog membership, saves the selection
+on the turn and pins a nondefault primary before the process starts.
+The adapter view shares the existing transport. Primary-specific fallback
+windows preserve the configured binding's existing history. Inspection
+keeps the selected model separate from the reported revision.
+
+### Design principle enforced or reconstructed
+
+Discovery supplies metadata. Only a validated choice selects a model.
+Keep binding authority, admission, budgets, login and accepted requests
+stable across independent chats and changing provider catalogs.
+
+### Verification
+
+The first regression run exposed a selected-model versus reported-revision
+mixup. After correction 85 workspace, endpoint and fallback tests passed.
+Chromium passed 35 with two existing expected Search failures. A final
+focused rerun after sharing the subscription login environment and provider
+labels passed 18 service tests and four browser cases. Tests cover two
+launches, paging, missing lists, stale IDs, concurrent same-binding choices
+and fallback isolation. A live Codex metadata query returned nine models.
+HTTP discovery and generation were scripted. No live generation, pricing
+or per-model compatibility check was performed.

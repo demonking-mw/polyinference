@@ -1029,11 +1029,11 @@ class MCPBroker:
             self._update_row(control, state="dispatch_intent", stage="notifications/cancelled",
                              wire_id=wire_id, outbound_fingerprint=digest(frame))
             try:
-                await session.auxiliary(frame)
+                outcome = await session.http_cancel(frame)
             except (Exception, asyncio.CancelledError):
                 self._control_interrupted(control)
             else:
-                self._control_terminal(control, "cancel_notification_acknowledged")
+                self._control_terminal(control, outcome.value)
 
         try:
             await deadline.wait(send())

@@ -8,6 +8,7 @@ import math
 import os
 import re
 import signal
+from enum import Enum
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -49,6 +50,14 @@ class RPCError:
 
 class InvalidToolResult:
     """A matched synchronous tool reply. Never forward the rejected payload or SDK diagnostics."""
+
+
+class CancelOutcome(Enum):
+    """Terminal evidence for the notification alone, independent of the tool."""
+
+    ACKNOWLEDGED = "cancel_notification_acknowledged"
+    REJECTED = "cancel_notification_rejected_400"
+    NOT_SENT = "cancel_notification_connect_failed"
 
 
 def bounded_json(data: bytes):
@@ -323,6 +332,26 @@ class Session:
     async def _write(self, body):
         self.child.stdin.write(body + b"\n")
         await self.child.stdin.drain()
+
+    async def http_cancel(self, body) -> CancelOutcome:
+        request = self.client.build_request("POST", self.profile.url, content=body, headers=self._headers())
+        try:
+            response = await self.client.send(request, stream=True)
+        except httpx.ConnectError:
+            # The direct, non-retrying client failed to establish the connection.
+            # Read/write failures and timeouts cannot establish non-delivery.
+            return CancelOutcome.NOT_SENT
+        try:
+            if response.headers.get("Mcp-Session-Id", self.http_id) != self.http_id:
+                raise WireFailure("MCP cancellation response has a conflicting session")
+            if response.status_code == 400:
+                await read_body(response)  # Require a complete, bounded rejection.
+                return CancelOutcome.REJECTED
+            if response.status_code == 202 and not await read_body(response):
+                return CancelOutcome.ACKNOWLEDGED
+            raise WireFailure("MCP cancellation delivery is unresolved")
+        finally:
+            await response.aclose()
 
     async def auxiliary(self, body):
         if self.child is not None:

@@ -1483,7 +1483,7 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
             raise MCPReconciliationRequired("Resolve the retained MCP exchange before new dispatch")
 
     def _model_failure_key(self, request):
-        endpoint = getattr(self.config, self.config.role_bindings[request.payload.role])
+        endpoint = self.model_fallback.primary(request)
         return "model-failures/" + digest(canonical({
             "role": request.payload.role, "model": endpoint.model, "protocol": endpoint.protocol,
             "endpoint": endpoint.base_url, "phase": getattr(request.payload, "phase", None),

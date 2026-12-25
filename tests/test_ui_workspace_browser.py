@@ -244,8 +244,8 @@ def test_single_tab_can_send_again_while_other_chat_runs(tmp_path, monkeypatch, 
             capture(page, "desktop-composer")
             page.get_by_role("button", name="Send", exact=True).click()
             assert started.wait(5)
-            page.locator("#send[data-action=steer]").wait_for(timeout=7000)
-            page.locator("#queue").wait_for()
+            page.locator("#send[data-action=queue]").wait_for(timeout=7000)
+            assert page.get_by_role("button", name="Steer").count() == 0
             capture(page, "desktop-running")
             second.locator('.chat-item[data-status="running"]').wait_for()
             page.get_by_role("button", name="New chat").click()
@@ -287,6 +287,9 @@ def test_lost_browser_acknowledgement_is_confirmed_on_original_root(tmp_path, mo
                 route.abort()
 
             page.route("**/api/workspace/send", lose_response)
+            page.click("#more-toggle")
+            page.check("#include-previous")
+            page.keyboard.press("Escape")
             page.locator("#files").set_input_files({"name": "固有.txt", "mimeType": "text/plain", "buffer": b"private"})
             page.locator("#message").fill("Résumé 🌳")
             page.get_by_role("button", name="Send", exact=True).click()
@@ -311,6 +314,7 @@ def test_lost_browser_acknowledgement_is_confirmed_on_original_root(tmp_path, mo
             page.reload()
             page.get_by_role("button", name="Confirm send").click()
             page.get_by_text("Original run", exact=True).wait_for()
+            page.get_by_text("Previous exchange included", exact=True).wait_for(timeout=8000)
             assert len(original.index()["runs"]) == 1
             [confirmation] = posts
             assert "private" not in confirmation and "Résumé" not in confirmation
@@ -371,6 +375,359 @@ def test_composer_actions_fit_with_long_draft_and_files(tmp_path, browser, width
         workspace.close()
 
 
+def test_discovered_model_picker(tmp_path, monkeypatch, browser):
+    from playwright.sync_api import expect
+
+    from polyinference.runtime.model_catalog import Catalog
+
+    async def models(endpoint, tuning):
+        if endpoint.inference_location == "local":
+            return Catalog(notice="Model list unavailable. Using configured model.")
+        return Catalog(tuple(f"chat-model-{i}" for i in range(10)))
+
+    async def generate(self, *_args, **_kwargs):
+        return {"text": '{"final":"Used ' + self.endpoint.model + '"}', "model": self.endpoint.model}
+
+    monkeypatch.setattr("polyinference.ui_workspace.discover", models)
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    workspace = Workspace(config_for(tmp_path))
+    try:
+        asyncio.run_coroutine_threadsafe(workspace.discover_models(), workspace.host.loop).result(timeout=5)
+        with server_for(workspace) as (_, url):
+            page = browser.new_page(viewport={"width": 1280, "height": 800})
+            page.goto(url)
+            page.click("#models-toggle")
+            expect(page.locator(".model-notice")).to_contain_text("unavailable")
+            page.fill("#models input", "model-7")
+            capture(page, "model-picker")
+            page.locator(".model-results button").click()
+            expect(page.locator("#models-toggle")).to_have_text("chat-model-7")
+            page.keyboard.press("Escape")
+            page.fill("#message", "Which model?")
+            page.click("#send")
+            expect(page.locator(".answer")).to_have_text("Used chat-model-7")
+            page.reload()
+            expect(page.locator("#models select")).to_have_value("cloud:chat-model-7")
+            page.set_viewport_size({"width": 360, "height": 640})
+            page.click("#models-toggle")
+            page.fill("#models input", "model")
+            capture(page, "model-picker-mobile")
+            assert page.locator("#models").evaluate("el => el.scrollWidth <= el.clientWidth")
+            page.close()
+    finally:
+        workspace.close()
+
+
+def test_composer_remembers_mode_and_draft_and_renders_reply(tmp_path, monkeypatch, browser):
+    import json
+
+    from playwright.sync_api import expect
+
+    answer = ("## Morning plan\n\n| Route | Time |\n| --- | --- |\n| A | 08:15 |\n\n"
+              "```python\nif ready:\n    print('go')\n```\n[Guide](https://example.com/)\n"
+              "[invalid](javascript:alert(1)) <img src=x>")
+
+    async def generate(self, *_args, **_kwargs):
+        return {"text": json.dumps({"final": answer}), "model": self.endpoint.model}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    workspace = Workspace(config_for(tmp_path))
+    try:
+        with server_for(workspace) as (_, url):
+            page = browser.new_page(viewport={"width": 1280, "height": 800})
+            errors = []
+            page.on("pageerror", lambda exc: errors.append(str(exc)))
+            page.goto(url)
+            page.locator("#agent option").first.wait_for(state="attached")
+            capture(page, "workspace")
+            message = page.locator("#message")
+            message.fill("x" * 12001)
+            expect(page.locator("#send")).to_be_disabled()
+            expect(page.locator("#send-error")).to_be_visible()
+            message.fill("Morning route timetable")
+            expect(page.locator("#send-error")).to_be_hidden()
+            page.click("#more-toggle")
+            page.check("#include-previous")
+            capture(page, "options")
+            page.keyboard.press("Escape")
+            page.click("#models-toggle")
+            page.select_option("#models select", "local")
+            page.keyboard.press("Escape")
+            for agent in ["supervisor", "research", "writer", "simple"]:
+                page.select_option("#agent", agent)
+            expect(page.locator("#destination")).to_have_text("Local inference")
+            page.reload()
+            expect(message).to_have_value("Morning route timetable")
+            expect(page.locator("#models select")).to_have_value("local")
+            expect(page.locator("#include-previous")).to_be_checked()
+            with page.expect_request("**/api/workspace/send") as first:
+                message.press("Enter")
+            assert not first.value.post_data_json["include_previous"]
+            expect(page.locator(".answer-table td").first).to_have_text("A")
+            expect(page.locator(".answer a")).to_have_count(1)
+            expect(page.locator(".answer img")).to_have_count(0)
+            expect(page.locator(".answer pre")).to_have_text("if ready:\n    print('go')")
+            expect(page.locator("#mode")).to_have_text("Previous exchange included")
+            capture(page, "formatted-answer")
+            message.fill("z" * 11999)
+            expect(page.locator("#send-error")).to_contain_text("previous exchange exceed")
+            expect(page.locator("#send")).to_be_disabled()
+            message.fill("Use the same table.")
+            message.press("Shift+Enter")
+            with page.expect_request("**/api/workspace/send") as second:
+                message.press("Enter")
+            body = second.value.post_data_json
+            assert body["expected_tail_id"] == first.value.post_data_json["id"]
+            assert body["include_previous"] and body["models"] == {"general": "local"}
+            expect(page.locator(".answer-table")).to_have_count(2)
+            page.click("#mode")
+            expect(page.locator("#include-previous")).to_be_checked()
+            page.check("#public-search")
+            expect(page.locator("#include-previous")).not_to_be_checked()
+            page.keyboard.press("Escape")
+            message.fill("A private draft")
+            page.reload()
+            expect(message).to_have_value("A private draft")
+            expect(page.locator("#public-search")).to_be_checked()
+            page.click("#new-chat")
+            expect(page.locator("#public-search")).not_to_be_checked()
+            expect(message).to_be_empty()
+            page.locator(".chat-item").first.click()
+            expect(message).to_have_value("A private draft")
+            assert not errors
+            page.close()
+    finally:
+        workspace.close()
+
+
+def test_monitor_explains_failure_after_successful_operations(tmp_path, monkeypatch, browser):
+    from playwright.sync_api import expect
+
+    async def generate(self, *_args, **_kwargs):
+        return {"text": '{"lookup":"missing notes"}', "model": self.endpoint.model}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    workspace = Workspace(config_for(tmp_path))
+    try:
+        with server_for(workspace) as (_, url):
+            page = browser.new_page(viewport={"width": 1366, "height": 900})
+            page.goto(url)
+            page.fill("#message", "Close the last item on the clinic handoff.")
+            page.click("#send")
+            page.get_by_text("Request failed", exact=True).wait_for()
+            page.get_by_role("button", name="View processes").click()
+            summary = page.locator("#run-summary")
+            expect(summary).to_contain_text("Request failed")
+            expect(summary).to_contain_text("All 7 recorded operations succeeded")
+            expect(summary).to_contain_text("no attached files")
+            expect(summary).not_to_contain_text("Check Agent Monitoring for details")
+            expect(page.locator("#process-rows tr")).to_have_count(7)
+            expect(summary.locator("details[open]")).to_have_count(0)
+            capture(page, "agent-failure")
+            page.set_viewport_size({"width": 375, "height": 750})
+            capture(page, "agent-mobile")
+            page.locator("#process-rows button").last.click()
+            expect(page.locator("#process-detail h2")).to_have_text("Answer decision 4")
+            page.click(".return-table")
+            capture(page, "processes-mobile")
+            assert page.locator(".process-table").evaluate("el => el.scrollWidth <= el.clientWidth")
+            assert page.locator("main").evaluate("el => el.scrollWidth <= el.clientWidth")
+            page.set_viewport_size({"width": 1366, "height": 900})
+            summary.get_by_text("Request details and context").click()
+            expect(summary.get_by_text("Submitted prompt")).to_be_visible()
+            page.locator("#process-rows button").last.click()
+            page.get_by_text("Timing, ownership and cleanup").click()
+            expect(page.locator("#process-detail")).to_contain_text("decide-3")
+            page.get_by_role("button", name="View OS resources").click()
+            expect(page.locator("#os-data")).to_contain_text("7 succeeded")
+            expect(page.locator("#os-data details[open]")).to_have_count(0)
+            capture(page, "os-failure")
+            page.set_viewport_size({"width": 375, "height": 750})
+            capture(page, "os-mobile")
+            page.locator(".lane summary").first.click()
+            assert page.locator(".lane dd").first.bounding_box()["width"] > 160
+            page.locator(".lane summary").first.scroll_into_view_if_needed()
+            capture(page, "os-mobile-expanded")
+            page.locator(".lane summary").first.click()
+            assert page.locator("main").evaluate("el => el.scrollWidth <= el.clientWidth")
+            page.set_viewport_size({"width": 1366, "height": 900})
+            page.locator("#os-data summary").first.click()
+            expect(page.locator("#os-data details[open]")).to_have_count(1)
+            page.get_by_role("button", name="Inspect latest issue", exact=False).click()
+            page.get_by_role("button", name="Back to chat").click()
+            page.click("#more-toggle")
+            page.check("#include-previous")
+            page.keyboard.press("Escape")
+            page.get_by_role("button", name="Edit and retry").click()
+            expect(page.locator("#message")).to_have_value("Close the last item on the clinic handoff.")
+            expect(page.locator("#include-previous")).to_be_checked()
+            capture(page, "retry")
+            expect(page.locator(".turn")).to_have_count(1)
+            page.close()
+    finally:
+        workspace.close()
+
+
+def test_drop_directory_image_and_text_in_one_chat(tmp_path, monkeypatch, browser):
+    from playwright.sync_api import expect
+
+    async def generate(self, *_args, **_kwargs):
+        return {"text": '{"final":"Received"}', "model": self.endpoint.model}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    workspace = Workspace(config_for(tmp_path))
+    try:
+        with server_for(workspace) as (_, url):
+            page = browser.new_page(viewport={"width": 1280, "height": 720})
+            page.goto(url)
+            page.locator("#agent option").first.wait_for(state="attached")
+            folder = tmp_path / "Team"
+            (folder / "East").mkdir(parents=True)
+            (folder / "West").mkdir()
+            (folder / "East" / "café.md").write_text("East team", encoding="utf8")
+            (folder / "West" / "café.md").write_text("West team", encoding="utf8")
+            (folder / ".hidden").write_text("ignored", encoding="utf8")
+            picture = tmp_path / "example.png"
+            page.locator(".brand").screenshot(path=picture)
+            page.click("#more-toggle")
+            page.check("#public-search")
+            page.keyboard.press("Escape")
+            session = page.context.new_cdp_session(page)
+            data = {"items": [], "files": [str(folder), str(picture)], "dragOperationsMask": 1}
+            for event in ["dragEnter", "dragOver", "drop"]:
+                session.send("Input.dispatchDragEvent", {"type": event, "x": 660, "y": 400, "data": data})
+            expect(page.locator(".attachment-chip")).to_have_count(3)
+            expect(page.locator("#mode")).to_have_text("Web search paused")
+            page.locator("#files").set_input_files({"name": "add.txt", "mimeType": "text/plain", "buffer": b"add"})
+            expect(page.locator(".attachment-chip")).to_have_count(4)
+            page.get_by_role("button", name="Preview example.png").click()
+            expect(page.locator("#preview-image")).to_be_visible()
+            expect(page.locator("#preview-text")).to_contain_text("Brightness map")
+            capture(page, "image-preview")
+            page.keyboard.press("Escape")
+            page.fill("#message", "Compare these notes")
+            capture(page, "attachments")
+            with page.expect_request("**/api/workspace/send") as request:
+                page.click("#send")
+            body = request.value.post_data_json
+            assert not body.get("public_search")
+            docs = body["documents"]
+            assert docs.pop("example.png").splitlines()[-1].startswith("data:image/jpeg;base64,")
+            assert docs == {"Team/East/café.md": "East team", "Team/West/café.md": "West team", "add.txt": "add"}
+            expect(page.locator(".answer")).to_have_text("Received")
+            expect(page.locator("#mode")).to_have_text("Public web search on")
+            page.click("#more-toggle")
+            with page.expect_file_chooser() as chooser:
+                page.click("#attach-folder")
+            chooser.value.set_files(str(folder))
+            expect(page.locator(".attachment-chip")).to_have_count(2)
+            page.get_by_role("button", name="Remove Team/East/café.md").click()
+            expect(page.locator(".attachment-chip")).to_have_count(1)
+            page.click("#clear-files")
+            expect(page.locator(".attachment-chip")).to_have_count(0)
+            expect(page.locator("#mode")).to_have_text("Public web search on")
+            page.locator("#message").evaluate("""async input => {
+                const canvas = document.createElement("canvas");
+                const blob = await new Promise(resolve => canvas.toBlob(resolve));
+                const clipboardData = new DataTransfer();
+                clipboardData.items.add(new File([blob], "pasted.png", {type: "image/png"}));
+                input.dispatchEvent(new ClipboardEvent("paste", {clipboardData, bubbles: true, cancelable: true}));
+            }""")
+            expect(page.get_by_role("button", name="Preview pasted.png")).to_be_visible()
+            expect(page.locator("#mode")).to_have_text("Web search paused")
+            page.reload()
+            expect(page.get_by_role("button", name="Preview pasted.png")).to_be_visible()
+            expect(page.locator("#mode")).to_have_text("Web search paused")
+            page.close()
+    finally:
+        workspace.close()
+
+
+def test_queue_during_claim_and_return_to_monitor(tmp_path, monkeypatch, browser):
+    """The browser saw the turn just before the worker started running."""
+    from playwright.sync_api import expect
+
+    release = threading.Event()
+
+    async def generate(self, messages, *_args, **_kwargs):
+        if "Initial job" in str(messages):
+            assert await asyncio.to_thread(release.wait, 15)
+        return {"text": '{"final":"Ready"}', "model": self.endpoint.model}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    workspace = Workspace(config_for(tmp_path))
+    try:
+        with server_for(workspace) as (_, url):
+            page = browser.new_page()
+
+            def last_poll(route):
+                response = route.fetch()
+                index = response.json()
+                for chat in index["chats"]:
+                    if chat["active_invocation_id"] and chat["admission_revision"] == 1:
+                        chat.update(active_invocation_id=None, status="claimed", tail_status="claimed", queued_count=1)
+                route.fulfill(response=response, json=index)
+
+            page.route("**/api/workspace", last_poll)
+            page.goto(url)
+            page.fill("#message", "Initial job")
+            with page.expect_request("**/api/workspace/send") as first:
+                page.press("#message", "Enter")
+            expect(page.locator("#send")).to_have_attribute("data-action", "queue")
+            page.fill("#message", "Follow-up")
+            with page.expect_response("**/api/workspace/send") as second:
+                page.press("#message", "Enter")
+            assert second.value.status == 202
+            body = second.value.request.post_data_json
+            assert body["action"] == "queue" and body["target_invocation_id"] == first.value.post_data_json["id"]
+            release.set()
+            expect(page.locator(".answer")).to_have_count(2, timeout=10000)
+            expect(page.locator("#send-status")).to_be_hidden()
+            page.click('[data-view="agents"]')
+            expect(page.locator("#agents-run")).to_have_value(body["id"])
+            expect(page.locator(".summary-prompt")).to_have_text("Follow-up")
+            page.click('[data-view="chat"]')
+            page.route("**/api/workspace/invocation?*", lambda route: route.fulfill(
+                status=503, json={"error": "Records unavailable"}))
+            page.click('[data-view="agents"]')
+            expect(page.locator("#run-summary")).to_contain_text("Process details unavailable")
+            expect(page.locator(".summary-prompt")).to_have_text("Follow-up")
+            page.close()
+    finally:
+        release.set()
+        workspace.close()
+
+
+def test_blocked_host_disables_send_without_discarding_draft(tmp_path, browser):
+    from playwright.sync_api import expect
+
+    workspace = Workspace(config_for(tmp_path))
+    try:
+        with server_for(workspace) as (_, url):
+            page = browser.new_page()
+
+            def blocked(route):
+                response = route.fetch()
+                index = response.json()
+                index["host_error"] = "Workspace journal unavailable."
+                index["agents"][0]["fields"][0]["options"][0]["disabled_reason"] = "Provider credential is missing"
+                route.fulfill(response=response, json=index)
+
+            page.route("**/api/workspace", blocked)
+            page.goto(url)
+            page.fill("#message", "A draft awaiting recovery")
+            expect(page.locator("#connection")).to_have_text("Workspace unavailable")
+            expect(page.locator("#app-error")).to_contain_text("Provider credential is missing")
+            expect(page.locator("#send")).to_be_disabled()
+            page.unroute("**/api/workspace", blocked)
+            page.reload()
+            expect(page.locator("#send")).to_be_enabled()
+            expect(page.locator("#message")).to_have_value("A draft awaiting recovery")
+            page.close()
+    finally:
+        workspace.close()
+
+
 def test_rejected_quote_replacement_does_not_submit_stale_prices(tmp_path, monkeypatch, browser):
     """After a failed same-name import, verify which quote is actually sent."""
     async def generate(self, *_args, **_kwargs):
@@ -399,8 +756,6 @@ def test_rejected_quote_replacement_does_not_submit_stale_prices(tmp_path, monke
                 with page.expect_request("**/api/workspace/send") as request:
                     send.click()
                 sent = request.value.post_data_json["documents"]
-                if sent == {"quote.csv": original}:
-                    pytest.xfail("A rejected replacement still sends the previous quote under the same filename")
                 assert "quote.csv" not in sent
     finally:
         workspace.close()
@@ -455,8 +810,6 @@ def test_loaded_history_survives_another_chat_submission(tmp_path, monkeypatch, 
             missing = set(ids) - displayed()
             # Verify durable storage independently of what the selector offers.
             assert client.get("/api/workspace/chat", params={"id": ids[1]}).json()[0]["id"] == ids[1]
-            if missing == {ids[1]} and not older.is_visible():
-                pytest.xfail("The 100-row live page drops its oldest entry after the last history page was loaded")
             assert not missing, missing
     finally:
         workspace.close()

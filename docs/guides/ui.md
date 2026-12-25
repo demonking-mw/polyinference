@@ -23,45 +23,87 @@ inference. It has two inference slots, each with a 96,000-token input allowance
 and a 32,000-token output ceiling, including thinking. Workspace startup
 opens its journal and restores accepted work under the original pins.
 
-The Cloud option shows **GPT‑6.1 Sol · Cloud (Codex subscription)** in the
-standard configuration. The native app-server checks for a ChatGPT login
-before submitting each turn. See `docs/guides/cloud-codex-default.md`.
+### Pick a model
 
-- **Chat** has agent, model, and scheduling controls in the composer. Simple uses
-  either a compatible local or cloud model. Supervisor, Research, and Writer
-  each show a field for their local and cloud roles. The composer previews
-  permitted destinations for prompts and excerpts. For a standalone public message in Simple or
-  Research, select **Allow public web search** to let the configured provider
-  handle search queries. The v2 launcher defaults to ChatGPT Search MCP.
-  Direct workspace launches use Exa automatically unless a provider is selected.
-  Search and previous-exchange options live under **More options (+)**.
-  Attaching documents or including a previous exchange selects the private
-  corpus path. An operator can disable the public option in the configuration.
-- **OS Monitoring** shows the whole workspace without selecting an invocation.
-  It shows current capacity and live reservations and waiters, retained holds,
-  the MCP pool and owner for retained tool or discovery exchanges,
-  process and operation totals, and provider-reported tokens across retained
-  records. It labels missing reports and unavailable provider quotas.
-- **Agent Monitoring** shows sortable process rows and recorded model
-  attempts. **View processes** under a reply opens that invocation directly.
+Open the model name beside the agent. The menu groups choices by binding
+and provider. With more than five choices, type part of a name or provider
+and select a result. Each agent remembers its role selections in this tab.
+The bundled Cloud default is `gpt-6.1-sol` through the Codex subscription.
+See `docs/guides/cloud-codex-default.md`.
 
-Send in one chat, then open or select another chat to send again while the first
-is running. The sidebar ring uses the running agent's color. The number counts
-confirmed inference and outbound MCP requests for that prompt. It resets for
-the next prompt when that turn becomes current.
+The server requests fresh lists on every workspace launch. A notice marks
+providers that could not return a usable list. The configured default stays
+available if the binding is enabled. If a saved choice disappears, select
+another before sending. Accepted and queued requests keep their selections.
+Provider listings may include models with different prices, limits or
+capabilities. Agent Monitoring shows the selected model separately from
+the provider's reported revision.
 
-An idle chat has one **Send** action. A running chat offers **Steer** and
-**Queue**. The included agents route Steer to Queue and report the disposition.
-The server sends queued messages in order when their preceding work and OS
-capacity allow. It keeps accepted work when you navigate away or close the
-browser. **Confirm send** checks a lost acknowledgement on its original
-workspace. **Workspace** is available to adapters that declare a workspace
-input. **Scheduling** displays its current unavailable state.
+### Send a request
 
-Attach up to 64 UTF-8 text files totaling at most 128 KB. **Include previous
-exchange** pins the preceding turn, even when it is still queued or running.
-The server waits for that exact reply. A missing reply fails the dependent
-turn. Prompts and included context share the 12,000-character task bound.
+Choose the agent and open the model button to check its inference destination.
+Simple uses one compatible model. Supervisor, Research and Writer use local
+and cloud roles. Press **Enter** to submit or **Shift+Enter** for a new line.
+Open **••• Options** or select the context label below the message to change
+what goes with the next prompt.
+
+- **Include previous exchange** pins only the preceding turn. If it is still
+  waiting or running, the server waits for that exact reply. A missing reply
+  can fail dependent work. If the last exchange is unavailable, restate the
+  facts you need. Prompt and context together must fit in 12,000 characters.
+  The counter includes the preceding answer once it is available.
+- **Allow public web search** permits public queries on standalone Simple
+  and Research prompts when configured. The V2 launcher defaults to ChatGPT
+  Search MCP. Direct launches default to Exa. Selecting search turns off
+  previous context and vice versa. Files pause search. Check the mode below
+  the message before sending again, since search can resume without files.
+- **Workspace** appears for adapters with a workspace input. **Scheduling**
+  is unavailable. A message about a reminder does not create a scheduled job.
+
+Settings carry over between prompts in a chat. A new chat reuses agent and
+model choices with search and context off and no inherited documents or
+workspace selection. This browser tab remembers drafts, attachments and the
+selected chat for the current workspace across reloads when session storage
+is available. Keep the tab open if you see a storage warning.
+
+### Include files
+
+Drop files, images or folders onto the conversation, use **Attach**, paste
+an image into the message or choose **••• Options → Attach folder**. Check
+the names and previews before sending. Select **×** to remove one item or
+**Clear all** to start over. Adding a matching path replaces that attachment.
+Folder paths are relative, up to 128 characters. Hidden items and
+`node_modules` are skipped.
+
+Attach up to 64 documents and 128,000 bytes in total after conversion. Use
+UTF-8 text or supported raster images up to 20 MB each. The browser converts
+each image to a text document with dimensions, sampled colors, a brightness
+map and an encoded JPEG preview. The agent can look up excerpts. This
+does not provide native vision or OCR. Files may reach the selected model.
+A rejected selection leaves earlier attachments intact. Clear or reselect
+the files before sending.
+
+### Follow work and investigate failures
+
+Work in another chat while a request runs. Filter the sidebar by title.
+The ring follows the running agent and the call count covers confirmed model
+and outbound MCP calls for the current prompt. **Queue** adds a follow-up.
+**Steer** appears only for eligible inputs. The host retains accepted work
+after navigation or browser closure. **Confirm send** checks an uncertain
+receipt in the original workspace without sending a second request.
+
+- **View processes** opens the matching request in **Agent Monitoring**.
+  Check the outcome first. All recorded operations can succeed while the
+  request fails. Expand **Request details and context** to review the prompt,
+  previous exchange, bindings and identifiers. Open **Execution timeline**
+  or select a process to inspect attempts and recorded errors.
+- **OS Monitoring** shows workspace health and capacity. Use **Inspect
+  latest issue** or expand **Recent requests** to jump to a specific request.
+  Expand counts, reservations, waiters, token reports and hold references
+  as needed. Unavailable journals and missing usage reports limit the totals.
+- Use **Back to chat** and **Edit and retry** on a failed request. Finish
+  your current draft first. Review the restored text and current settings,
+  reattach files and supply any missing facts before submitting.
 
 Press Ctrl+C once to stop taking work and let active turns finish within
 their original deadlines. Waiting turns stay queued with the same deadlines.

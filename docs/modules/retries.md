@@ -10,6 +10,13 @@ Generic safe inference retry and smaller-output adaptation filter eligible failu
 
 ## Interface and ownership
 
+An operator-selected primary can be pinned by the host before process
+dispatch. ModelFallback reads the immutable `model-primary/<process>`
+record, checks the binding and uses a per-call adapter view sharing the
+original transport. Distinct primary models have independent availability
+windows on that binding. The default retains its historical key. Selecting
+the configured alternate as primary disables self-fallback.
+
 Every extra submission has a linked intent/reservation. Backoff and Retry-After
 respect original deadlines/budgets; replay follows retained effective outcomes.
 The OS-native allowance precedes InferencePolicy.additional_retries. Durable

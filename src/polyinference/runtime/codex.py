@@ -164,6 +164,12 @@ def broker_schema(tools):
     return strict_output_schema(schema)[0]
 
 
+def subscription_environment():
+    """Use Codex login consistently for subscription metadata and native turns."""
+    return {key: value for key, value in os.environ.items()
+            if key not in {"OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL"}}
+
+
 class CodexAppServer:
     def __init__(self, endpoint, *, tuning=None):
         self.tuning = tuning or DEFAULT_TUNING
@@ -228,10 +234,7 @@ class CodexAppServer:
             )
             + "}"
         )
-        environment = None
-        if require_subscription:
-            environment = {key: value for key, value in os.environ.items()
-                           if key not in {"OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL"}}
+        environment = subscription_environment() if require_subscription else None
         proc = await asyncio.create_subprocess_exec(
             *command,
             "-c",
