@@ -90,6 +90,10 @@ class Processes:
         self.policy = policy
         self.drivers = {}
         self.on_cancel = None
+        self.start_guard = None
+        self.read_waiter = None
+        self._continuations = {}
+        self._admitted_here = set()
 
     def register(self, spec, binding_ref, *, management=False, capabilities=()):
         from ..contracts import ProcessStatus
@@ -121,6 +125,8 @@ class Processes:
         existing = self.drivers.get(process_id)
         if existing and not existing.done():
             return existing
+        if self.start_guard is not None and not self.start_guard(process_id):
+            raise ValueError("No current process activation")
         process = self.records.get("process/" + process_id)
         if not process:
             raise ValueError("Unregistered process")
@@ -142,7 +148,8 @@ class Processes:
                     if inherited:
                         cutoff = min(cutoff, datetime.fromisoformat(inherited[1]["deadline"]).timestamp())
                     remaining = cutoff - now().timestamp()
-                    result = await asyncio.wait_for(factory(), max(0, remaining))
+                    call = self._invoke(process_id, factory) if self.read_waiter else factory()
+                    result = await asyncio.wait_for(call, max(0, remaining))
                 else:
                     result = await factory()
                 status = self.records.get("process-status/" + process_id)
@@ -202,6 +209,79 @@ class Processes:
         self.records.compare_and_publish(expected, updates)
 
     def admit(self, process_id):
+        self._admit(process_id)
+
+    async def _invoke(self, process_id, factory):
+        # wait_for can create its own task. Only the task executing the
+        # continuation can prove it is blocked, not an arbitrary child task.
+        self._continuations[process_id] = asyncio.current_task()
+        try:
+            return await factory()
+        finally:
+            self._continuations.pop(process_id, None)
+
+    def owns_worker(self, process_id):
+        return self._continuations.get(process_id) is asyncio.current_task()
+
+    def handover_read(self, request, task):
+        """Relinquish one resident worker only while its sole read is with the broker."""
+        pid, op = request.scope.process_id, request.operation_id
+        if (self.read_waiter is None or task is None or self._continuations.get(pid) is not task
+                or task.done() or task is asyncio.current_task()
+                or request.causal_parent_ref or request.conflict_keys or request.resources
+                or request.payload.kind != "capability_call" or request.payload.effect_class != "read"
+                or request.payload.workspace_id or request.payload.model_call_id):
+            return False
+        expected = {}
+
+        def read(key):
+            version, body = self.records.get(key) or (0, {})
+            expected[key] = version
+            return body
+
+        process = read("process/" + pid)
+        status = read("process-status/" + pid)
+        spec = read(process["spec_ref"])
+        control = read("process-control/" + pid)
+        effect = read("effect/" + op)
+        call = read("mcp/call/" + op)
+        binding = read("mcp/binding/" + pid)
+        key = "process-residency/" + pid
+        resident = read(key)
+        alias = request.payload.capability_id
+        if (resident.get("state") != "resident" or process["management"] or process["state"] != "running"
+                or process["owner_generation"] != request.owner_generation or process["capabilities"] != [alias]
+                or spec["parent_process_id"] or spec["workspace_id"] or spec["resume_strategy"] == "native_session"
+                or spec["schedule"]["conflict_keys"] or read("process-parked/" + pid)
+                or status.get("state") != "waiting" or status["pending_operations"] != [op]
+                or status["owner_generation"] != request.owner_generation
+                or status["permit_refs"] or status["reservation_refs"] or control.get("cancel_requested")
+                or control.get("mcp_eligible", True) is False or read("mcp/cancel/" + op)
+                or effect.get("state") != "submitting" or effect["fingerprint"] != request.intent_digest
+                or call.get("state") != "dispatch_intent" or call["alias"] != alias or call["external_write_key"]
+                or call["operation_id"] != op or call["intent_fingerprint"] != request.intent_digest
+                or binding.get("workspace_id") or binding.get("invocation") != call["invocation"]
+                or request.extensions.get("mcp/invocation") != call["invocation"]
+                or call["process_id"] != pid or call["owner_generation"] != request.owner_generation
+                or read("mcp/pool/" + call["pool"])["holds"].get("mcp/call/" + op) != "tool"
+                or pending_mcp_controls(self.records, pid)
+                or any(row.get("process_id") == pid for _, _, row in self.records.scan("permit/"))
+                or any(row.get("process_id") == pid and row.get("state") in {"waiting", "held"}
+                       for _, _, row in self.records.scan("reservation/"))
+                or any(body["request"]["scope"].get("process_id") == pid and not settled(body)
+                       for name, _, body in self.records.scan("effect/") if name != "effect/" + op)):
+            return False
+        self.records.compare_and_publish(expected, {key: {
+            **resident, "state": "awaiting_mcp", "operation_id": op, "owner_generation": request.owner_generation,
+        }})
+        return True
+
+    def reattach_read(self, process_id, operation_id):
+        if not self.owns_worker(process_id):
+            raise ValueError("Only the waiting continuation may reattach")
+        self._admit(process_id, read_operation=operation_id)
+
+    def _admit(self, process_id, *, read_operation=None):
         process = self.records.get("process/" + process_id)
         if not process:
             raise ValueError("Unknown process")
@@ -209,7 +289,18 @@ class Processes:
             return
         key = "process-residency/" + process_id
         prior = self.records.get(key)
+        if prior and prior[1]["state"] == "awaiting_mcp":
+            op = prior[1]["operation_id"]
+            if (prior[1]["owner_generation"] != process[1]["owner_generation"]
+                    or (read_operation is not None and read_operation != op)):
+                raise ValueError("Waiting read owner changed")
+            if read_operation is None and (process_id in self._continuations
+                    or not settled(self.records.get("effect/" + op)[1])):
+                raise ValueError("MCP read is still awaiting settlement")
+        elif read_operation is not None:
+            raise ValueError("No matching MCP read wait")
         if prior and prior[1]["state"] == "resident":
+            self._admitted_here.add(process_id)
             return
         residents = sum(row["state"] == "resident"
                         for _, _, row in self.records.scan("process-residency/"))
@@ -219,6 +310,60 @@ class Processes:
             {key: prior[0] if prior else 0},
             {key: {"state": "resident", "generation": (prior[1]["generation"] if prior else 0) + 1}},
         )
+        self._admitted_here.add(process_id)
+
+    def release_orphan(self, process_id, *, prepared=None):
+        """Return a dead coordinator's worker, retaining the exact resumable process."""
+        if (not self.records.coordinator or process_id in self._admitted_here
+                or process_id in self.drivers or process_id in self._continuations):
+            return False
+        with self.records.transaction():
+            def read(key):
+                return (self.records.get(key) or (0, {}))[1]
+
+            process = read("process/" + process_id)
+            status = read("process-status/" + process_id)
+            key = "process-residency/" + process_id
+            prior = self.records.get(key)
+            # An inherited, unsent intent can wait without a worker. Leave
+            # the process, pending operation and all accounting untouched.
+            pending = None
+            if prepared is not None:
+                pending = prepared.operation_id
+                effect = read("effect/" + pending)
+                call = read("mcp/call/" + pending)
+                if (prepared.scope.process_id != process_id or prepared.causal_parent_ref
+                        or prepared.owner_generation != process.get("owner_generation")
+                        or process.get("state") != "running" or effect.get("state") != "prepared"
+                        or effect.get("result") or effect.get("delivery_result")
+                        or effect.get("request") != prepared.model_dump(mode="json")
+                        or effect.get("fingerprint") != prepared.intent_digest
+                        or (call and (call.get("state") != "queued" or call.get("sent_at")))
+                        or (prepared.extensions.get("mcp/invocation") and not call)
+                        or self.records.get("mcp/cancel/" + pending)):
+                    return False
+            if (not prior or prior[1]["state"] != "resident" or not status
+                    or process.get("state") not in {"ready", "running"} or process["management"]
+                    or (status.get("state") not in {"ready", "running"}
+                        and not (pending and status.get("state") == "waiting"))
+                    or status["owner_generation"] != process["owner_generation"]
+                    or status.get("cleanup_state") == "uncertain" or status.get("cancellation_requested")
+                    or (status["pending_operations"] and (not pending or status["pending_operations"] != [pending]))
+                    or status["permit_refs"] or status["reservation_refs"]
+                    or self.records.get("process-control/" + process_id)
+                    or self.records.get("process-parked/" + process_id)
+                    or pending_mcp_controls(self.records, process_id)
+                    or any(row.get("process_id") == process_id for _, _, row in self.records.scan("permit/"))
+                    or any(row.get("process_id") == process_id and row.get("state") in {"waiting", "held"}
+                           for _, _, row in self.records.scan("reservation/"))
+                    or any(row["request"]["scope"].get("process_id") == process_id and not settled(row)
+                           and (not pending or name != "effect/" + pending)
+                           for name, _, row in self.records.scan("effect/"))
+                    or any(read(owner).get("process_id") == process_id
+                           for _, _, pool in self.records.scan("mcp/pool/") for owner in pool["holds"])):
+                return False
+            self.records.compare_and_publish({key: prior[0]}, {key: {**prior[1], "state": "released"}})
+        return True
 
     def hibernate(self, process_id):
         process = self.records.get("process/" + process_id)

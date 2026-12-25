@@ -20,6 +20,7 @@ const date = value => value ? new Date(value).toLocaleString() : "—";
 const number = value => Number(value ?? 0).toLocaleString();
 const endpointLabel = entry => {
   if (!entry) return "";
+  if (entry.id === "auto" || entry.binding === "auto") return "Auto · Compatible models";
   if (entry.simulated_local) return `${entry.model} · Cloud (local stand-in)`;
   if (entry.subscription) return `${entry.model} · Cloud (Codex subscription)`;
   return `${entry.model} · ${capital(entry.location) || "Location unavailable"}`;
@@ -35,6 +36,7 @@ const state = {
 };
 const currentChat = () => state.chat.startsWith("draft:") ? null : state.chat;
 const chatSummary = () => state.index?.chats.find(chat => chat.id === currentChat());
+const scheduler = typeof createWorkspaceScheduler === "function" ? createWorkspaceScheduler() : null;
 
 function fieldMessage(id, text) {
   if ($(id).textContent !== text) $(id).textContent = text;
@@ -108,8 +110,8 @@ function renderComposer() {
       select.append(entry);
     }
     const saved = active.models[field.role];
-    active.models[field.role] = field.options.some(model => model.id === saved && !model.disabled_reason)
-      ? saved : (field.default || "");
+    // Losing a pinned option must require a new choice, even after a refresh.
+    active.models[field.role] = saved ?? field.default ?? "";
     select.value = active.models[field.role];
     select.disabled = !field.options.some(model => !model.disabled_reason);
     select.addEventListener("change", () => {
@@ -124,6 +126,20 @@ function renderComposer() {
   updateComposer();
 }
 
+// Direct mode can display managed history even when the scheduler assets
+// are absent. Match the host's admission checks without losing the draft.
+function directRestriction(context, active) {
+  if (state.index?.scheduler_available !== false || !context) return "";
+  const tail = state.rows.at(-1);
+  if (tail?.id !== context.tail_invocation_id) return "Checking the conversation…";
+  if (state.rows.some(turn => turn.scheduling &&
+      ["queued", "claimed", "running", "blocked", "reconciliation"].includes(turn.status))) {
+    return "This chat has managed work. Reopen with scheduling or choose New chat.";
+  }
+  return active.previous && tail.scheduling
+    ? "Reopen with scheduling to include this managed reply, or clear Include previous exchange." : "";
+}
+
 function updateComposer() {
   const active = draft();
   const item = agent();
@@ -132,10 +148,11 @@ function updateComposer() {
   const context = chatSummary();
   const target = context?.active_invocation_id;
   const contextAvailable = ["queued", "claimed", "running", "completed"].includes(context?.tail_status);
-  const pending = Boolean(active.pending);
+  const pending = Boolean(active.pending || active.sending);
+  const restriction = pending ? "" : directRestriction(context, active);
   const mode = item?.workspace_input || "none";
-  const ready = state.root && item && !item.disabled_reason && choices.every(Boolean)
-    && (mode !== "required" || active.workspace) && !active.readingFiles;
+  const ready = !restriction && state.root && item && !item.disabled_reason && choices.every(Boolean)
+    && (mode !== "required" || active.workspace) && !active.readingFiles && !active.fileError;
   $("message").readOnly = pending;
   $("agent").disabled = pending || !state.index;
   for (const select of $("models").querySelectorAll("select")) {
@@ -161,6 +178,7 @@ function updateComposer() {
       const chip = node("div", null, "attachment-chip");
       const remove = button("×", () => {
         delete active.documents[name];
+        if (!Object.keys(active.documents).length) active.fileError = "";
         updateComposer();
         (Array.from($("files-summary").querySelectorAll("button"))[0] || $("attach")).focus();
       });
@@ -176,9 +194,9 @@ function updateComposer() {
   $("queue").hidden = !target || pending;
   $("queue").disabled = !ready || !active.text.trim() || active.sending;
   $("send").disabled = active.sending || (!pending && (!ready || !active.text.trim()));
-  const action = pending ? "confirm" : target ? "steer" : "send";
+  const action = pending ? "confirm" : target ? (scheduler?.activeAction() || "steer") : "send";
   $("send").dataset.action = action;
-  const label = active.sending ? "Sending…" : {confirm: "Confirm send", steer: "Steer", send: "Send"}[action];
+  const label = active.sending ? "Sending…" : {confirm: "Confirm send", steer: "Steer", queue: "Queue", send: "Send"}[action];
   $("send").setAttribute("aria-label", label);
   $("send").title = label;
   $("send").textContent = action === "send" ? "↑" : label;
@@ -197,8 +215,18 @@ function updateComposer() {
   const waiting = context?.queued_count && !target && !state.index?.dispatch_blocked
     ? "Waiting for capacity or an earlier turn." : "";
   fieldMessage("send-status", pending && !active.sending
-    ? "Confirm send checks the saved receipt." : active.notice || reason || waiting || "");
-  fieldMessage("send-error", active.error);
+    ? "Confirm send checks the saved receipt." : restriction || active.notice || reason || waiting || "");
+  fieldMessage("send-error", active.fileError || active.error);
+  scheduler?.composer(pending);
+  if (!scheduler && state.index?.scheduler_available && !pending) {
+    $("send").disabled = $("queue").disabled = true;
+    fieldMessage("send-error", "Scheduling controls could not load. Reload this workspace before sending.");
+  } else if (!pending && active.scheduling && !state.index?.scheduler_available) {
+    // Confirm still works with the plugin removed. A restored draft must
+    // never be resubmitted as an immediate request without its constraints.
+    $("send").disabled = $("queue").disabled = true;
+    fieldMessage("send-error", "This draft needs scheduling. Reopen the managed workspace to send it.");
+  }
   resizeMessage();
 }
 
@@ -234,6 +262,7 @@ function renderSidebar() {
     item.title = [chat.title, status, runningAgent?.name, `${item.lastChild.textContent} completed requests`,
       chat.reason, chat.partial_progress ? "Older activity partially observed" : null].filter(Boolean).join(" · ");
     item.setAttribute("aria-label", item.title);
+    scheduler?.sidebar(item, chat);
     if (chat.id === state.chat) item.setAttribute("aria-current", "true");
     else item.removeAttribute("aria-current");
     return item;
@@ -273,6 +302,7 @@ function openChat(id, reply = "") {
 
 function openRun(id, view, binding = "", process = "") {
   state.run = id;
+  scheduler?.clearSelection();
   state.detail = null;
   state.process = process;
   state.filter = "all";
@@ -319,9 +349,11 @@ function renderChat() {
     inspect.dataset.run = turn.id;
     actions.append(inspect, node("span", date(turn.created_at), "reply-meta"));
     reply.append(actions);
+    scheduler?.turn(reply, turn);
     for (const steer of turn.steers || []) {
       const notice = node("p", `Steer ${steer.delivery} · ${steer.text}`, "message-text");
       if (steer.delivery === "queued") notice.append(button("Follow-up turn", () => openChat(turn.chat_id, steer.id)));
+      scheduler?.steering(notice, steer);
       reply.append(notice);
     }
     article.append(message, reply);
@@ -426,7 +458,9 @@ function renderOS() {
       if (lane.latest_run) card.append(button("Latest binding processes", () => openRun(lane.latest_run, "agents", lane.name)));
       lanes.append(card);
     }
-    content.push(lanes, node("p", "Capacity is the workspace launch configuration. Shared provider quotas and external workloads are unavailable.", "observation"));
+    content.push(lanes, node("p", state.index?.scheduler_available
+      ? "Bindings may share capacity. See Scheduled work for configured quotas. Usage outside this workspace may be unreported."
+      : "Capacity is the workspace launch configuration. Shared provider quotas and external workloads are unavailable.", "observation"));
     const holds = node("article", null, "holds");
     holds.append(heading("Resource holds"));
     if (!detail.holds.length) holds.append(node("p", "No retained resource holds.", "observation"));
@@ -548,7 +582,8 @@ function renderProcesses() {
       item.parentNode.setAttribute("aria-sort", state.direction === 1 ? "ascending" : "descending");
     } else item.parentNode.removeAttribute("aria-sort");
   }
-  $("agents-observation").textContent = observation(detail) + " · Scheduler preemption is unavailable.";
+  $("agents-observation").textContent = observation(detail) +
+    (state.index?.scheduler_available ? "" : " · Direct mode. Scheduler preemption is unavailable.");
   const rows = processes.filter(process => state.filter === "all" || state.filter === process.category);
   const order = {running: 0, waiting: 1, preempted: 2, other: 3, finished: 4};
   rows.sort((a, b) => state.sort ? state.direction * String(a[state.sort] || "").localeCompare(String(b[state.sort] || ""))
@@ -604,6 +639,7 @@ async function refresh() {
     if (generation !== state.generation) return;
     if (state.root !== index.state_root_id) loadRoot(index.state_root_id);
     const priorAgents = JSON.stringify(state.index?.agents);
+    scheduler?.keepHistory();
     state.index = index;
     if (JSON.stringify(index.agents) !== priorAgents) renderComposer();
     renderRunChoices();
@@ -622,6 +658,10 @@ async function refresh() {
       const detail = id ? await api("/invocation?id=" + encodeURIComponent(id)) : null;
       if (generation !== state.generation) return;
       state.detail = detail;
+    }
+    if (state.view !== "chat") {
+      await scheduler?.monitor(generation);
+      if (generation !== state.generation) return;
     }
     $("connection").textContent = "Connected";
     $("chat-list").removeAttribute("data-stale");
@@ -686,12 +726,25 @@ $("agent").addEventListener("change", event => {
   draft().workspace = "";
   renderComposer();
 });
-$("message").addEventListener("input", event => { draft().text = event.target.value; updateComposer(); });
+$("message").addEventListener("input", event => {
+  draft().text = event.target.value;
+  draft().error = draft().notice = "";
+  updateComposer();
+});
 $("workspace-input").addEventListener("change", event => { draft().workspace = event.target.value; updateComposer(); });
-$("include-previous").addEventListener("change", event => { draft().previous = event.target.checked; updateComposer(); });
+$("include-previous").addEventListener("change", event => {
+  draft().previous = event.target.checked;
+  draft().previousId = draft().previous ? chatSummary()?.tail_invocation_id : null;
+  draft().previousRevision = draft().previous ? scheduler?.tailRevision() : null;
+  updateComposer();
+});
 $("public-search").addEventListener("change", event => { draft().publicSearch = event.target.checked; });
 $("attach").addEventListener("click", () => $("files").click());
-$("clear-files").addEventListener("click", () => { draft().documents = {}; updateComposer(); });
+$("clear-files").addEventListener("click", () => {
+  draft().documents = {};
+  draft().fileError = "";
+  updateComposer();
+});
 $("files").addEventListener("change", async event => {
   const active = draft();
   const fileRead = Symbol();
@@ -713,9 +766,15 @@ $("files").addEventListener("change", async event => {
     }
     if (active.pending || active.readingFiles !== fileRead) return;
     active.documents = Object.fromEntries(contents);
-    active.error = "";
+    active.error = active.fileError = "";
   } catch (error) {
-    if (active.readingFiles === fileRead) active.error = error.message;
+    if (active.readingFiles === fileRead) {
+      active.fileError = error.message + " Replace the files or clear documents before sending.";
+      if (!Object.keys(active.documents).length) {
+        active.error = error.message;
+        active.fileError = "";
+      }
+    }
   } finally {
     if (active.readingFiles === fileRead) active.readingFiles = null;
     if (active === draft()) updateComposer();
@@ -738,6 +797,7 @@ function otherPending() {
 }
 
 function loadRoot(root) {
+  scheduler?.reset();
   if (state.root) state.workspaces.set(state.root, {drafts: state.drafts, chat: state.chat});
   const saved = state.workspaces.get(root);
   state.root = root;
@@ -759,7 +819,8 @@ function loadRoot(root) {
       const key = body.chat_id || envelope.key;
       state.drafts.set(key, {...freshDraft(), text: body.text, agent: body.agent, models: body.models,
         documents: body.documents || {}, previous: body.include_previous, publicSearch: Boolean(body.public_search),
-        workspace: body.workspace_ref || "", pending: envelope});
+        workspace: body.workspace_ref || "", previousId: body.expected_tail_id,
+        previousRevision: body.expected_tail_revision, scheduling: body.scheduling, pending: envelope});
       state.chat = key;
     }
   }
@@ -782,24 +843,32 @@ async function fingerprint(body) {
   return "sha256:" + Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
+function submission(action) {
+  const active = draft();
+  const context = chatSummary();
+  return {
+    api_version: 2, state_root_id: state.root, action, id: crypto.randomUUID().replaceAll("-", ""),
+    chat_id: currentChat(), text: active.text, agent: active.agent, models: {...active.models},
+    ...(active.publicSearch ? {public_search: true} : {documents: {...active.documents}}),
+    include_previous: active.previous,
+    ...(active.previous ? {expected_tail_id: active.previousId || null} : {}),
+    ...(action === "send" ? {expected_admission_revision: context?.admission_revision || 0}
+      : {target_invocation_id: context?.active_invocation_id || null}),
+    ...(active.workspace ? {workspace_ref: active.workspace} : {}),
+    ...scheduler?.preferences(),
+  };
+}
+
 async function submit(action) {
   const sourceKey = state.chat;
   const sourceRoot = state.root;
   const drafts = state.drafts;
   const active = draft();
   const confirming = Boolean(active.pending);
-  const context = chatSummary();
   const selected = () => state.root === sourceRoot && state.chat === sourceKey;
-  const body = active.pending?.body || {
-    api_version: 2, state_root_id: sourceRoot, action, id: crypto.randomUUID().replaceAll("-", ""),
-    chat_id: currentChat(), text: active.text, agent: active.agent, models: {...active.models},
-    ...(active.publicSearch ? {public_search: true} : {documents: {...active.documents}}),
-    include_previous: active.previous,
-    ...(active.previous ? {expected_tail_id: context?.tail_invocation_id || null} : {}),
-    ...(action === "send" ? {expected_admission_revision: context?.admission_revision || 0}
-      : {target_invocation_id: context?.active_invocation_id || null}),
-    ...(active.workspace ? {workspace_ref: active.workspace} : {}),
-  };
+  if (action === "steer" && !state.index.scheduler_available &&
+      !window.confirm("Direct mode may queue a new billable turn if steering fails. Allow this fallback?")) return;
+  const body = active.pending?.body || submission(action);
   const storageKey = pendingPrefix + sourceRoot + ":" + body.id;
   active.sending = true;
   active.error = "";
@@ -821,13 +890,15 @@ async function submit(action) {
       active.notice = "The message was not accepted. Send the restored draft when ready.";
       return;
     }
-    const notice = ack.reason === "steer_unsupported" ? "The running agent does not support steering. Message queued."
-      : ack.disposition === "queued" ? "Message queued." : ack.disposition === "steered" ? "Steer pending." : "";
     if (drafts.get(sourceKey) === active) {
       drafts.delete(sourceKey);
-      drafts.set(ack.chat_id, {...freshDraft(), agent: active.agent, models: active.models, workspace: active.workspace, notice});
+      if (!drafts.has(ack.chat_id)) {
+        drafts.set(ack.chat_id, {...freshDraft(), agent: active.agent, models: active.models, workspace: active.workspace});
+      }
     }
-    if (selected()) openChat(ack.chat_id);
+    const showReceipt = selected();
+    if (showReceipt) openChat(ack.chat_id, ack.invocation_id);
+    scheduler?.accepted(active, ack, showReceipt);
   } catch (error) {
     if (error.rejected && !confirming && error.code !== "state_root_changed") {
       active.pending = null;

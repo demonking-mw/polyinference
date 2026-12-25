@@ -94,27 +94,38 @@ class ModelRetries:
             # that deliberately separates adaptation from unchanged transport retry.
             eligible = result.model_copy(update={"extensions": {
                 k: v for k, v in result.extensions.items() if k != "polyinference/incomplete-generation"}})
-            if self._blocked(original, eligible):
-                break
-            target = max(1, min(rt.config.inference_safety.smaller_response_bytes,
-                                original.limits.max_output_bytes) // (rt.config.tuning.response_shrink_divisor ** index))
-            text = ("The previous response hit an output limit and was discarded; none of its returned actions executed. "
-                f"Recovery attempt {index + 1}: aim below {target} UTF-8 bytes of visible response content. "
-                "Return a substantially smaller complete response under the same declared protocol. "
-                "Preserve the objective, constraints and phase. Do not concatenate or repeat the partial response. "
-                "Previously completed tool effects remain recorded and must not be repeated.")
-            part = ContextPart(part_id="output-limit-feedback",
-                content=rt.artifacts.put(text.encode(), original.scope, "text/plain"),
-                part_kind="data", trust="application", source_ref="runtime/output-recovery", required=True)
-            context = context_with_parts(original.payload.context,
-                [p for p in original.payload.context.parts if p.part_id != part.part_id] + [part])
             step = "output-retry-" + digest(canonical([original.operation_id, index]))[7:]
             operation_id = digest(step.encode())
             key = "output-retry/" + operation_id
             saved = rt.records.get(key)
+            retained = rt.records.get("effect/" + operation_id) if saved else None
+            # A crash can leave the last result committed before the outcome
+            # projection. Reading it consumes no new call or wall time allowance.
+            if not retained or not retained[1].get("result"):
+                if self._blocked(original, eligible):
+                    break
             if saved:
                 request = OperationRequest.model_validate(saved[1])
+                link = request.extensions.get("runtime/output-retry", {})
+                if (request.operation_id != operation_id or request.scope != original.scope
+                        or request.deadline != original.deadline or request.limits != original.limits
+                        or link.get("root_operation_id") != original.operation_id
+                        or link.get("previous_operation_id") != result.operation_id or link.get("attempt") != index + 1
+                        or retained and retained[1]["request"] != saved[1]):
+                    raise ValueError("Output recovery intent or receipt does not match its original chain")
             else:
+                target = max(1, min(rt.config.inference_safety.smaller_response_bytes,
+                                    original.limits.max_output_bytes) // (rt.config.tuning.response_shrink_divisor ** index))
+                text = ("The previous response hit an output limit and was discarded; none of its returned actions executed. "
+                    f"Recovery attempt {index + 1}: aim below {target} UTF-8 bytes of visible response content. "
+                    "Return a substantially smaller complete response under the same declared protocol. "
+                    "Preserve the objective, constraints and phase. Do not concatenate or repeat the partial response. "
+                    "Previously completed tool effects remain recorded and must not be repeated.")
+                part = ContextPart(part_id="output-limit-feedback",
+                    content=rt.artifacts.put(text.encode(), original.scope, "text/plain"),
+                    part_kind="data", trust="application", source_ref="runtime/output-recovery", required=True)
+                context = context_with_parts(original.payload.context,
+                    [p for p in original.payload.context.parts if p.part_id != part.part_id] + [part])
                 request = original.model_copy(update={"record_id": "request/" + step,
                     "created_at": now(), "logical_step_id": step, "operation_id": operation_id,
                     "payload": original.payload.model_copy(update={"context": context}),

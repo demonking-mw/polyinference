@@ -8,7 +8,9 @@
 
 The wheel packages `src/polyinference`, including the coding console assets
 `ui.html` and `ui-monitor.js` and the chat workspace's `ui-workspace.html`,
-`ui-workspace.css`, and `ui-workspace.js`.
+`ui-workspace.css` and `ui-workspace.js`. The scheduler package owns
+`scheduler/web/scheduler.js` and `scheduler/web/scheduler.css`. The workspace
+omits those assets and their controls when direct mode is selected.
 Documentation/navigation tooling runs from the checkout and is not a runtime
 service or dependency. No frontend build is required for the local UI.
 

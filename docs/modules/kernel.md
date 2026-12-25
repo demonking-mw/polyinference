@@ -12,6 +12,20 @@ KernelRuntime composes OS services and settles stable operation intents with ret
 
 ## Interface and ownership
 
+A managed batch pins its host contract under the coordinator lease, before
+recovery writes. Optional guards check process activation, authorized route,
+actual prepared inputs and attempt allowance at handoff, including retries.
+For managed inference, the kernel commits the call count, token allocation,
+priced spend allocation and submission marker together. A crash inside that
+transaction leaves the original preparation with no new charge. A crash
+after commit retains the original charge and requires settlement. No
+provider call runs inside this transaction. Direct dispatch is unchanged.
+An installed process-control port negotiates `runtime/process-control` version
+1. Without a controller an offline managed collector may settle existing
+evidence but cannot start processes. Only proven independent requests can
+pass an unresolved scoped MCP hold. Unknown inference remains fenced.
+See `docs/modules/scheduler.md` and `tests/scheduler/test_scheduler_recovery.py`.
+
 Open KernelRuntime, install trusted application handlers/protocols and register
 processes before dispatch. execute(original) follows retained OS retry outcomes;
 individual attempts remain immutable. Generic publication invokes installed policy.

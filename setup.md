@@ -22,6 +22,12 @@ installation has no bundled bubblewrap helper. See `docs/guides/codex-login.md`.
 The general-agent chat workspace also needs no frontend build. Prepare a
 copy of `examples/general-agents.v1.json` with your inference endpoints and
 use `polyinference workspace CONFIG`. See `docs/guides/ui.md`.
+Scheduling is included and starts with the workspace and new `run-agents`
+batches. No additional daemon or account is required. To run saved chat
+routines on a server without a listener, stop the workspace, then start
+`python -m polyinference.scheduler CONFIG` with the same directory and launch
+flags. Use one writer per directory. The provider and scheduling examples
+in `docs/modules/scheduler.md` include the debug switch and recovery procedure.
 
 Linux supports the optional bubblewrap command backend. On macOS, explicitly
 choose the trusted backend if you authorize host commands. Read the provider

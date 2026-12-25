@@ -21,6 +21,12 @@ See `docs/modules/mcp.md` and `docs/guides/cli.md`.
 agents on one kernel, with distinct workflow IDs and a shared endpoint budget.
 It prints individual outcomes in input order and exits unsuccessfully if any
 invocation fails. Use fresh state for a changed manifest.
+The default managed launcher accepts `--preview`, `--allow-add` and `--add-to`.
+`scheduler-status` reads a consistent journal snapshot. `scheduler-control`
+submits an idempotent control to the owner or persists a supported request
+for the next owner. An existing direct manifest selects its original driver.
+Managed reconciliation restores the original provider wiring under the
+exclusive lease with process starts disabled. See `docs/modules/scheduler.md`.
 `workspace CONFIG [--port PORT] [--sim-haiku]` serves the general-agent chat workspace from
 a generic RuntimeConfig. Its state directory becomes the workspace root for
 fresh invocations and retained chats. See `docs/modules/ui.md`.

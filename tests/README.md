@@ -9,6 +9,33 @@ need separately stated checks. Update affected docs and FIXES.md with every fix.
 | Module | Coverage responsibility |
 | --- | --- |
 | [conftest.py](conftest.py) | Shared runtime/agent configs, repositories, transport fixtures and isolated XDG machine preferences. |
+| [scheduler/test_admission.py](scheduler/test_admission.py) | Calendar pressure, supervised tool waits, independent capacity, shared forecasts, bulk expiry and rollback. |
+| [scheduler/test_batch.py](scheduler/test_batch.py) | Managed CLI and SDK, inherited route limits, bounded preparation, atomic claims, lost control acknowledgements, interrupted branch and result writes, cleanup, Top promotion and account recovery under contention. |
+| [scheduler/test_calendar.py](scheduler/test_calendar.py) | Local time, DST, activation, catch-up and bounded recurring schedules. |
+| [scheduler/test_compatibility.py](scheduler/test_compatibility.py) | Debug switch, parked historical work, ABI and source pins. |
+| [scheduler/test_crashes.py](scheduler/test_crashes.py) | Real child termination at activation, handoff, checkpoint and successor boundaries, including Top workflow recovery with a newly offline model. |
+| [scheduler/test_future_windows.py](scheduler/test_future_windows.py) | Protected future demand across monthly, weekly and rolling windows, prepared alternatives and projected releases. |
+| [scheduler/test_graphs.py](scheduler/test_graphs.py) | Direct prompt parity, effect-level checkpoints, replay and validation of retry lineage. |
+| [scheduler/test_host_recovery.py](scheduler/test_host_recovery.py) | Prepared intents, partial charges, retained response artifacts, owner validation, interrupted joins, cancellation and elapsed limits. |
+| [scheduler/test_inbox.py](scheduler/test_inbox.py) | Private offline controls, revisions, duplicates and handoff to the next owner. |
+| [scheduler/test_isolated_inputs.py](scheduler/test_isolated_inputs.py) | Managed documents, approved lookup roles and live aliases, workspace pins, read isolation, previous-answer labels and artifact verification across restart. |
+| [scheduler/test_parking.py](scheduler/test_parking.py) | Supervised MCP read parking, reattachment order, expiry, orphans and permit retention. |
+| [scheduler/test_policy.py](scheduler/test_policy.py) | FCFS promotion, feedback, aging, agent rotation and parallel branches after a seed step. |
+| [scheduler/test_port.py](scheduler/test_port.py) | Policy lease, state, watch, restart, stale decisions, parallel waits, ownership, failed commit rollback and worker release. |
+| [scheduler/test_prepared_size.py](scheduler/test_prepared_size.py) | Prepared native and raw requests, reply sizes, tool excerpts, exact byte boundaries and model selection. |
+| [scheduler/test_published_recovery.py](scheduler/test_published_recovery.py) | Process death after publishing a model result, retained account charges, expiry, retries and release of the only worker. |
+| [scheduler/test_reply_links.py](scheduler/test_reply_links.py) | Exact occurrence selection, skipped inputs and release of quota for impossible follow-ups across restarts. |
+| [scheduler/test_route_validation.py](scheduler/test_route_validation.py) | Calendar windows, multi-account pressure, refresh, spend, probe and capacity edge cases. |
+| [scheduler/test_routing.py](scheduler/test_routing.py) | Model constraints, deterministic selection, measured duration, shared capacity, rolling reservations and observed quotas. |
+| [scheduler/test_routing_transport.py](scheduler/test_routing_transport.py) | Loopback inference timing, authority at transport, retries and actual handoff accounting. |
+| [scheduler/test_runner.py](scheduler/test_runner.py) | Normal and forced headless shutdown during startup, operation and drain, including one-shot runs and unresolved holds. |
+| [scheduler/test_scheduler_recovery.py](scheduler/test_scheduler_recovery.py) | MCP holds, reconciliation scope, cancellation during discovery or handoff, controller failure, retries, deadlines and reply collection. |
+| [scheduler/test_usage_evidence.py](scheduler/test_usage_evidence.py) | Same-time usage and quota snapshots, retry charges, missing token reports and unknown prices. |
+| [scheduler/test_verified_tools.py](scheduler/test_verified_tools.py) | Verified Search settlement, matching intent, exact service authority and replay across repeat openings. |
+| [scheduler/test_web.py](scheduler/test_web.py) | Browser controls, monitoring, privacy, 4,096-entry filtering, token evidence, stale drafts, disabling and narrow layouts. |
+| [scheduler/test_workflow.py](scheduler/test_workflow.py) | Trusted fork and join, permitted host roles, dependency pins, shared allowance and synchronous defaults. |
+| [scheduler/test_workspace.py](scheduler/test_workspace.py) | Chat scheduling, edit, interruption, preview, routing and runner parity. |
+| [scheduler/test_workspace_resilience.py](scheduler/test_workspace_resilience.py) | Shutdown, interrupted controls, running and answer writes, overdue repair, shared conversations and inherited residency. |
 | [test_agent.py](test_agent.py) | Coding orchestration and acceptance. |
 | [test_agent_transitions.py](test_agent_transitions.py) | Validated attempts, retained long notes and replacement/replay. |
 | [test_anthropic.py](test_anthropic.py) | Anthropic wire framing, payload limits and response handling. |

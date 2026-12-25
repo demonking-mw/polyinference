@@ -6,6 +6,8 @@
   <meta name="color-scheme" content="dark">
   <title>PolyInference Workspace</title>
   <link rel="stylesheet" href="/ui-workspace.css">
+  <link rel="stylesheet" href="/scheduler.css">
+  <script src="/scheduler.js" defer></script>
   <script src="/ui-workspace.js" defer></script>
 </head>
 <body>
@@ -45,7 +47,7 @@
           <form class="composer" id="composer">
             <div class="attachment-chips" id="files-summary" aria-label="Documents" hidden></div>
             <label class="sr-only" for="message">Message</label>
-            <textarea id="message" name="message" rows="2" maxlength="12000" placeholder="Write a message…" required></textarea>
+            <textarea id="message" name="message" rows="2" maxlength="12000" placeholder="Write a message…" required readonly></textarea>
             <p class="form-status" id="send-status" role="status" hidden></p>
             <p class="form-error" id="send-error" role="alert" hidden></p>
             <div class="composer-controls">
@@ -76,7 +78,7 @@
               <label id="context-option" hidden><input type="checkbox" id="include-previous"> Include previous exchange</label>
               <button type="button" class="quiet" id="clear-files" hidden>Clear documents</button>
               <p id="destination"></p>
-              <p id="schedule-note">Scheduler support is pending.</p>
+              <p id="schedule-note">Direct mode · Scheduling and managed controls are unavailable.</p>
             </div>
           </form>
         </div>

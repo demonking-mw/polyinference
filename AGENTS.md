@@ -54,7 +54,7 @@ onboarding and retained project knowledge current when project rules change.
 Retained project rules refreshed and read back for `da94312` on 2026-11-12.
 The agent owns task meaning, Git, canonical memory and acceptance; the OS owns
 generic grants, effects, admission and accounting; providers own token/GPU
-scheduling. The proposed scheduler only requests run, wait or preemption for
+scheduling. The scheduler policy requests run, wait or preemption for
 individual processes. Preserve original authority and evidence. This is
 repository guidance; it installs no runtime hook or automation.
 
@@ -68,6 +68,7 @@ Reviewed against `docs/project-memory.md` at `f89f403` on 2026-12-24.
 Reviewed and read back at `7d96981` on 2026-12-24 for workspace recovery.
 Reviewed and read back at `7336384` on 2026-12-24 for Search recovery.
 Reviewed and read back at `d61322e` on 2026-12-24 for MCP read replies.
+Updated and read back at `28b3f41` on 2026-12-25 for managed scheduling.
 
 ### Project knowledge to retain
 
@@ -80,7 +81,7 @@ checkout and review date. Refresh before each task and after context loss.
 | Coding agent | Task meaning and dependencies, Git, source reuse, canonical memory, reply grammar, check purpose, recovery intent and final acceptance. |
 | OS | Generic grants, process and effect execution, admission, durable records, accounting, replay, certainty and optional workspace/context services. |
 | Provider | Protocol behavior and actual token/GPU scheduling; a lane name is not evidence of physical placement. |
-| Scheduler (proposed) | Admit, defer or request preemption of one process at a time. The OS still distributes resources and establishes release. |
+| Scheduler | Admit, defer or request preemption of one process at a time. Workspace and new batches use managed steps by default. The OS owns physical release and checks authorized placement. |
 
 General OS programs need no Git, coding task, source edit or acceptance check.
 Keep the public runtime boundary usable without the coding application.

@@ -24,6 +24,10 @@ The general-agent workspace uses generic `RuntimeConfig`. Its model picker
 selects from configured raw-text or native Codex subscription endpoints and pins compatible roles in a
 fresh invocation configuration. The original config file remains the source of
 endpoint, grant, budget and deadline settings. See `docs/guides/ui.md`.
+Managed launchers also accept the `RoutingConfig` extension with `routes`,
+`accounts` and `background_budget`. These optional fields belong to the
+scheduler package. Base `RuntimeConfig` and coding settings are unchanged.
+See `docs/modules/scheduler.md` for quota observations and working examples.
 The shared application Cloud default is described in
 `docs/guides/cloud-codex-default.md`.
 An explicit `workspace --sim-haiku` launch overlays the configured local

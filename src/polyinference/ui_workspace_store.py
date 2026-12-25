@@ -73,13 +73,20 @@ class WorkspaceStore:
         return self.db.execute("SELECT COALESCE(MAX(sequence), 0) + 1 FROM submissions").fetchone()[0]
 
     def accept(self, row, acknowledgement, *, steer=False):
+        self.publish([], [(row, acknowledgement)], steer=steer)
+
+    def publish(self, updates, arrivals=(), *, steer=False):
+        """Commit related transitions and any new receipts at one durable boundary."""
         with self.db:
-            self.db.execute("INSERT INTO submissions VALUES (?, ?, ?, ?, ?)", (
-                row["id"], row["fingerprint"], canonical(acknowledgement), row["sequence"],
-                canonical(row) if steer else None,
-            ))
-            if not steer:
+            for row in updates:
                 self._write_turn(row)
+            for row, acknowledgement in arrivals:
+                self.db.execute("INSERT INTO submissions VALUES (?, ?, ?, ?, ?)", (
+                    row["id"], row["fingerprint"], canonical(acknowledgement), row["sequence"],
+                    canonical(row) if steer else None,
+                ))
+                if not steer:
+                    self._write_turn(row)
 
     def _write_turn(self, row):
         self.db.execute("INSERT INTO turns VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET body = excluded.body",

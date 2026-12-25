@@ -12,10 +12,12 @@ import shutil
 import sqlite3
 import threading
 from collections import Counter
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import timedelta
 from functools import partial
 
+from . import scheduler_enabled
 from .config import RuntimeConfig
 from .general_agents.os_v1 import (
     _automatic_search,
@@ -199,7 +201,11 @@ class Workspace:
                     log.warning("Could not read progress from historical invocation %s", run["id"])
                 self.runs[run["id"]] = run
             if use_shared:
-                self.host = WorkspaceHost(self)
+                if scheduler_enabled():
+                    from .scheduler.workspace import ScheduledHost
+                    self.host = ScheduledHost(self)
+                else:
+                    self.host = WorkspaceHost(self)
         except BaseException:
             self.owner.close()
             raise
@@ -269,6 +275,8 @@ class Workspace:
                            "steer_supported": key in self.adapters and getattr(self.adapters[key], "supports_steer", False),
                            "disabled_reason": "Configure a compatible local lookup binding" if key == "simple" and not lookup_ok
                            else None})
+        if self.host and self.host.managed:
+            self.host.extend_catalog(agents)
         return agents
 
     def _selected_config(self, agent, selection, run_id):
@@ -290,6 +298,9 @@ class Workspace:
             models[role] = {"binding": choice["id"], "model": choice["model"], "location": choice["location"],
                             "simulated_local": choice["simulated_local"], "subscription": choice["subscription"]}
         bindings = {**self.config.role_bindings, **selection}
+        if self.host and self.host.managed:
+            # Auto is a request for selection, never a static kernel binding.
+            return self.config.model_copy(update={"role_bindings": bindings}), models
         config = RuntimeConfig.model_validate({
             **self.config.model_dump(mode="json"),
             "role_bindings": bindings,
@@ -353,6 +364,11 @@ class Workspace:
             return self._run_page(before)
 
     def index(self):
+        if self.host and self.host.managed:
+            return self.host.call(self._index)
+        return self._index()
+
+    def _index(self):
         with self.lock:
             chats = {}
             for run in self.ordered_runs():
@@ -360,13 +376,16 @@ class Workspace:
             summaries = [self._summary(rows) for rows in sorted(chats.values(), key=lambda rows: (
                 rows[-1].get("sequence", 0), rows[-1]["created_at"]), reverse=True)]
             active_ids = [run["id"] for run in self.ordered_runs() if run["status"] == "running"]
+            managed = bool(self.host and self.host.managed)
+            if managed:
+                self.host.project_chats(summaries)
             return {"agents": self.catalog(), "chats": summaries, "api_version": 2,
                     "state_root_id": self.host.store.root_id if self.host else None,
                     "host_error": self.host.error if self.host else None,
                     "dispatch_blocked": self.host.dispatch_blocked if self.host else bool(self._blocked_run()),
                     **self._run_page(), "active": next(iter(active_ids), None),
                     "active_ids": active_ids, "blocked": self._blocked_run(),
-                    "scheduler_available": False}
+                    "scheduler_available": managed}
 
     def chat(self, chat_id):
         if self.host:
@@ -383,7 +402,12 @@ class Workspace:
             steers = list(self.host.store.steer_history(chat_id))
             for row in rows:
                 row["steers"] = [steer for steer in steers if steer["target_invocation_id"] == row["id"]]
-        return rows
+                if self.host.managed and row.get("shared"):
+                    row["scheduling"] = self.host.describe(self.runs[row["id"]])
+        # The in-process chat reader must not expose the scheduler's
+        # live model pins or result labels through nested display data.
+        # A debugging host may also serve retained managed exchanges.
+        return deepcopy(rows) if self.host else rows
 
     def start(self, data):
         if self.host:
@@ -431,7 +455,7 @@ class Workspace:
         self.host.store.close_unaccepted(message_id, fingerprint)
         return self._receipt(message_id, fingerprint)
 
-    def _accept(self, data):
+    def _accept(self, data, *, preview=False):
         host = self.host
         legacy_fields = {"id", "chat_id", "agent", "text", "documents", "models", "public_search", "include_previous"}
         v2 = bool(set(data) - legacy_fields)
@@ -444,7 +468,7 @@ class Workspace:
         if v2:
             self._validate_root(data)
             extra = {"api_version", "state_root_id", "action", "expected_admission_revision", "expected_tail_id",
-                     "target_invocation_id", "workspace_ref", "scheduling"}
+                     "target_invocation_id", "workspace_ref", "scheduling", "expected_tail_revision"}
             if data.get("api_version") != 2 or set(data) - legacy_fields - extra or action not in ("send", "queue", "steer"):
                 raise ValueError("Unsupported workspace request")
             fingerprint = digest(canonical(data))
@@ -467,7 +491,9 @@ class Workspace:
             raise ValueError("Invalid conversation identity")
         if not isinstance(agent, str) or agent not in AGENTS:
             raise ValueError("Choose a supported agent")
-        if type(previous) is not bool or type(public_search) is not bool or data.get("scheduling") is not None:
+        if type(previous) is not bool or type(public_search) is not bool or (
+            not host.managed and data.get("scheduling") is not None
+        ):
             raise ValueError("Invalid context, public search or scheduling choice")
         if public_search and (previous or not _automatic_search(self.config, agent, "public", corpus is not None, None, {})):
             raise ValueError("Public web search requires a supported agent and a standalone public message")
@@ -477,7 +503,15 @@ class Workspace:
         if chat_id is not None and not history:
             raise KeyError(chat_id)
         tail = history[-1] if history else None
+        if tail and previous and v2 and host.managed:
+            tail = host.context_tail(history, data.get("expected_tail_id"))
         pending = [row for row in history if row["status"] in OPEN | {"reconciliation", "blocked"}]
+        if not host.managed and previous and tail and tail.get("scheduling"):
+            raise WorkspaceRequestError(409, "managed_chat",
+                                        "Reopen with scheduling to include this managed reply.")
+        if not host.managed and any(row.get("scheduling") for row in pending):
+            raise WorkspaceRequestError(409, "managed_chat",
+                                        "This chat has scheduled work. Choose a new chat or reopen with scheduling.")
         active = next((row for row in pending if row["status"] == "running"), None)
         target = None
         if action == "send":
@@ -500,6 +534,11 @@ class Workspace:
                 raise WorkspaceRequestError(409, "chat_changed", "The executing turn changed")
         if previous and (not tail or (v2 and data.get("expected_tail_id") != tail["id"])):
             raise WorkspaceRequestError(409, "chat_changed", "The previous exchange changed")
+        if previous and "expected_tail_revision" in data and (
+            type(data["expected_tail_revision"]) is not int or
+            data["expected_tail_revision"] != (tail.get("scheduling") or {}).get("input_revision", 1)
+        ):
+            raise WorkspaceRequestError(409, "chat_changed", "The previous message was edited")
         if previous and not v2 and tail["status"] != "completed":
             raise ValueError("Choose a conversation with a completed previous exchange")
         workspace_ref = data.get("workspace_ref")
@@ -509,14 +548,20 @@ class Workspace:
                                                 or workspace_ref not in available))):
             raise ValueError("Choose an authorized workspace")
         steers = host.store.pending_steers()
-        occupancy = sum(row["status"] in {"queued", "claimed", "blocked"} for row in self.runs.values()) + len(steers)
-        if occupancy >= 64:
+        if host.managed:
+            if preview:
+                return host.preview(data, models)
+            schedule = host.validate_submission(data, len(steers))
+        elif sum(row["status"] in {"queued", "claimed", "blocked"} and not (row.get("scheduling") or {}).get(
+                "release_at") for row in self.runs.values()) + len(steers) >= 64:
             raise WorkspaceRequestError(429, "queue_full", "The workspace queue is full")
         search_tool, egress, classification = host.search_plan(agent, public_search, corpus)
         capable = target and target["id"] == (active or {}).get("id") and getattr(
             self.adapters.get(target["agent"]), "supports_steer", False)
         native = (action == "steer" and capable and target["agent"] == agent and target["models"] == models
                   and not documents and not previous and not public_search and workspace_ref is None)
+        if action == "steer" and data.get("scheduling") is not None and not native:
+            raise WorkspaceRequestError(409, "steer_unavailable", "Cannot steer this turn. Choose Queue to send separately.")
         disposition = "steered" if native else "queued" if (
             action != "send" or pending or host.tasks or self._blocked_run() or host.error
         ) else "send"
@@ -535,6 +580,8 @@ class Workspace:
                "target_invocation_id": target["id"] if target else None}
         if search_tool:
             row["web_search_provider"] = "chatgpt" if search_tool.endswith(".chatgpt") else "exa"
+        if host.managed:
+            host.prepare_turn(row, schedule, explicit=data.get("scheduling") is not None)
         ack = {"id": message_id, "chat_id": row["chat_id"], "invocation_id": target["id"] if native else message_id,
                "state_root_id": host.store.root_id, "disposition": disposition,
                "target_invocation_id": row["target_invocation_id"],
@@ -680,7 +727,6 @@ class Workspace:
 
         lanes = {lane["name"]: lane for lane in os_view["lanes"]}
         for name, lane in lanes.items():
-            lane["location"] = config.get(name, {}).get("inference_location")
             lane["subscription"] = lane.get("protocol") == "codex_app_server"
             lane["simulated_local"] = any(model.get("binding") == name and model.get("simulated_local")
                                           for model in run["models"].values())
@@ -722,7 +768,8 @@ class Workspace:
             active_ids = [run["id"] for run in self.ordered_runs() if run["status"] == "running"]
             active = next(iter(active_ids), None)
             runs = sorted((run.copy() for run in self.runs.values()), key=lambda run: run["created_at"], reverse=True)
-        current = self.config.model_dump(mode="json")
+        current = (self.host.config if self.host and self.host.managed and not self.host.error else self.config
+                   ).model_dump(mode="json")
         empty = {"records": {}, "events": [], "revisions": {}, "captured_at": now().isoformat()}
         lanes = {lane["name"]: lane for lane in runtime_view(empty, current)["lanes"]}
         for name, lane in lanes.items():

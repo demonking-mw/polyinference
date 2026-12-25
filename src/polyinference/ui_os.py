@@ -68,6 +68,8 @@ def read_snapshot(state, tuning=None, *, include_events=True):
         db.execute("BEGIN")
         tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         if "records" in tables:
+            if db.execute("SELECT 1 FROM records WHERE key='runtime/managed'").fetchone():
+                raise ValueError("Use the managed host to inspect this journal")
             for key, revision, body in db.execute("SELECT key,revision,body FROM records ORDER BY key"):
                 result["records"][key] = json.loads(body)
                 result["revisions"][key] = revision
@@ -190,8 +192,12 @@ def runtime_view(snapshot, configuration, running=False):
         })
     reservations = group("reservation/")
     lanes = []
-    for name in ("local", "cloud"):
-        endpoint = configuration.get(name, {})
+    named = {name: route["endpoint"] for name, route in configuration.get("routes", {}).items()
+             if route.get("endpoint")}
+    for name in ("local", "cloud", *sorted(named)):
+        endpoint = configuration.get(name, named.get(name, {}))
+        local = name == "local" or name in named and endpoint.get("inference_location") == "local"
+        limit = endpoint.get("reserved_context_tokens") if local else None
         retained = [r for r in reservations if r["key"].startswith("reservation/" + name + "/")]
         held = [r for r in retained if r.get("state") == "held"]
         waiting = [r for r in retained if r.get("state") == "waiting"]
@@ -199,8 +205,8 @@ def runtime_view(snapshot, configuration, running=False):
             "name": name, "model": endpoint.get("model"), "protocol": endpoint.get("protocol"),
             "lifecycle": endpoint.get("lifecycle"),
             "limit": endpoint.get("max_inflight"),
-            "token_limit": endpoint.get("reserved_context_tokens") if name == "local" else None,
-            "token_limit_owner": "os_local_pair" if name == "local" and endpoint.get("reserved_context_tokens") is not None else "provider",
+            "location": endpoint.get("inference_location"),
+            "token_limit": limit, "token_limit_owner": "os_local_pair" if limit is not None else "provider",
             "held": len(held), "reserved_tokens": sum(r.get("tokens", 0) for r in held),
             "ordinary_waiters": sum(r.get("lane") == "ordinary" for r in waiting),
             "finishing_waiters": sum(r.get("lane") == "finishing" for r in waiting),

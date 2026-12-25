@@ -128,6 +128,8 @@ Counts and capacities are positive unless stated otherwise.
 | repository | required | Workspace root; an artifact agent need not invoke repository operations. |
 | mcp | omitted | Optional `servers`, `tools` and `fixture_loopback` for process-bound tools. Install the `mcp` extra. Profile and grant fields are in `docs/modules/mcp.md`. |
 | builtin_web_search | omitted | True installs the packaged anonymous MCP profile. False disables automatic selection. Public Simple and Research launches may select it when omitted. Every send needs the matching process and public egress grants. |
+| web_search_provider | omitted | Application selection of `auto`, `exa` or `chatgpt` where the launch supports search. Keep the original choice when reopening a managed workspace or batch. |
+| chatgpt_search_enrollment | omitted | Local directory for an enrolled ChatGPT Search profile. Requires the same authorized enrollment on recovery. Never include secrets in a task or monitoring report. |
 | tuning | Canonical OSTuning defaults | Journal/paging/buffers/timing/tool/workspace controls; resolved and pinned. See central tuning (`docs/guides/os-tuning.md`). |
 | state_directory | .polyinference | Durable records, artifacts, checkpoints and workspaces. |
 | allowed_write_paths | [] | Exact repository-relative source grants, using POSIX paths. |
@@ -144,7 +146,7 @@ Counts and capacities are positive unless stated otherwise.
 | write_scope | explicit | explicit grants or project-wide grant selection with project; operations still need granted paths. |
 | shell_execution | disabled | disabled, trusted or bubblewrap shell backend. |
 | shell_fail_fast | false | Prefix shell scripts with Bash set -e -o pipefail to expose failing commands/pipelines. |
-| max_workers | 2 | Durable ordinary resident cap, 1–16; paused residents keep admission until safe hibernation. Separate from provider concurrency. |
+| max_workers | 2 | Durable ordinary resident cap, 1–16. The managed scheduler waits outside residency. A supervised tool read can lend its worker while retaining its physical permits. Other paused residents keep admission until safe hibernation. Independent of provider concurrency. |
 | limits | defaults below | Uniform pinned RuntimeConfig operation envelope. Unequal registered process limits reject before effects. |
 | data_policy | null | Optional mandatory run-wide DataPolicy ceiling; process policy can narrow it. Explicit endpoint placement is needed for a constrained location. |
 | run_token_budget | 64000000 | Parent token reservation/usage allowance. |

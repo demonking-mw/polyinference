@@ -12,7 +12,7 @@ hub at depth 1–2 to follow its immediate links.
 | Coding agent | Green `#4EAD54` | Workflows, assignments, repository policy and recovery |
 | General agents | Indigo `#5163C7` | Four non-coding LangGraph programs and their OS V1 adapter |
 | Inference | Teal `#269C89` | Providers, admission, context, retries and simulation |
-| Scheduler | Violet `#9865CB` | Proposed scheduler policy and OS support |
+| Scheduler | Violet `#9865CB` | Scheduling, routing, recovery and design |
 | Use and operations | Orange `#CB7040` | Launch, configure, inspect, recover and export |
 | Verification and tooling | Rose `#BA5990` | Tests, qualification and contributor tools |
 | Records and research | Slate `#7A8798` | Implementation records, draft designs and run evidence |
@@ -28,6 +28,7 @@ Reserved for future modules: `#8E7047` (bronze) and `#7EAB29` (lime).
 | Default cloud model | `path:"docs/guides/cloud-codex-default.md"` |
 | ChatGPT Search MCP setup | `path:"docs/guides/chatgpt-search-mcp-setup.md"` |
 | Queue selection implementation guide | `file:2026-11-19-scheduler-queue-selection` |
+| Scheduler operations and sources | `path:"docs/modules/scheduler.md"` |
 | Scheduler designs and audit | `path:"docs/temporary/" file:scheduler` |
 | MCP module and setup | `path:"docs/modules/mcp.md"` |
 | MCP design and acceptance | `path:"design-docs/simplified-os/boundary/mcp.md"` |

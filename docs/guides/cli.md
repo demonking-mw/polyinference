@@ -18,7 +18,12 @@ any saved commit as final success.
 | `polyinference probe CONFIG --endpoint local` | Make one readiness request to the worker lane. Use `cloud` for the other lane. |
 | `polyinference run CONFIG` | Start/drive a run in the configured state directory. Use fresh state for a new run. |
 | `polyinference run-agent CONFIG DESIGN TASK [--documents JSON]` | Run `simple`, `supervisor`, `research` or `writer` with generic OS settings and a fresh state per task. Simple and Research can use public web search. See `docs/modules/general-agents.md`. |
-| `polyinference run-agents CONFIG MANIFEST [--sim-haiku]` | Run a JSON batch of general-agent invocations concurrently on one kernel. Set `max_workers` for the batch size. The manifest format and replay rules are in `docs/modules/general-agents.md`. |
+| `polyinference run-agents CONFIG MANIFEST [--sim-haiku]` | Submit up to 256 objectives on one kernel. Worker capacity applies to active steps. Use `--preview` for offline validation. A fixed batch with only external blockers returns queued rows and status 1. Resolve the blocker, then reopen the same manifest and state. See `docs/modules/scheduler.md`. |
+| `polyinference run-agents CONFIG MANIFEST --allow-add N` | Keep room for N live additions within the 256 limit. A closed batch stays closed. |
+| `polyinference run-agents CONFIG ONE_ROW --add-to BATCH_ID` | Add one invocation from a one-element JSON array to that running batch. |
+| `polyinference scheduler-status STATE [--watch]` | Inspect the managed batch, control receipts and blockers. Use `--result ID` instead of watch to retrieve one answer. |
+| `polyinference scheduler-control STATE ACTION ID` | Request `pause`, `resume`, `cancel`, `set_priority --priority top`, or a live `correct --revision N --task TEXT`. |
+| `python -m polyinference.scheduler CONFIG [--once]` | Serve due chat turns without opening the web listener. Stop the web host before switching. Use Ctrl+C once to drain and again to request cancellation. Inspect unresolved calls after a forced stop. |
 | `polyinference workspace CONFIG [--port PORT] [--sim-haiku] [--web-search-provider PROVIDER]` | Open concurrent chats and monitoring on one kernel. Use the original config to reopen queued work. The simulation flag assigns two remote Haiku slots to the local binding. The bundled launcher defaults public search to ChatGPT Search. See `docs/guides/ui.md`. |
 | `polyinference status STATE` | Inspect application status, task reports, heads and uncertain effects. |
 | `polyinference steer STATE 'Updated instructions'` | Record steering for the running coordinator to consume. |

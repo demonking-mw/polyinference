@@ -27,19 +27,19 @@ bundled agent still requires its reconciliation, assessment and acceptance flow.
 The runtime schedules bounded model operations. Token/GPU scheduling remains in
 the inference server; agent continuation does not expose hidden reasoning state.
 
-### Proposed standalone scheduler boundary
+### Scheduler boundary
 
-V1 scheduler authority is limited to individual-process admission (`run`), deferral
-(`wait`) and requesting preemption from the running set. Its observations are
-read-only. The OS distributes resources among eligible processes: destination
-selection within original permissions, capacity/quota allocation, physical dispatch,
-safe suspension/readmission and settlement. An admitted process can still wait for
-OS resources. The scheduler cannot claim a resource vector, choose an endpoint/model,
-submit an operation, settle usage or attest resource release. A preemption request
-remains pending while the OS drains protected effects; it grants no cancellation,
-new budget or deadline. This is a clarified proposed interface, not new runtime
-behavior. See the scheduler design (`docs/temporary/proposals/2026-11-08-standalone-scheduler-design.md`)
-and `development-docs/FIXES.md#fix-0183`.
+The managed workspace and batch hosts use process-level eligibility, waiting
+and requests to yield. A policy has read-only observations. The host's routing
+adapter presents a qualified candidate to the kernel within the original
+permissions. The OS checks actual authority, capacity, quota and resource
+ownership before handoff. A policy decision cannot dispatch a request, settle
+an attempt, free a worker or broaden any grant or deadline. A preemption
+request remains pending until the OS reaches a safe boundary. Scoped
+`runtime/process-control` version 1 is optional and available only with an
+attached controller. See `docs/modules/scheduler.md`, the original authority
+correction in `development-docs/FIXES.md#fix-0183` and the current product
+requirements in `docs/temporary/proposals/2026-12-15-scheduler-design-requirements.md`.
 
 The OS resolves the declared local token pair and enforces it alongside generic
 resource, authority and effect guarantees. Cloud per-call token limits belong to

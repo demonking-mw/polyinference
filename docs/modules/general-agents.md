@@ -103,8 +103,10 @@ Simple and Research entries can omit documents and set `task_classification` to 
 ]
 ```
 
-Use a fresh state directory for a different manifest or configuration. Set
-`max_workers` to at least the number of entries. All entries share the configured
+Use a fresh state directory for a different manifest or configuration.
+The default scheduler accepts up to 256 entries including places reserved
+for additions. `max_workers` bounds active steps. Only direct execution
+requires as many workers as entries. All entries share the configured
 kernel budget and endpoint slots. An invocation owns its checkpoint, processes,
 effect identities, result and corpus grant. Results arrive as an array with one
 entry per invocation; CLI exit status is nonzero if any invocation fails.
@@ -113,7 +115,21 @@ new inference. A paused or uncertain effect needs operator inspection.
 `--sim-haiku` uses remote Haiku with the same placement rules as the workspace.
 The browser workspace also hosts independent chat invocations on one kernel.
 Its coordinator accepts additional invocations while the kernel is open and
-serializes the turns of each chat. The CLI batch retains its fixed manifest.
+serializes active turns of each chat. Independent work can pass a future
+turn. CLI batches have immutable initial inputs and optional live additions
+via `--allow-add`. See `docs/modules/scheduler.md` for previews, controls,
+deadlines, model brackets, workflow branches and compatible recovery.
+
+Managed execution wraps the same prompts and OS requests with a separately
+pinned graph. Simple and Research split multiple effects into individual
+checkpoints. Supervisor and Writer reuse their original graph builders.
+The managed saver checks input digests, original grants, physical attempt
+lineage and verified artifacts before committing a continuation. A direct
+program's historical source identity remains valid for its original launcher.
+When the original lookup role is excluded by policy, managed Simple can
+register a lookup with an approved general route. A Research batch can
+use a qualified extraction role. The OS still verifies the principal and
+data policy. These aliases grant no additional model or tool authority.
 
 ## V1 adaptation and difficulty
 

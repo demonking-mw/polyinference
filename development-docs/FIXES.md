@@ -302,6 +302,102 @@ not cover the later provider's enclosing-repository trigger.
 | [FIX-0275](#fix-0275) | 2026-12-24 | Drain workspace turns and reconcile stopped inference offline |
 | [FIX-0276](#fix-0276) | 2026-12-24 | Release the Search account after verified setup failure |
 | [FIX-0277](#fix-0277) | 2026-12-24 | Settle malformed synchronous MCP read replies |
+| [FIX-0278](#fix-0278) | 2026-12-25 | Schedule general programs at process checkpoints |
+| [FIX-0279](#fix-0279) | 2026-12-25 | Preserve authority across graph, batch and live submission boundaries |
+| [FIX-0280](#fix-0280) | 2026-12-25 | Route across providers without multiplying capacity or quota |
+| [FIX-0281](#fix-0281) | 2026-12-25 | Measure each candidate with its actual provider input |
+| [FIX-0282](#fix-0282) | 2026-12-25 | Recheck retries and retain the last successful repair |
+| [FIX-0283](#fix-0283) | 2026-12-25 | Yield a resident worker safely during a supervised read |
+| [FIX-0284](#fix-0284) | 2026-12-25 | Separate calendar capacity, activation and final expiry |
+| [FIX-0285](#fix-0285) | 2026-12-25 | Recover recurring turns with the original inputs |
+| [FIX-0286](#fix-0286) | 2026-12-25 | Keep independent and older work visible under calendar load |
+| [FIX-0287](#fix-0287) | 2026-12-25 | Estimate contention and protect eligible scheduled quota |
+| [FIX-0288](#fix-0288) | 2026-12-25 | Preserve direct execution without bypassing managed ownership |
+| [FIX-0289](#fix-0289) | 2026-12-25 | Preserve the target across a Queue and start race |
+| [FIX-0290](#fix-0290) | 2026-12-25 | Promote the accepted chat during a pending Send |
+| [FIX-0291](#fix-0291) | 2026-12-25 | Use a registered role for evidence lookups before extraction |
+| [FIX-0292](#fix-0292) | 2026-12-25 | Show the actual input and distinguish task outcomes from attempts |
+| [FIX-0293](#fix-0293) | 2026-12-25 | Return a one-shot workspace blocked on external account evidence |
+| [FIX-0294](#fix-0294) | 2026-12-25 | Rank all presented Top tickets and rotate parallel submissions |
+| [FIX-0295](#fix-0295) | 2026-12-25 | Recover dormant credit and interrupted batch evidence |
+| [FIX-0296](#fix-0296) | 2026-12-25 | Check projected quota and OS limits before choosing a route |
+| [FIX-0297](#fix-0297) | 2026-12-25 | Honor the debug switch before a managed SDK launch |
+| [FIX-0298](#fix-0298) | 2026-12-25 | Yield one-shot writers when only external evidence can help |
+| [FIX-0299](#fix-0299) | 2026-12-25 | Commit waiting-time clocks with the pause receipt |
+| [FIX-0300](#fix-0300) | 2026-12-25 | Keep requested finish times visible through admission |
+| [FIX-0301](#fix-0301) | 2026-12-25 | Protect a scheduled call through its first route claim |
+| [FIX-0302](#fix-0302) | 2026-12-25 | Separate quota review times from projected service |
+| [FIX-0303](#fix-0303) | 2026-12-25 | Test shared run limits before and after usage settlement |
+| [FIX-0304](#fix-0304) | 2026-12-25 | Reuse expiry arithmetic when projecting several waiting requests |
+| [FIX-0305](#fix-0305) | 2026-12-25 | Distinguish cloud billing and time labels in the workspace |
+| [FIX-0306](#fix-0306) | 2026-12-25 | Resume manual policies after losing a lease or activation receipt |
+| [FIX-0307](#fix-0307) | 2026-12-25 | Present older Top contenders when provider access returns |
+| [FIX-0308](#fix-0308) | 2026-12-25 | Replace scheduled quota forecasts with actual and projected claims |
+| [FIX-0309](#fix-0309) | 2026-12-25 | Index confirmed usage independently of unresolved operations |
+| [FIX-0310](#fix-0310) | 2026-12-25 | Project contention after reset for distinct prompts and multiple slots |
+| [FIX-0311](#fix-0311) | 2026-12-25 | Recover indexes at startup and check changed keys between queue polls |
+| [FIX-0312](#fix-0312) | 2026-12-25 | Wait for a credible prepaid release before buying overflow service |
+| [FIX-0313](#fix-0313) | 2026-12-25 | Plan prepaid starts across shared accounts, hosts and workers |
+| [FIX-0314](#fix-0314) | 2026-12-25 | Recover polling after temporary schema loss and fail closed on interrupted activation |
+| [FIX-0315](#fix-0315) | 2026-12-25 | Retain short service gaps and earlier renewals in deep queues |
+| [FIX-0316](#fix-0316) | 2026-12-25 | Keep projected renewals and route pressure independent of lookup order |
+| [FIX-0317](#fix-0317) | 2026-12-25 | Separate pending Top requests and explain follow-up delays |
+| [FIX-0318](#fix-0318) | 2026-12-25 | Isolate accepted workspace data and inherit prior restrictions |
+| [FIX-0319](#fix-0319) | 2026-12-25 | Publish batch progress together and detach live receipts |
+| [FIX-0320](#fix-0320) | 2026-12-25 | Let a Top graph present its next step or publish its result |
+| [FIX-0321](#fix-0321) | 2026-12-25 | Rotate peers when a completed step releases parallel branches |
+| [FIX-0322](#fix-0322) | 2026-12-25 | Choose a permitted OS process role for pure calculations |
+| [FIX-0323](#fix-0323) | 2026-12-25 | Propagate known prerequisite classifications before batch dispatch |
+| [FIX-0324](#fix-0324) | 2026-12-25 | Limit setup latency in large batches without hiding eligible work |
+| [FIX-0325](#fix-0325) | 2026-12-25 | Honor earlier Top starts across promotion and recovery |
+| [FIX-0326](#fix-0326) | 2026-12-25 | Clarify scheduled starts and running steps without a forecast |
+| [FIX-0327](#fix-0327) | 2026-12-25 | Commit one preparation pass before starting batch drivers |
+| [FIX-0328](#fix-0328) | 2026-12-25 | Preserve published answers and expose batch cleanup failures |
+| [FIX-0329](#fix-0329) | 2026-12-25 | Fence waiting grants and unsent calls when a coordinator stops |
+| [FIX-0330](#fix-0330) | 2026-12-25 | Honor a second interrupt during standalone workspace drain |
+| [FIX-0331](#fix-0331) | 2026-12-25 | Allow independent calculations and models past a blocked tool pool |
+| [FIX-0332](#fix-0332) | 2026-12-25 | Account for real slot openings and overlapping forecast reservations |
+| [FIX-0333](#fix-0333) | 2026-12-25 | Limit competing setup during Top reply publication by remaining slack |
+| [FIX-0334](#fix-0334) | 2026-12-25 | Keep the selected priority and series cancellation scope visible in chat |
+| [FIX-0335](#fix-0335) | 2026-12-25 | Support recurring shift intervals and preview later starts |
+| [FIX-0336](#fix-0336) | 2026-12-25 | Order equal-time account observations and new usage by receipt revision |
+| [FIX-0337](#fix-0337) | 2026-12-25 | Recover the pending managed Search lookup after verified settlement |
+| [FIX-0338](#fix-0338) | 2026-12-25 | Carry elapsed limits to every process and distinguish collection from a new send |
+| [FIX-0339](#fix-0339) | 2026-12-25 | Revalidate calendar controls and identify the real successor at recovery |
+| [FIX-0340](#fix-0340) | 2026-12-25 | Preserve the last reserved unit when a due calendar poll is delayed |
+| [FIX-0341](#fix-0341) | 2026-12-25 | Retain eligible wait after offline expiry and hide unavailable edits |
+| [FIX-0342](#fix-0342) | 2026-12-25 | Present a due Top start before the next resource grant |
+| [FIX-0343](#fix-0343) | 2026-12-25 | Reattach a provably unsent graph action after an interrupted workspace run |
+| [FIX-0344](#fix-0344) | 2026-12-25 | Commit managed inference charges with their submission marker |
+| [FIX-0345](#fix-0345) | 2026-12-25 | Recover a dead coordinator’s worker without consuming its pending action |
+| [FIX-0346](#fix-0346) | 2026-12-25 | Settle a retained text response before restarting its graph |
+| [FIX-0347](#fix-0347) | 2026-12-25 | Validate inherited broker tickets before either host reattaches |
+| [FIX-0348](#fix-0348) | 2026-12-25 | Finish a waiting process after verified reply publication |
+| [FIX-0349](#fix-0349) | 2026-12-25 | Offer a due Top dependency, branch or follow-up at release |
+| [FIX-0350](#fix-0350) | 2026-12-25 | Clear only the proven wait for a published local read or failed query |
+| [FIX-0351](#fix-0351) | 2026-12-25 | Keep the Top turn in order when a document lookup finishes |
+| [FIX-0352](#fix-0352) | 2026-12-25 | Expose scheduled reply dependencies and account for time after a reply |
+| [FIX-0353](#fix-0353) | 2026-12-25 | Preserve Top order when a linked chat moves from publication to admission |
+| [FIX-0354](#fix-0354) | 2026-12-25 | Bind follow-ups to the selected occurrence across missed starts |
+| [FIX-0355](#fix-0355) | 2026-12-25 | Release protected allowance when a required answer becomes impossible |
+| [FIX-0356](#fix-0356) | 2026-12-25 | Preserve managed reply restrictions when the direct host is selected |
+| [FIX-0357](#fix-0357) | 2026-12-25 | Compare credible paid openings with immediate completion and price |
+| [FIX-0358](#fix-0358) | 2026-12-25 | Preserve a peer’s only timely route during provider comparison |
+| [FIX-0359](#fix-0359) | 2026-12-25 | Fence uncertain workspace commands before the next grant |
+| [FIX-0360](#fix-0360) | 2026-12-25 | Count a paid alternative only when it protects an achievable opening |
+| [FIX-0361](#fix-0361) | 2026-12-25 | Distinguish the next provider poll from estimated service |
+| [FIX-0362](#fix-0362) | 2026-12-25 | Keep the selected reply visible after queueing a follow-up |
+| [FIX-0363](#fix-0363) | 2026-12-25 | Distinguish a completed document lookup from a matching one |
+| [FIX-0364](#fix-0364) | 2026-12-25 | Offer a completed replacement after a skipped follow-up |
+| [FIX-0365](#fix-0365) | 2026-12-25 | Wait for a fresh scheduler snapshot when reopening a monitor |
+| [FIX-0366](#fix-0366) | 2026-12-25 | Keep disconnected drafts editable without queueing a stale link |
+| [FIX-0367](#fix-0367) | 2026-12-25 | Withdraw a cancelled tool handoff before transport |
+| [FIX-0368](#fix-0368) | 2026-12-25 | Choose an approved lookup role when the default is excluded |
+| [FIX-0369](#fix-0369) | 2026-12-25 | Fence ambiguous live batch writes before another grant |
+| [FIX-0370](#fix-0370) | 2026-12-25 | Preserve the original step across running and answer write faults |
+| [FIX-0371](#fix-0371) | 2026-12-25 | Release a failed outer journal transaction before settlement |
+| [FIX-0372](#fix-0372) | 2026-12-25 | Count each parallel step’s wait up to its own grant |
+| [FIX-0373](#fix-0373) | 2026-12-25 | Explain retained managed work before a direct send |
 
 
 ## Entry template
@@ -12850,3 +12946,3874 @@ replay after restart, task handles, wrong IDs, conflicting HTTP sessions,
 uncertain writes, cancellation and built-in Search. Prior unknown operations
 remain unresolved. See the verification log in
 `docs/temporary/investigations/2026-12-24-mcp-engineering.md`.
+
+<a id="fix-0278"></a>
+
+## FIX-0278 — 2026-12-25 — Schedule general programs at process checkpoints
+
+Status: implemented
+
+Related history includes [FIX-0189](#fix-0189), [FIX-0206](#fix-0206), [FIX-0208](#fix-0208), [FIX-0265](#fix-0265).
+
+### Problem
+
+A blocked graph occupied its workspace worker until the whole invocation ended.
+New urgent chat and batch work had no common process admission policy.
+
+### What was wrong
+
+Host launch and process service were coupled. A queue of chat heads cannot
+determine which process can safely yield a worker or share a provider.
+
+### How it was fixed
+
+Add the optional scheduler package for standard workspace turns and new
+general-agent batches. The default policy orders eligible Top requests by entry
+to Top and rotates asynchronous work by agent and thread with aging. Auto
+observes occupied bursts and genuine blocking waits. The kernel checks
+ownership and grant validity on every start. The manual process port provides
+leases, revision checks and idempotent decisions.
+
+### Design principle enforced or reconstructed
+
+Programs own steps and results. Policy orders offers. Only the OS can start a
+process or confirm a resource release. No part of this interface interrupts a
+provider mid-generation.
+
+### Verification
+
+Ran the policy and port suites, including failed policy, lease expiry,
+preemption and a conflicting decision replay. Repeated a controlled three-task
+deadline comparison. Direct delivered two accepted answers on time and managed
+delivered three. Continuous Top or permanent unavailability can delay
+asynchronous work.
+
+<a id="fix-0279"></a>
+
+## FIX-0279 — 2026-12-25 — Preserve authority across graph, batch and live submission boundaries
+
+Status: implemented
+
+Related history includes [FIX-0208](#fix-0208), [FIX-0264](#fix-0264), [FIX-0278](#fix-0278).
+
+### Problem
+
+An operator needed to add work, correct a waiting message and read individual
+results before the rest of a batch finished. Re-entering a completed branch
+after a crash could spend the allowance again.
+
+### What was wrong
+
+The earlier batch launcher knew a fixed set of agent inputs. It had no durable
+receipt for arrivals, revision pin for a join, or common owner for a custom
+workflow.
+
+### How it was fixed
+
+Add bounded managed batches, SDK host programs, concurrent branches and joins,
+individual result inspection and CLI control. Store launch identity, accepted
+input revisions, step intents, checkpoint results, original time limits and
+control receipts. Reopen only a matching program. A prerequisite failure blocks
+the dependent.
+
+### Design principle enforced or reconstructed
+
+Keep application acceptance in the program. Reuse only artifacts matching both
+the parent and the version. A new independent request and a retry have
+different accounting obligations.
+
+### Verification
+
+Exercised the batch, workflow, graph and inbox tests, including invalid inputs
+among valid ones, live additions, conflict, multiple client submissions, crash
+and replay. Trusted pure calculations must be deterministic. Independent
+batches do not coordinate their provider budgets.
+
+<a id="fix-0280"></a>
+
+## FIX-0280 — 2026-12-25 — Route across providers without multiplying capacity or quota
+
+Status: implemented
+
+Related history includes [FIX-0206](#fix-0206), [FIX-0273](#fix-0273), [FIX-0278](#fix-0278).
+
+### Problem
+
+Different model names could access one physical endpoint. A flexible job could
+take the only route available to a pinned job. A subscription reset could also
+make a paid call unnecessary.
+
+### What was wrong
+
+Model names, physical capacity, account usage, billing and allowed data
+locations are independent. Counting names or comparing only the next reset
+fails under overlapping limits.
+
+### How it was fixed
+
+Declare physical pools, account identities and windows, model brackets,
+provider capabilities, effort and size choices in scheduler routing. Qualify
+models before ranking them. Account for known resets, cooldown, contention,
+protected scheduled demand, cost and target time. Keep attempts and
+conservative holds durable, including retries and background work.
+
+### Design principle enforced or reconstructed
+
+Within a bracket models are peers. Deadlines take precedence over avoiding
+authorized metered spending. Neither a deadline nor a reset grants new
+authority or releases a live operation.
+
+### Verification
+
+Ran routing, validation and transport tests for overlapping windows, aliases,
+cooldowns, account observation revisions, protected quota, stale evidence,
+spend, caps and strict model pins. Local live calls used one physical server.
+Multi-provider accounting used scripted peers and declared limits, without live
+billing or subscription verification.
+
+<a id="fix-0281"></a>
+
+## FIX-0281 — 2026-12-25 — Measure each candidate with its actual provider input
+
+Status: implemented
+
+Related history includes [FIX-0273](#fix-0273), [FIX-0280](#fix-0280).
+
+### Problem
+
+Auto selected an endpoint whose context could not fit the pending operation
+although another authorized route could serve it.
+
+### What was wrong
+
+Raw prompt length omitted protocol framing, tool material and response schemas,
+which vary by binding.
+
+### How it was fixed
+
+Measure the prepared input for each eligible output choice, reject impossible
+bindings and still check the final request in the OS. Keep the chosen role on
+replay.
+
+### Design principle enforced or reconstructed
+
+Early qualification should avoid an impossible choice. Only the final
+measurement and transport guard can authorize the actual send.
+
+### Verification
+
+Seven short-context regressions failed before the change. Eight prepared-size
+cases passed afterward, covering five protocols, Unicode and MCP. These checks
+do not certify provider-side token accounting.
+
+<a id="fix-0282"></a>
+
+## FIX-0282 — 2026-12-25 — Recheck retries and retain the last successful repair
+
+Status: implemented
+
+Related history includes [FIX-0275](#fix-0275), [FIX-0280](#fix-0280).
+
+### Problem
+
+A waiting retry could ignore changed priority, cancellation or a newly
+protected reservation. A crash after the final authorized shorter retry could
+also hide a valid result.
+
+### What was wrong
+
+Retry intent was checked before backoff. On restart the runtime checked
+remaining allowances before looking for the exact committed retry in the
+existing chain.
+
+### How it was fixed
+
+Recheck handoff and quota in scheduler routing. Extend the kernel retry path to
+consult immutable prior attempt evidence before requiring another call credit.
+Retain the original chain and reject mismatched receipts.
+
+### Design principle enforced or reconstructed
+
+Recovery of a verified existing result consumes no new send. An actual retry
+always requires fresh authority and remaining budget.
+
+### Verification
+
+Reproduced changed-state failures during retry backoff and interrupted retry
+settlement. Crash tests reopen the last call twice with no extra allowance. A
+mismatched receipt remains rejected. No provider-side idempotency guarantee is
+assumed.
+
+<a id="fix-0283"></a>
+
+## FIX-0283 — 2026-12-25 — Yield a resident worker safely during a supervised read
+
+Status: implemented
+
+Related history includes [FIX-0224](#fix-0224), [FIX-0252](#fix-0252), [FIX-0275](#fix-0275), [FIX-0277](#fix-0277), [FIX-0278](#fix-0278).
+
+### Problem
+
+A waiting read could monopolize the only worker. After a crash, interrupted
+pause or cancellation could leave stale worker ownership even after the
+operation settled.
+
+### What was wrong
+
+The worker and the resources still required by the physical operation had
+different lifetimes. Releasing both on disconnect would admit conflicting
+effects.
+
+### How it was fixed
+
+Use a kernel-owned parking and reacquisition boundary for eligible supervised
+singleton reads. Keep tool, session and physical permits until settlement.
+Verify driver and effect evidence before clearing inherited residency. Permit
+independent work only where the authority and resources can be separated.
+
+### Design principle enforced or reconstructed
+
+Only verified termination or continued supervised ownership can justify
+release. Uncertain writes and session-bound work retain their obligations.
+
+### Verification
+
+Ran the parking and recovery suites with a waiting read, independent model,
+tool contention, ambiguous write reply, force stop, multiple child exits, late
+collection and replay. Detached work, callbacks, writes and shared sessions
+keep residency. Real remote termination still needs external evidence.
+
+<a id="fix-0284"></a>
+
+## FIX-0284 — 2026-12-25 — Separate calendar capacity, activation and final expiry
+
+Status: implemented
+
+Related history includes [FIX-0265](#fix-0265), [FIX-0275](#fix-0275), [FIX-0278](#fix-0278).
+
+### Problem
+
+An expired turn behind a predecessor still used a queue slot. Overdue work
+could fill the immediate queue or create a 4,097th calendar slot. An answered
+turn could fail if the send cutoff passed during downtime.
+
+### What was wrong
+
+Admission checked chat heads before the full expiry sweep. A series changed
+queues at activation. New-send cutoffs were conflated with the lifetime of a
+committed result.
+
+### How it was fixed
+
+Sweep due work independently of chat order. Keep the series in one calendar
+slot through activation, pause and succession. Publish related expirations and
+successors together. Distinguish start, soft finish, send cutoff and hard
+expiry. Do not renew the allowance of an activated turn.
+
+### Design principle enforced or reconstructed
+
+Expiry is a property of the accepted objective. Stopping new sends still
+permits timely delivery of an earlier handoff.
+
+### Verification
+
+Both queue expiry cases reproduced on the MCP base. Replayed 4,096 closed
+occurrences through two opens with exactly 4,096 successors and zero sends.
+Tested rollback before publication and a committed reply recovered after the
+cutoff. A destination must enforce a hard limit on external action time.
+
+<a id="fix-0285"></a>
+
+## FIX-0285 — 2026-12-25 — Recover recurring turns with the original inputs
+
+Status: implemented
+
+Related history includes [FIX-0275](#fix-0275), [FIX-0284](#fix-0284).
+
+### Problem
+
+A restart between result commit and creating the next occurrence could drop
+attachments or schedule several missed turns. A cancelled future repeat could
+be reported as a missed deadline.
+
+### What was wrong
+
+The terminal chat projection omits the source corpus. Generating a successor
+from that projection discarded required data. The next start also needed
+recalculation before activation.
+
+### How it was fixed
+
+Rebuild from the committed full template, derive a deterministic successor ID,
+coalesce missed occurrences and preserve original wall time in the selected
+zone. Record version, skip count and completion separately from cancellation.
+Provide the same recovery in the standalone workspace host.
+
+### Design principle enforced or reconstructed
+
+A durable source owns the next occurrence. Browser views are projections. A
+startup should not turn days of downtime into repeated external calls.
+
+### Verification
+
+Exercised recurrent work across multiple process death points, correction,
+pause, restart, month boundaries and repeated one-shot invocation. In a
+browser-originated test with the web host stopped, two one-shot launches
+produced one answer and one new occurrence.
+
+<a id="fix-0286"></a>
+
+## FIX-0286 — 2026-12-25 — Keep independent and older work visible under calendar load
+
+Status: implemented
+
+Related history includes [FIX-0266](#fix-0266), [FIX-0278](#fix-0278), [FIX-0284](#fix-0284).
+
+### Problem
+
+Several waiting jobs for a single account prevented a free provider from
+receiving a request. A newer Top ticket could also jump a scheduled contender
+that had no graph yet.
+
+### What was wrong
+
+The speculative graph limit approximated runnable capacity and did not include
+time spent eligible before graph construction. Host calculations and model
+graphs presented their initial requests at different times.
+
+### How it was fixed
+
+Probe blocked routes before building a graph, retain older Top contenders under
+pool pressure and give a batch wave bounded time to present its first requests.
+Persist first eligible wait, freeze it on pause and transfer it once. Index
+future starts after validating configuration and registering protected demand.
+Clear the entry on publication and rebuild from durable rows at startup.
+
+### Design principle enforced or reconstructed
+
+A speculative limit controls memory. It must not determine who receives a
+grant. Exclude future and dependency waits from earned service credit.
+
+### Verification
+
+Ran admission and workflow regressions for unequal arrival times, pinned
+accounts, blocked predecessors, pause, cancel, clock change and restart. With
+4,096 unchanged future jobs, median admission in six timed synthetic sends fell
+from about 115 ms to 50 ms. The result depends on journal and machine load.
+
+<a id="fix-0287"></a>
+
+## FIX-0287 — 2026-12-25 — Estimate contention and protect eligible scheduled quota
+
+Status: implemented
+
+Related history includes [FIX-0280](#fix-0280), [FIX-0286](#fix-0286).
+
+### Problem
+
+An early policy missed attainable finish targets behind long routine steps.
+Forecasting the release of a whole objective also dropped protected quota
+before its first eligible model action.
+
+### What was wrong
+
+A single service estimate ignored earlier demand on the bottleneck. An
+objective can become eligible before a particular action. A waiting account
+cannot promise capacity at its next nominal start.
+
+### How it was fixed
+
+Include competing demand, recent settled service samples, continuation and
+bounded wait credit. Retain each qualifying future demand through the
+applicable action window. Recheck at actual handoff. Suppress unreliable
+estimates instead of showing the hard expiry as an expected start.
+
+### Design principle enforced or reconstructed
+
+Keep ordinary work productive and protect only explicitly important scheduled
+quota. Projection influences preference, never authority.
+
+### Verification
+
+Replayed 500 paired synthetic cases per capacity and load condition. Attainable
+target performance improved from 67.13% to 85.60% with one slot and 70.40% to
+92.20% with two slots against the earlier managed policy. More routine work
+remained at the target horizon. Overload still missed most targets. Also tested
+clock reversal, delayed model steps, reset and reservation changes.
+
+<a id="fix-0288"></a>
+
+## FIX-0288 — 2026-12-25 — Preserve direct execution without bypassing managed ownership
+
+Status: implemented
+
+Related history includes [FIX-0208](#fix-0208), [FIX-0275](#fix-0275), [FIX-0278](#fix-0278).
+
+### Problem
+
+Debug reopen could accept a retained answer for a cancelled managed chat. A
+direct owner probing a managed batch could append compatibility events before
+rejecting it. A pending scheduled draft risked becoming an immediate send when
+assets were absent.
+
+### What was wrong
+
+The wrong host could project managed state or reach legacy bootstrap before
+identifying the journal owner. A scheduler-only guard disappears with its
+package.
+
+### How it was fixed
+
+Keep the startup switch and asset selection at the application boundary.
+Preserve legacy batch and direct SDK entry points. Validate managed ownership
+under the storage writer lock and read existing grants without republishing.
+Direct workspace code can confirm prior acceptance but cannot dispatch a
+managed turn or reinterpret its unsent draft. Preserve the source pins and
+deadlines on supported upgrades.
+
+### Design principle enforced or reconstructed
+
+Removing an optional policy must not make private state, old authority or
+unknown effects available to a new execution path.
+
+### Verification
+
+Built an offline wheel, ran existing workspace and agent checks with the
+package present and removed, switched off with scheduler imports forbidden and
+reopened a baseline CLI batch and queued conversation. Rejected owner attempts
+preserve original records. Use fresh direct state and a plain config for
+separate execution.
+
+<a id="fix-0289"></a>
+
+## FIX-0289 — 2026-12-25 — Preserve the target across a Queue and start race
+
+Status: implemented
+
+Related history includes [FIX-0265](#fix-0265), [FIX-0278](#fix-0278).
+
+### Problem
+
+A manager received a stale-chat message when queuing an answer-dependent turn
+immediately after Send. Enforcing the stricter check also rejected five older
+v2 fixtures.
+
+### What was wrong
+
+The browser could display Queue during a transition from claimed to running
+while serializing an active target from an earlier index. Old clients could
+also supply zero as a placeholder for a Send-only field.
+
+### How it was fixed
+
+Pin the observed target and admission count in the managed Queue request.
+Recheck the selected previous exchange and input revision. Accept an unchanged
+target across its start. Limit the compatibility exception to the old request
+shape. Keep correction distinct from continuation, steering and independent
+submission.
+
+### Design principle enforced or reconstructed
+
+Readiness transitions must preserve the exact intended parent. A new admission
+or a changed input needs a fresh user choice.
+
+### Verification
+
+Reproduced a transition in Chromium and replayed the two-file user request.
+Tested admission change, stale revision, duplicate receipt, zero placeholder
+and context selection. The separate workspace qualification suite passed all 19
+cases after the compatibility change.
+
+<a id="fix-0290"></a>
+
+## FIX-0290 — 2026-12-25 — Promote the accepted chat during a pending Send
+
+Status: implemented
+
+Related history includes [FIX-0289](#fix-0289).
+
+### Problem
+
+Clicking Top before the first Send acknowledgement was disabled. A transient
+in-memory promotion was also lost on reload after an acknowledgement failed.
+
+### What was wrong
+
+The new chat had no confirmed ID yet. A later callback scoped to the currently
+selected chat could not reliably identify the request.
+
+### How it was fixed
+
+Show Top pending while sending. Keep the intent beside the pending envelope in
+the originating tab. The workspace forwards its matching receipt, including
+after switching chats, and the scheduler sends the control against that
+accepted chat. The submission and fingerprint stay unchanged. The ordinary
+explicit confirmation path resolves a lost receipt.
+
+### Design principle enforced or reconstructed
+
+A pending action and a confirmed priority are different. A rejected message
+cannot change a later draft or an unrelated chat.
+
+### Verification
+
+Four intercepted Send cases failed before the fix. Confirmed acceptance,
+another chat, lost receipt and rejection passed. Added a failing reload case,
+then verified pending intent after reload and one provider call. A closed tab
+without a confirmed receipt cannot guarantee delivery of an unsent control.
+
+<a id="fix-0291"></a>
+
+## FIX-0291 — 2026-12-25 — Use a registered role for evidence lookups before extraction
+
+Status: implemented
+
+Related history includes [FIX-0273](#fix-0273), [FIX-0277](#fix-0277), [FIX-0280](#fix-0280).
+
+### Problem
+
+Two realistic Research requests failed after a successful planning call with
+Auto. Neither reached its first evidence lookup.
+
+### What was wrong
+
+The workspace constructed a local role alias from a selection placeholder or a
+new node name. The tool-only lookup needs a registered OS principal before the
+first extraction chooses its model.
+
+### How it was fixed
+
+Resolve the tool owner from the pinned approved roles in the scheduler
+workspace adapter. Preserve concrete named nodes. Keep subsequent model
+decisions separate from lookup ownership.
+
+### Design principle enforced or reconstructed
+
+Automatic routing cannot stand in for an authenticated role. Tool authority and
+inference selection must both be checked.
+
+### Verification
+
+Auto and the additional named node failed while the ordinary local binding
+passed. All three passed after correction. Added scheduled public MCP coverage.
+The unchanged two-document Research request then completed in the browser with
+three evidence lookups and five local model calls. The report still needed
+formatting.
+
+<a id="fix-0292"></a>
+
+## FIX-0292 — 2026-12-25 — Show the actual input and distinguish task outcomes from attempts
+
+Status: implemented
+
+Related history includes [FIX-0268](#fix-0268), [FIX-0285](#fix-0285), [FIX-0289](#fix-0289).
+
+### Problem
+
+Users could not distinguish two reminders with the same time, a token total
+appeared to shrink, and a successful model call looked like a finished
+objective. A separate schedule kept the original file when another chat changed
+the plan.
+
+### What was wrong
+
+Projections mixed reservations with observed consumption, conflated attempt
+status with task acceptance and omitted saved filenames inside scheduling and
+editing dialogs.
+
+### How it was fixed
+
+Expose separate quantities and attempt evidence, outstanding versus scheduled
+counts, age, step wait, elapsed time since release, finish, target outcome and
+safe controls. Paginate locally and keep chat titles opt-in. Show saved
+filenames with the request and explain how to replace them. Keep names and file
+contents out of scheduler monitoring records.
+
+### Design principle enforced or reconstructed
+
+Evidence of service is separate from a useful answer. Readers should be able to
+check which input will run without receiving private prompt text on technical
+surfaces.
+
+### Verification
+
+Validated 4,096 entries on a narrow Chromium viewport, title visibility,
+filtering, reserved tokens during generation, corrections, pending input
+versions and two attached files. Browser testers observed real model failures
+despite successful requests. The monitoring endpoint still sends a full
+technical snapshot.
+
+<a id="fix-0293"></a>
+
+## FIX-0293 — 2026-12-25 — Return a one-shot workspace blocked on external account evidence
+
+Status: implemented
+
+Related history includes [FIX-0280](#fix-0280), [FIX-0285](#fix-0285).
+
+### Problem
+
+The one-shot host waited until expiry when only an operator could supply fresh
+account information. It retained the writer needed to reopen the workspace.
+
+### What was wrong
+
+The host equated every waiting driver and every deferred row with actionable
+work, even without a timer or a running operation.
+
+### How it was fixed
+
+Drain independent work first. When only unknown account availability remains,
+report the condition on standard error and yield ownership with durable queued
+inputs. Keep waiting through an actual cooldown or known recovery timer. Leave
+continuous server behavior unchanged.
+
+### Design principle enforced or reconstructed
+
+An operator intervention has a different wake condition from a timer. Exiting
+the host is not permission to resend, replenish a quota or reset a deadline.
+
+### Verification
+
+Reproduced the stall with one and six waiting turns. Both returned after the
+change, preserving a completed independent answer and restoring all blocked
+work once after an observation. A timed cooldown case waited and then
+dispatched once. The 61-test recovery and admission group passed.
+
+<a id="fix-0294"></a>
+
+## FIX-0294 — 2026-12-25 — Rank all presented Top tickets and rotate parallel submissions
+
+Status: implemented
+
+Related history includes [FIX-0278](#fix-0278), [FIX-0286](#fix-0286).
+
+### Problem
+
+In a mixed batch a slow driver could let a fresh Mid or Top arrival run ahead
+of an older ready Top. Two branches of one workflow could occupy both workers
+before another equally eligible objective of the same agent.
+
+### What was wrong
+
+The initial coalescing delay hid one group of tickets from a competing wave.
+One dispatch pass rotated agents without distinguishing their objectives until
+a later completion updated the counters.
+
+### How it was fixed
+
+Keep the short coalescing delay only while every ready driver is waiting for
+preparation. Include all presented steps in the first contested decision.
+Rotate the original submission sequences within each agent and asynchronous
+tier, dropping exhausted groups. Keep Top in arrival order.
+
+### Design principle enforced or reconstructed
+
+Compare all eligible contenders for a worker at the same instant. Parallel
+children can use spare seats without creating extra turns.
+
+### Verification
+
+Both Top inversions and the same-agent offer order failed before the change.
+Fifteen focused preparation, ordering and policy cases passed after it. A later
+two-worker test exercises same-agent and cross-agent forks. No guarantee
+applies to unbounded synchronous demand.
+
+<a id="fix-0295"></a>
+
+## FIX-0295 — 2026-12-25 — Recover dormant credit and interrupted batch evidence
+
+Status: implemented
+
+Related history includes [FIX-0278](#fix-0278), [FIX-0279](#fix-0279), [FIX-0292](#fix-0292).
+
+### Problem
+
+An offline pause gave five seconds of eligible work another 125 seconds of
+credit. Cancelling after a coordinator died in provider handoff could show an
+unsent objective next to a retained physical claim.
+
+### What was wrong
+
+The inbox applied a pause before live tickets were restored. A process with no
+recorded service completion inherited the default submission flag even if the
+OS had already journalled an attempt.
+
+### How it was fixed
+
+Commit the clock change for dormant, unserved ticket IDs with the control
+receipt. Use the original ready time and an exact objective delimiter. Preserve
+an unknown send state on recovery and project confirmed usage or in-flight
+evidence when reading a stale snapshot.
+
+### Design principle enforced or reconstructed
+
+Waiting credit belongs to the eligible ticket. A cancellation or a missing
+result alone proves nothing about physical execution.
+
+### Verification
+
+Targeted tests covered a mixed workflow, an adjacent ID, live and offline
+resume and hard exit during issuance followed by cancellation or verified
+recovery. The scripted worker executed once and the unresolved hold survived
+cancellation.
+
+<a id="fix-0296"></a>
+
+## FIX-0296 — 2026-12-25 — Check projected quota and OS limits before choosing a route
+
+Status: implemented
+
+Related history includes [FIX-0280](#fix-0280), [FIX-0281](#fix-0281), [FIX-0287](#fix-0287).
+
+### Problem
+
+A paid-only task could wait behind a future objective with a zero spending
+allowance. A reset could look sufficient even though protected work or an
+earlier pinned request needed the same remaining allowance. An otherwise viable
+request could choose a binding above its OS limit.
+
+### What was wrong
+
+The preview used qualification alone for future demand and checked reserve
+pressure only at the current time. It did not project ordinary run and process
+ceilings. Workflow forecasts used declaration order before dependencies.
+
+### How it was fixed
+
+Forecast the first model in dependency order. Exclude permanently ineligible
+routes, including per-attempt limits. At projected recovery consider
+overlapping windows, scheduled starts at the reset and earlier constrained
+demand. Rebuild affected projections on an account update. Check provisional
+and recorded use, the control reserve and per-binding context limits before
+selection. Retain all OS checks.
+
+### Design principle enforced or reconstructed
+
+Make decisions from the constraints at the expected handoff. Neither a future
+reset nor an estimate releases an active claim.
+
+### Verification
+
+Both routing files passed 78 checks. A reverse-declared workflow with a leading
+calculation protected the first required model. Tests used fixture observations
+and scripted transports. Concurrent future demand remains a projection and
+provider invoices were not tested.
+
+<a id="fix-0297"></a>
+
+## FIX-0297 — 2026-12-25 — Honor the debug switch before a managed SDK launch
+
+Status: implemented
+
+Related history includes [FIX-0288](#fix-0288).
+
+### Problem
+
+An explicit SDK user could still open a managed batch with the application
+scheduler switched off.
+
+### What was wrong
+
+The launcher enforced the switch at CLI and workspace startup. The public batch
+context manager created its own runtime without that check.
+
+### How it was fixed
+
+Check scheduler availability before a managed batch can create state. A
+disabled caller can still use the original direct APIs with an ordinary
+configuration.
+
+### Design principle enforced or reconstructed
+
+Select the mode before acquiring ownership. Preserve permissions and saved work
+when switching modes.
+
+### Verification
+
+The previously failing direct SDK guard and two wrong-runner tests passed. A
+managed-only profile must still be opened in managed mode.
+
+<a id="fix-0298"></a>
+
+## FIX-0298 — 2026-12-25 — Yield one-shot writers when only external evidence can help
+
+Status: implemented
+
+Related history includes [FIX-0275](#fix-0275), [FIX-0283](#fix-0283), [FIX-0293](#fix-0293).
+
+### Problem
+
+A second due chat could leave the one-shot workspace waiting for an uncertain
+operation. A scoped lost search could keep its last resident worker. A fixed
+CLI batch could occupy the sole writer while it needed an offline account
+update.
+
+### What was wrong
+
+The one-shot check recognized only a missing account observation. Scoped
+conflicts, retained resident workers and global dispatch holds also require
+reconciliation. The fixed CLI runner shared the live SDK wait.
+
+### How it was fixed
+
+Drain active and independently runnable work, including known timers, before
+yielding the writer. Share the ticket classification across one-shot hosts.
+Preserve queued blockers, submission evidence, clocks and dependencies. Let a
+trusted SDK host choose an early return. Keep ordinary live owners open for
+interventions.
+
+### Design principle enforced or reconstructed
+
+A host that needs offline evidence must let the operator supply it. Waiting for
+evidence never proves an operation stopped.
+
+### Verification
+
+Reproduced both workspace stalls and a fixed CLI watchdog. Fifteen checks
+passed across scoped and global holds, deadlines, known cooldowns, hard
+coordinator exit, scripted search loss and account refresh. The independent
+answer was reused exactly once after reopen.
+
+<a id="fix-0299"></a>
+
+## FIX-0299 — 2026-12-25 — Commit waiting-time clocks with the pause receipt
+
+Status: implemented
+
+Related history includes [FIX-0286](#fix-0286), [FIX-0295](#fix-0295).
+
+### Problem
+
+Five eligible seconds could become 130 when the owner stopped between saving a
+live pause and signalling its dispatcher. Steps scheduled to become ready
+during suspension also gained credit.
+
+### What was wrong
+
+The live driver updated a separate clock after committing the control. A paused
+graph with prior service could reopen without a driver or first-step admission
+clock.
+
+### How it was fixed
+
+Stage live and dormant unserved process clocks at the control boundary. The
+fixed batch writes them with the control receipt. The workspace keeps later
+step clocks inside the accepted turn and clears them for each successor.
+Restore the matching ticket and display frozen credit even while paused.
+
+### Design principle enforced or reconstructed
+
+Persist the facts needed to honor a control in the transaction that
+acknowledges it. A lost wake cannot change eligibility.
+
+### Verification
+
+Suppressed the dispatcher notification after durable pause for a mixed workflow
+and a document-backed workspace. Both failed before the change. Twenty-five
+focused checks passed afterward. The clock test covers the missed signal
+deterministically, separately from the hard-exit crash tests.
+
+<a id="fix-0300"></a>
+
+## FIX-0300 — 2026-12-25 — Keep requested finish times visible through admission
+
+Status: implemented
+
+Related history includes [FIX-0285](#fix-0285), [FIX-0292](#fix-0292).
+
+### Problem
+
+Applying a finish target showed only the start or a generic Timed label. After
+sending, a user could see the next wake time without seeing the requested
+finish. An old workspace footer claimed shared quotas were unavailable even on
+the managed monitor.
+
+### What was wrong
+
+The schedule dialog passed the complete request. The compact draft summary only
+read release_at, the pending message omitted target_at and the host caveat
+assumed direct execution.
+
+### How it was fixed
+
+Show the desired finish alone or together with the start and repeat count
+before submission. Retain it on the open reply. Keep direct wording in direct
+mode and distinguish configured quotas from possible outside consumption when
+managed.
+
+### Design principle enforced or reconstructed
+
+Keep the requested target distinct from a wake event, a projected finish and a
+hard expiry. Show it only where the user supplied it.
+
+### Verification
+
+A failing mobile browser assertion reproduced the omission. Both browser suites
+ran with 54 passed and two known expected failures. In an isolated workspace
+with a local model, a target without a start and a scheduled request both
+retained the desired time across Send. Subscription and metered roles were
+simulated.
+
+<a id="fix-0301"></a>
+
+## FIX-0301 — 2026-12-25 — Protect a scheduled call through its first route claim
+
+Status: implemented
+
+Related history includes [FIX-0296](#fix-0296), [FIX-0299](#fix-0299), [FIX-0300](#fix-0300).
+
+### Problem
+
+In a live three-account trial a Mid waiter took the protected subscription call
+at the exact second a scheduled High turn became due. The reminder still met
+its target but had to wait three minutes. A scheduled Top could lose the same
+race.
+
+### What was wrong
+
+The forecast ended at the calendar release. A quota timer can wake an existing
+ticket before the host activates the new graph. Aging can also put a routine
+ticket first after both have been presented.
+
+### How it was fixed
+
+Bridge the first host polls for up to one second, then use the actual waiting
+model ticket and its qualifications. Project demand only through the next 250
+ms review. Replace the forecast with the provisional ledger claim on selection,
+restoring it if OS residency must be deferred. Controls still invalidate demand
+and the original cutoff never changes.
+
+### Design principle enforced or reconstructed
+
+Protect declared quota through the handoff to a real claim without promising a
+device, extending authority or leaving a dependency in possession of quota
+indefinitely.
+
+### Verification
+
+Three focused red checks passed for High, Top, pause, revocation and phase
+timing. A deterministic workspace test woke the old waiter first and observed
+the scheduled answer then the older answer after reset. Both accounts in the
+field trial pointed to a single local model.
+
+<a id="fix-0302"></a>
+
+## FIX-0302 — 2026-12-25 — Separate quota review times from projected service
+
+Status: implemented
+
+Related history includes [FIX-0287](#fix-0287), [FIX-0292](#fix-0292), [FIX-0296](#fix-0296), [FIX-0300](#fix-0300), [FIX-0301](#fix-0301).
+
+### Problem
+
+Three competing requests all showed the same estimated start on a one-call
+rolling window. One route showed a calendar reset several days away next to a
+rolling limit which would regain its first call in minutes.
+
+### What was wrong
+
+The monitor copied the next event into the estimated start and recomputed fixed
+renewal from the display clock. It had no immutable evidence for partial
+rolling usage expiry.
+
+### How it was fixed
+
+Record decision-time facts about each rolling, fixed or calendar window
+including protection and the earliest credible expiring debit. Suppress
+uncertain rolling predictions. Show the next account check separately. Project
+the first 16 quota waits in service order with earlier hypothetical charges and
+single-lane occupancy, without granting an attempt or hiding likely misses.
+
+### Design principle enforced or reconstructed
+
+A time to recheck is distinct from a forecast. Reserve accounting and all
+projections must leave provider evidence unchanged.
+
+### Verification
+
+A red three-way rolling case now predicts successive windows and marks a target
+at risk. The offline mobile browser fixture distinguishes 0 of 1 available per
+three minutes from 397 of 400 monthly calls. Seven focused checks passed
+including stale, unsettled and partial usage. Future arrivals and multiple
+steps can still move these estimates.
+
+<a id="fix-0303"></a>
+
+## FIX-0303 — 2026-12-25 — Test shared run limits before and after usage settlement
+
+Status: implemented
+
+Related history includes [FIX-0296](#fix-0296), [FIX-0301](#fix-0301).
+
+### Problem
+
+A workload qualification that expected two failed OS effects timed out waiting
+for the second rejection while the first provider was deliberately blocked.
+
+### What was wrong
+
+Managed placement now waits outside the OS for an active reservation to settle
+when the remaining run allowance might fit the next request. The original
+direct test did not allow the first reply until the second request had failed.
+
+### How it was fixed
+
+Kept the original direct assertions and added a managed case checking the
+pending reason, absence of a premature process, actual settlement and both
+durable rejection reasons. No additional production behavior changed in this
+test repair.
+
+### Design principle enforced or reconstructed
+
+Preserve the direct regression while testing admission at the layer that owns
+it. A denied turn is not proof of an attempted effect.
+
+### Verification
+
+The managed check failed in the separate workload suite and in isolation. Both
+modes now pass, including after restart. The full workload qualification had 20
+passes with three existing test-report format warnings.
+
+<a id="fix-0304"></a>
+
+## FIX-0304 — 2026-12-25 — Reuse expiry arithmetic when projecting several waiting requests
+
+Status: implemented
+
+Related history includes [FIX-0302](#fix-0302).
+
+### Problem
+
+Projecting a busy rolling account ran for 32 ms with 1,000 past attempts and
+roughly 240 ms with 10,000 in an isolated CPU trial.
+
+### What was wrong
+
+Each projected start rebuilt a historical usage list, including the same
+inclusive provider observation, for every earlier contender and renewal.
+
+### How it was fixed
+
+Compute confirmed debit expiries and cumulative units once per account window
+within a planning pass. Merge the small number of projected charges on demand.
+Do not carry a projected balance over to a claim or provider send.
+
+### Design principle enforced or reconstructed
+
+Estimates can reuse immutable accounting evidence. Only the live OS can admit
+an attempt.
+
+### Verification
+
+Across 6,552 deterministic rolling, fixed and calendar cases the projected wake
+matched a full recount. With 256 waiting and 31 trials the 1,000 and 10,000
+medians fell to 3.24 and 11.97 ms. Timing excludes provider and persistence
+costs.
+
+<a id="fix-0305"></a>
+
+## FIX-0305 — 2026-12-25 — Distinguish cloud billing and time labels in the workspace
+
+Status: implemented
+
+Related history includes [FIX-0300](#fix-0300), [FIX-0302](#fix-0302).
+
+### Problem
+
+Two cloud choices had the same name even when one incurred usage charges. A
+paused request lost its scheduled time, completed summaries appeared to finish
+on submission, and one call's estimate resembled a whole workflow estimate.
+
+### What was wrong
+
+The legacy picker supplied only model and location. Summary text reused a
+single timestamp and generic estimate labels without explaining which milestone
+they measured.
+
+### How it was fixed
+
+Publish billing class in the scheduler catalog. Annotate named providers in the
+picker and surface metered potential on Auto. Show scheduled start while
+paused, label completed times and specify the step or call being estimated.
+
+### Design principle enforced or reconstructed
+
+Display information relevant to a spending decision before sending. Use the
+stored event time and distinguish per-call evidence from objective success.
+
+### Verification
+
+Reproduced duplicate labels in a live three-route workspace and a browser
+regression. The picker and existing workspace suite passed 55 checks with two
+expected failures. A fresh tab after server restart showed the distinct
+options, actual finish times and per-call labels. A separate queued revision
+test captured the exact prior answer and file after a quota wait and restart.
+
+<a id="fix-0306"></a>
+
+## FIX-0306 — 2026-12-25 — Resume manual policies after losing a lease or activation receipt
+
+Status: implemented
+
+Related history includes [FIX-0278](#fix-0278), [FIX-0279](#fix-0279), [FIX-0299](#fix-0299).
+
+### Problem
+
+A grant could lose its lease after admission but before the OS guard. The owner
+treated the untouched objective as failed. Waiting for a decision could hold
+the queue indefinitely. A timed manual wait was lost across reopen and an
+explicit policy with a false truth value could be silently replaced.
+
+### What was wrong
+
+The admission callback raised a generic runtime error. Liveness checks and the
+policy default did not distinguish lost authority from a program failure or a
+missing argument. Wait deadlines lived only in memory.
+
+### How it was fixed
+
+Treat expired leases and failed publication as unavailable. Recheck liveness at
+the final start guard. Requeue revoked, unsent work while active grants drain.
+Store the per-process not-before value atomically with its receipt and policy
+state. Supply a default policy only for None.
+
+### Design principle enforced or reconstructed
+
+Loss of policy ownership must never grant a new effect or manufacture an
+application result. Restore operator intent with the original deadlines and
+pins.
+
+### Verification
+
+Five initial failures reproduced on isolated host programs. The final port,
+policy and inbox run passed 46 cases including active siblings, a delayed guard
+check, a lost acknowledgement and a false-valued custom policy.
+
+<a id="fix-0307"></a>
+
+## FIX-0307 — 2026-12-25 — Present older Top contenders when provider access returns
+
+Status: implemented
+
+Related history includes [FIX-0286](#fix-0286), [FIX-0294](#fix-0294), [FIX-0301](#fix-0301).
+
+### Problem
+
+A previously deferred scheduled Top could lose the first grant at account
+recovery to a later promotion. Six older requests all ran behind the seventh in
+a single-worker trial.
+
+### What was wrong
+
+The workspace only prepared a blocked representative for pool or concurrency
+waits. An account observation or rolling reset could wake existing tickets
+before the calendar had presented the older contenders.
+
+### How it was fixed
+
+Stage the oldest Top heads per blocked pool and account up to actual worker and
+slot limits. Replenish on their first start even while earlier drivers collect
+results. A staged request can become claimed sooner, but the OS still controls
+quota and the physical send.
+
+### Design principle enforced or reconstructed
+
+Releasing a resource should admit the oldest eligible synchronous work,
+including after a restart.
+
+### Verification
+
+Both account-observation and rolling-window regressions initially inverted the
+order. A two-worker probe exposed a second inversion during replenishment. The
+final isolated policy, admission and resilience subset passed 44 cases. Two MCP
+cases were excluded in that subset.
+
+<a id="fix-0308"></a>
+
+## FIX-0308 — 2026-12-25 — Replace scheduled quota forecasts with actual and projected claims
+
+Status: implemented
+
+Related history includes [FIX-0287](#fix-0287), [FIX-0296](#fix-0296), [FIX-0301](#fix-0301), [FIX-0302](#fix-0302).
+
+### Problem
+
+A waiting High request could appear twice in the forecast. A provisional claim
+could leave its earlier forecast on an unused account. Both cases could cause
+premature metered dispatch. Conversely, two pinned peers waiting for successive
+resets could appear to fit in one.
+
+### What was wrong
+
+Projected charges, protected forecast entries and plan invalidation tracked
+different stages of one process. The cost decision and monitor simulated
+preceding waiters differently and compared single bindings instead of their
+shared account.
+
+### How it was fixed
+
+Exclude an already projected process before applying protection caps. Drop a
+claimed process from this pass’s forecast. Reuse the same fit calculation for
+predictions and costs, grouping demand constrained to the same account. Cache
+equivalent placements and continue from their most recent valid start.
+
+### Design principle enforced or reconstructed
+
+A forecast is advisory. Count a request once, preserve distinct siblings, and
+consider all accounts and windows before choosing a paid route.
+
+### Verification
+
+Seven initial red cases plus additional overlapping and deep-queue checks
+passed. A 256-ticket isolated trial with one call per minute correctly
+identified 128 flexible requests needing overflow with a 20-minute target.
+Distinct combinations beyond 16 placements remain approximate.
+
+<a id="fix-0309"></a>
+
+## FIX-0309 — 2026-12-25 — Index confirmed usage independently of unresolved operations
+
+Status: implemented
+
+Related history includes [FIX-0280](#fix-0280), [FIX-0282](#fix-0282), [FIX-0304](#fix-0304).
+
+### Problem
+
+Even after reusing projected expirations, every decision scanned 1,000
+previously confirmed attempts after two more calls. A 10,000-entry projected
+pass took roughly 12 ms.
+
+### What was wrong
+
+Usage, samples, failures and all quota windows were rebuilt from the entire
+handoff ledger at each decision, claim and transport check.
+
+### How it was fixed
+
+Rebuild derived indexes from retained receipts. Insert confirmed charges by
+start time and maintain token prefix sums. Fold health by finish time, track
+recent durations by binding and overlay every live claim and outstanding
+operation separately. Late outcomes repair the relevant indexes. The durable
+journal is unchanged.
+
+### Design principle enforced or reconstructed
+
+Accounting cannot become stale to meet latency goals. Only confirmed receipts
+can leave the live set. Always recheck physical limits before handoff.
+
+### Verification
+
+An isolated field-read regression failed at 1,012 objects and now passes below
+100. Compared 55,800 values with the prior full arithmetic, including
+out-of-order receipts, budgets and mixed quota windows. Corrected a
+fixed-window estimate label discrepancy before the final comparison. First warm
+10,000-entry projected median was 2.38 ms. Initial reconstruction still costs
+time. The routing and transport subset passed 99 cases.
+
+<a id="fix-0310"></a>
+
+## FIX-0310 — 2026-12-25 — Project contention after reset for distinct prompts and multiple slots
+
+Status: implemented
+
+Related history includes [FIX-0308](#fix-0308), [FIX-0309](#fix-0309).
+
+### Problem
+
+A subscription renewal could appear to cover more than its quota when prompt
+lengths or soft targets varied. A two-slot service also appeared able to start
+five calls at once.
+
+### What was wrong
+
+Forecast reuse compared complete wishes rather than the actual resource demand.
+A reset did not account for all simultaneous users of a multi-slot device or
+account.
+
+### How it was fixed
+
+Share a prior fit only for the same placement, timing, protected eligibility
+and charge shape. Include each active projection until every relevant window
+and slot has cleared. Count occupied intervals per account and pool and recheck
+quota at each new opening. Share only invariant exclusion evidence and
+materialize a durable attempt only at a real grant.
+
+### Design principle enforced or reconstructed
+
+A quota renewal affects a particular allowance. It cannot add physical
+capacity. A projection is not a grant.
+
+### Verification
+
+The three prompt variants and both contention cases failed before the fixes. At
+one, two and four calls per reset, distinct prompt sizes now share the same
+request limits. Two slots start five projected calls at 10, 10, 14, 14 and 18
+seconds. A 256-request mixed case dropped from 144 to about 16 ms of CPU per
+pass on this host. Deep heterogeneous queues remain estimates.
+
+<a id="fix-0311"></a>
+
+## FIX-0311 — 2026-12-25 — Recover indexes at startup and check changed keys between queue polls
+
+Status: implemented
+
+Related history includes [FIX-0309](#fix-0309), [FIX-0278](#fix-0278).
+
+### Problem
+
+A newly reopened coordinator could spend almost half a second rebuilding a
+usage index in its first placement. The queue poll itself reread 10,000
+completed operations even for a blocked request.
+
+### What was wrong
+
+Deferred initialization and full-journal scans moved recovery work onto each
+scheduling path. Batch and workspace state have different ownership markers.
+
+### How it was fixed
+
+During startup rebuild the confirmed usage index and check every unresolved
+handoff. On the built-in coordinator connection track new or updated effect,
+call and control row names in temporary storage. Read their current states.
+Fall back to full checks on a hold, external write or unavailable index. The
+existing kernel guard always reads authoritative evidence. Workspace owners
+require a current process activation while the dispatcher is installed, without
+converting the shared state to a batch.
+
+### Design principle enforced or reconstructed
+
+Recovery hints must roll back with the changes they describe. They cannot grant
+authority or free uncertain resources. Keep removable policy out of the
+persistent schema.
+
+### Verification
+
+The synthetic warm poll over 10,000 completed effects fell from about 34 ms to
+0.11 ms median. The first poll after bulk additions can still take tens of
+milliseconds. Restoring 10,000 attempts took about 534 ms at startup. Checks
+cover rollbacks in either direction, a second connection, rebuilding, the OS
+guard and managed workspace admission. The focused groups passed 89 and 80
+tests respectively with overlap.
+
+<a id="fix-0312"></a>
+
+## FIX-0312 — 2026-12-25 — Wait for a credible prepaid release before buying overflow service
+
+Status: implemented
+
+Related history includes [FIX-0308](#fix-0308), [FIX-0310](#fix-0310).
+
+### Problem
+
+An ordinary request used a paid alternative while a live driver was about to
+release a free slot. Several requests with a common alternative could all plan
+to use the same future unit.
+
+### What was wrong
+
+The first planner excluded every currently busy route from cost projections. It
+treated paid overflow as an additional free alternative when counting earlier
+competitors.
+
+### How it was fixed
+
+Include estimated end times only for active claims with live owners. Ignore
+overruns as release evidence. Charge each handoff once. Re-evaluate all windows
+and shared slots for a later start. Account for earlier requests that can meet
+their own target only by waiting on this unmetered account or using a paid
+provider. Leave timely overflow available when a target or cutoff does not fit.
+
+### Design principle enforced or reconstructed
+
+A forecast can justify waiting. It cannot release a physical claim. Use
+spending authority only subject to the original restrictions and time windows.
+
+### Verification
+
+Seven failures reproduced. All twelve focused projections and 120 routing tests
+passed. Two independent scripted HTTP peers received two free calls and one
+urgent paid call in the expected order. All four loopback transport tests
+passed. This measured simulated cost and scripted service time. No external
+account was charged.
+
+<a id="fix-0313"></a>
+
+## FIX-0313 — 2026-12-25 — Plan prepaid starts across shared accounts, hosts and workers
+
+Status: implemented
+
+Related history includes [FIX-0310](#fix-0310), [FIX-0312](#fix-0312).
+
+### Problem
+
+Two accounts could each promise a request the same device. Two devices could
+promise service with only one worker. A late paid route could win even if the
+prepaid answer would finish earlier.
+
+### What was wrong
+
+Projection booked waits per account without a joint timeline for co-resident
+work. A free route lacking a credible release could dilute another request’s
+demand. Immediate paid service could win solely because another candidate
+missed its target.
+
+### How it was fixed
+
+Place earlier waiters on a common timeline in service order. Track occupied
+pools, accounts and workers, the exclusive probe for a stale account and
+original restrictions. Prefer an affordable timely route, then compare credible
+completion times when all options are late. Expose the account check and the
+estimated start separately.
+
+### Design principle enforced or reconstructed
+
+Only a feasible alternative relieves contention. Simulate grants against the
+same resource limits that must hold at actual admission.
+
+### Verification
+
+Six shared-capacity failures preceded 19 focused passes. Four late-route
+failures preceded five passes. Three worker or cooldown regressions preceded
+six passes. The larger related group passed 154 tests. A separate seeded probe
+covered 7,200 occupancy cases and 3,024 hold and deadline combinations. These
+use synthetic service times.
+
+<a id="fix-0314"></a>
+
+## FIX-0314 — 2026-12-25 — Recover polling after temporary schema loss and fail closed on interrupted activation
+
+Status: implemented
+
+Related history includes [FIX-0311](#fix-0311).
+
+### Problem
+
+An interrupted opening could leave a workspace without its activation guard. A
+dropped connection-local trigger could hide a new hold, and a surviving trigger
+could reference a missing table.
+
+### What was wrong
+
+The polling shortcut checked for dirty keys without first confirming that the
+hint-producing schema still existed. An early workspace open error could
+interrupt guard installation.
+
+### How it was fixed
+
+Compare the temporary schema revision at each check and abandon the hints on a
+mismatch. Remove surviving temporary objects before returning to full checks.
+Install the workspace start guard even if opening the kernel fails before the
+dispatcher can attach.
+
+### Design principle enforced or reconstructed
+
+An optimization is disposable. Actual authority remains in the journal and the
+OS must verify the current activation.
+
+### Verification
+
+Three temporary-schema and two startup failures were reproduced. Twenty focused
+tests passed. An independent probe used 2,000 changes and 400 savepoint
+outcomes. Five process exits during direct-to-managed handover left two
+uncertain calls without resubmission and recovered three answers using two
+calls each. Polling cannot cover arbitrary external schema edits between
+checks.
+
+<a id="fix-0315"></a>
+
+## FIX-0315 — 2026-12-25 — Retain short service gaps and earlier renewals in deep queues
+
+Status: implemented
+
+Related history includes [FIX-0310](#fix-0310), [FIX-0313](#fix-0313).
+
+### Problem
+
+A 256-item queue with different prompt sizes took about 727 ms of CPU time to
+project. Delaying a long call past a reservation did not prove that a shorter
+successor could not fit before it.
+
+### What was wrong
+
+Earlier reuse keyed on call duration. A naive bound on the next start missed
+gaps and a second bound could skip the expiry of a scheduled debit ahead of an
+ordinary quota renewal.
+
+### How it was fixed
+
+Reuse only the interval already ruled out for later calls, leaving a gap before
+an intervening start available to shorter calls. Check the end of temporary
+protection as well as the next account renewal.
+
+### Design principle enforced or reconstructed
+
+Reusing a projected decision requires a lower bound that is valid for the next
+request. Test against a full calculation as well as individual examples.
+
+### Verification
+
+A 100-item regression hit 5,150 checks. Seven targeted checks passed after the
+change. The mixed 256-item fixture then took a median 18.627 ms with 128
+expected overflow choices. A seeded differential case exposed an expected
+second 78 wake incorrectly delayed to 118. After fixing that case, the
+10,000-queue comparison matched 199,049 decisions and 87,367 projected slots,
+including reversed lookups. These are local CPU measurements.
+
+<a id="fix-0316"></a>
+
+## FIX-0316 — 2026-12-25 — Keep projected renewals and route pressure independent of lookup order
+
+Status: implemented
+
+Related history includes [FIX-0313](#fix-0313), [FIX-0315](#fix-0315).
+
+### Problem
+
+Some future debits appeared to expire before the account could serve the job. A
+flexible waiter competing with a pinned neighbor could be predicted on a
+different route when inspected out of order.
+
+### What was wrong
+
+Projections charged at scheduled release even during a longer cooldown or
+competing window. The first pass did not use all the same candidate rankings as
+final selection. A distant reservation on a different account also defeated
+reuse for unrelated placements.
+
+### How it was fixed
+
+Shift forecast debits to the first credible grant across the account’s windows
+and drop a projection past its cutoff. Reuse immutable candidate ranks in
+forward service order. Locate intervening starts with a binary search when
+bounding a later placement.
+
+### Design principle enforced or reconstructed
+
+Inspecting a queue must leave the forecast independent of which row is viewed
+first. An impossible grant cannot consume an advisory unit.
+
+### Verification
+
+Two failures in a 423-test run expanded to five with cooldown and multi-window
+cases. All eight focused tests passed. Three route-pressure failures preceded
+eleven passes and 138 routing passes. The extra-account 100-item case
+originally needed 5,150 checks. Six focused checks passed, and the 128-item
+projection fell from roughly 193–229 ms to 16–17 ms locally. A further 12,000
+synthetic queues matched full recomputation and reversed lookups on 241,285
+decisions and 106,078 slots.
+
+<a id="fix-0317"></a>
+
+## FIX-0317 — 2026-12-25 — Separate pending Top requests and explain follow-up delays
+
+Status: implemented
+
+Related history includes [FIX-0289](#fix-0289), [FIX-0290](#fix-0290), [FIX-0292](#fix-0292), [FIX-0305](#fix-0305).
+
+### Problem
+
+A second promotion could be ignored while an earlier control was still in
+transit. In a live queue, a dependent turn appeared to be missing minutes of
+waiting. Testers also expected files from a previous exchange to remain
+attached.
+
+### What was wrong
+
+One pending flag serialized unrelated actions. Step wait starts when a step
+becomes ready, so it excludes the earlier answer. The composer did not explain
+what carrying context included.
+
+### How it was fixed
+
+Allow independent control requests. Send each Top intent and use the latest
+action for feedback. Preserve confirmation of the original Send. Show the
+pending reply interval separately and distinguish the last route decision from
+current delay. Explain that files need reattaching. Name the independent action
+Separate chat.
+
+### Design principle enforced or reconstructed
+
+Report user-visible waiting intervals with their actual boundaries. Keep
+promotion tied to an accepted chat even when acknowledgments overlap.
+
+### Verification
+
+Four delayed JavaScript controls and two Chromium cases reproduced a lost
+second promotion. The repeated command and handover checks passed, along with
+eight browser checks, five context checks and four dependency cases. In three
+real user scenarios all three Top questions were answered correctly in 8–29
+seconds. Two of the three file revisions needed correction for answer quality.
+
+<a id="fix-0318"></a>
+
+## FIX-0318 — 2026-12-25 — Isolate accepted workspace data and inherit prior restrictions
+
+Status: implemented
+
+Related history includes [FIX-0285](#fix-0285), [FIX-0292](#fix-0292), [FIX-0317](#fix-0317).
+
+### Problem
+
+A caller reusing its document or workspace mapping could silently change
+scheduled work. Mutating a returned chat object could change a model selection.
+A follow-up on a restricted custom reply could be routed to a project-only
+provider. A workspace could still be present on a public-search request.
+
+### What was wrong
+
+Mutable nested data crossed the acceptance and response boundaries. The route
+label accounted for the new request without the restrictions of the prior
+input, artifact or workspace.
+
+### How it was fixed
+
+Detach documents, workspace pins, returned managed views and accepted results.
+Verify a previous reply against the host scope, retained artifact and bytes
+before delivery. Combine the relevant classifications for preview, readiness
+and routing. Reject public search with a workspace and clear the draft option
+on selection.
+
+### Design principle enforced or reconstructed
+
+Deferred execution must consume the accepted data and preserve its
+restrictions. A view must not give its reader mutable access to the queue.
+
+### Verification
+
+Reproduced two chats reading the same changed text, two workspace pins reading
+the newer revision, modified returned model data, and a restricted answer
+passed to a simulated project-only destination. A 29-test group and a 19-test
+group passed with overlap. Checks include malformed, missing and foreign
+artifacts, same filenames across restart and separate public and private
+scripted transports. Three additional workspace classification checks and one
+Chromium public-search case passed. All probes used synthetic data.
+
+<a id="fix-0319"></a>
+
+## FIX-0319 — 2026-12-25 — Publish batch progress together and detach live receipts
+
+Status: implemented
+
+Related history includes [FIX-0295](#fix-0295), [FIX-0299](#fix-0299), [FIX-0318](#fix-0318).
+
+### Problem
+
+A reader could see only part of a progress update. Position-only changes added
+dozens of synchronous commits under load. Editing a returned dependency list
+could also change the accepted work.
+
+### What was wrong
+
+Each observation wrote a separate transaction and live SDK responses shared
+nested objects with the in-memory owner.
+
+### How it was fixed
+
+Publish changed process observations in one synchronous transaction per poll,
+preserving individual events and updating the live view only after commit. Deep
+copy nested receipt fields. Claims, controls and completion retain distinct
+commits.
+
+### Design principle enforced or reconstructed
+
+An observer receives a coherent view without the ability to change accepted
+work. Keep persistence settings and safety-critical commit boundaries intact.
+
+### Verification
+
+Three regressions failed before the change and passed afterward, including
+failure during the second write with an independent reader. The wider group
+passed 57 checks. With four scripted routes, observed throughput changed from
+2.63 to 2.95 completions per second in successive short trials. No two-second
+Top target was met at this stage. The timing includes variable local disk
+latency.
+
+<a id="fix-0320"></a>
+
+## FIX-0320 — 2026-12-25 — Let a Top graph present its next step or publish its result
+
+Status: implemented
+
+Related history includes [FIX-0294](#fix-0294), [FIX-0307](#fix-0307), [FIX-0319](#fix-0319).
+
+### Problem
+
+A lower-priority step could consume an available worker as an already claimed
+Top turn was preparing its first model request. Synchronous setup for other
+calls could delay publication after a Top reply.
+
+### What was wrong
+
+Policy sees only presented tickets. Callback work between an application claim
+and its first ticket and between a completed model call and its durable result
+did not have an opportunity to run. A timer started while all workers were
+occupied could expire before the first contested grant.
+
+### How it was fixed
+
+On the default policy, offer a Top callback up to 50 ms beginning when an
+ordinary grant could take a worker. End the wait on the next ticket, removal,
+cancellation, pause or timeout. Keep other ready Top work eligible. Do not hold
+a worker or provider reservation. Preserve the original send cutoff.
+
+### Design principle enforced or reconstructed
+
+Make a safe return to the caller part of responsiveness. Bound the delay even
+if an adapter never yields its next step.
+
+### Verification
+
+Two graph-boundary regressions and a second loaded timing case reproduced. All
+eight focused checks passed. Six contended trials gave all 24 Top requests the
+next slot and published seven within two seconds. Eight isolated trials gave
+all 32 Top requests the next slot, with 19 on time and all 96 routine targets
+met. Median decision time was 0.95 ms in the isolated trials. Scripted
+transports and local journals cannot guarantee provider or end-to-end latency.
+
+<a id="fix-0321"></a>
+
+## FIX-0321 — 2026-12-25 — Rotate peers when a completed step releases parallel branches
+
+Status: implemented
+
+Related history includes [FIX-0294](#fix-0294).
+
+### Problem
+
+A workflow arriving alongside another thread shared two workers fairly until a
+preceding seed step released a fork. Both first grants then went to branches
+from one submission.
+
+### What was wrong
+
+Every new branch appeared to be the sequential continuation of the seed. All
+siblings received the same completion bonus before rotation grouped the
+candidates.
+
+### How it was fixed
+
+Count ready branches by agent and original sequence. Apply the sequential bonus
+only to a single continuation. Reuse each score when ordering and rotating the
+resulting tiers. Keep Top in its own FCFS order.
+
+### Design principle enforced or reconstructed
+
+A fork must not multiply a sequential credit. Give independent agents and each
+agent’s threads the opportunity to progress.
+
+### Verification
+
+Three regressions failed before the fix. Twenty-six focused cases passed,
+including pause and handover. A six-branch seeded fork received one of the
+first two grants alongside an eligible peer for both the same and a different
+agent. A 7,200-grant simulation with 360 Top offers gave each of 21 recurring
+threads at least 18 turns. Sustained Top saturation remains an exception.
+
+<a id="fix-0322"></a>
+
+## FIX-0322 — 2026-12-25 — Choose a permitted OS process role for pure calculations
+
+Status: implemented
+
+Related history includes [FIX-0291](#fix-0291), [FIX-0321](#fix-0321).
+
+### Problem
+
+A cloud-only placement policy allowed a model call but rejected its pure join
+when the first configured role was local. A later correction of an alias-only
+program also failed.
+
+### What was wrong
+
+Process registration unconditionally chose the first role. The original config
+used for new submissions did not include aliases installed at kernel startup.
+
+### How it was fixed
+
+Select the first valid configured or generated role allowed by the OS
+destination and location policy. Reject new unregistrable host steps at
+validation. Preserve existing process specifications. Local calculation does
+not require provider quota or a new inference call.
+
+### Design principle enforced or reconstructed
+
+The OS still verifies placement at registration. A calculation should neither
+spend inference budget nor depend on the accidental order of incompatible role
+names.
+
+### Verification
+
+Five of six new cases initially failed. The focused workflow tests passed,
+followed by 23 tests covering the cloud-only policy in both orders, invalid
+role names, zero allowance, a generated route alias, correction, live addition
+and reopen. All providers were scripted.
+
+<a id="fix-0323"></a>
+
+## FIX-0323 — 2026-12-25 — Propagate known prerequisite classifications before batch dispatch
+
+Status: implemented
+
+Related history includes [FIX-0318](#fix-0318), [FIX-0322](#fix-0322).
+
+### Problem
+
+Preview proposed a project-only model for a child of a restricted prerequisite.
+A narrower forecast could also protect the wrong account. Applying a stricter
+check on reopen could strand unrelated work.
+
+### What was wrong
+
+Dependency artifacts were correctly reclassified at execution but the planner
+saw only the child declaration. Previously accepted receipts could predate this
+extra validation.
+
+### How it was fixed
+
+Propagate minimum classifications in dependency order, including through pure
+computations. Apply them to route qualification, live additions, corrections
+and scheduled forecasts. Rebuild added rows in acceptance order. After
+validating the exact launch pin, keep previously accepted identities when
+updated dependency preflight would reject a route. Require current
+authorization at every new dispatch.
+
+### Design principle enforced or reconstructed
+
+Use the strongest known restrictions early and recheck actual artifacts late.
+Retaining an accepted identity cannot confer a route grant.
+
+### Verification
+
+Preview initially accepted an incompatible pinned child and its join. The
+corrected test covers repeated rows, a forward reference, a live addition, a
+correction and a reopen. An earlier-policy fixture then reproduced an entire
+batch refusing to reopen. Three targeted cases passed after compatibility
+handling. Across two reopens the incompatible model made zero calls and the
+independent row received exactly one reply.
+
+<a id="fix-0324"></a>
+
+## FIX-0324 — 2026-12-25 — Limit setup latency in large batches without hiding eligible work
+
+Status: implemented
+
+Related history includes [FIX-0316](#fix-0316), [FIX-0320](#fix-0320), [FIX-0321](#fix-0321).
+
+### Problem
+
+Starting all graph drivers at once blocked an interactive admission callback
+for 6.28 seconds at 128 rows. A simple fixed cap let an unready step or an
+occupied provider obscure an older eligible Top. An agent joining four parallel
+workflows received grant 14 of 21.
+
+### What was wrong
+
+Driver construction ran before process selection. A count of active drivers
+could not express step release times, agent service, a compute-first workflow,
+or the number of older requests that could fill the next workers. Time spent
+waiting for setup was lost.
+
+### How it was fixed
+
+Compare the first eligible roots with already presented steps, projecting the
+active agents' turns. Limit each wave and allow additional candidates for the
+next winners and independent paths. Keep unclaimed work editable. Publish
+deferred eligibility with progress and commit pause clocks with control
+receipts. An alternate policy sees all presented steps.
+
+### Design principle enforced or reconstructed
+
+Optimize startup without making driver construction the final arbiter of grant
+order or resource ownership. The OS and router still check each real ticket.
+
+### Verification
+
+Reproduced eager setup, late service, reversed promotions, step-window
+ordering, hidden step targets and multi-worker inversion. The focused batch and
+recovery run passed 26 checks. The 128-row scripted live callback took 183 ms
+beyond its planned wake after the change. Two pauses around a future release
+earned exactly five seconds and a rolled-back poll launched nothing. Times
+depend on local storage. No provider was benchmarked here.
+
+<a id="fix-0325"></a>
+
+## FIX-0325 — 2026-12-25 — Honor earlier Top starts across promotion and recovery
+
+Status: implemented
+
+Related history includes [FIX-0320](#fix-0320), [FIX-0324](#fix-0324).
+
+### Problem
+
+An available account could serve a later promotion while the earlier Top had no
+driver. After a process exit, an already paid model's blocked route could also
+delay a workflow whose next operation was a local calculation.
+
+### What was wrong
+
+Initial phase hints were reused after a claim. A batch poll could run after
+dispatch, and setup on disk could outlast the group timer. The callback window
+only recognized competition from lower tiers.
+
+### How it was fixed
+
+Reopen claimed rows from their journaled state. Signal ready Top submissions
+and promotions immediately. Give an earlier Top start a bounded callback
+against younger Top requests at the point of competition. A returning result
+still yields to any ready Top. Preserve cutoffs, idle workers for independent
+ready work after the window, and immediate cancellation.
+
+### Design principle enforced or reconstructed
+
+A saved commitment and its arrival order survive ownership changes. A committed
+reply remains sufficient to continue even if the original destination becomes
+unavailable.
+
+### Verification
+
+A real child exited without cleanup after saving the first reply. Disk-backed
+recovery first served the later request. With the fix two reopens served both
+tasks in order and observed one loopback call in total. Simultaneous promotions
+and account refresh first reversed service. All 24 checks across six repeated
+runs passed, including immediate and held release. A stalled driver can still
+miss its bounded preparation opportunity.
+
+<a id="fix-0326"></a>
+
+## FIX-0326 — 2026-12-25 — Clarify scheduled starts and running steps without a forecast
+
+Status: implemented
+
+Related history includes [FIX-0302](#fix-0302), [FIX-0305](#fix-0305), [FIX-0317](#fix-0317).
+
+### Problem
+
+A broadcast producer needed a reply by airtime. The reminder could start at
+airtime and still meet a later target. Monitoring repeated the scheduled label
+and a film festival operator lost the displayed estimate during a long model
+call.
+
+### What was wrong
+
+The time fields alone did not explain the preparation interval. The heading
+reused a status and date label. The view treated a suppressed prediction like
+an empty field even during active work.
+
+### How it was fixed
+
+Explain the earliest possible start and the need for lead time in the schedule
+dialog. Show the scheduled heading once. Show a running indicator in place of
+an unknown finish time while active and remove it on completion.
+
+### Design principle enforced or reconstructed
+
+A start is permission to begin. A desired finish is a soft target. Show when an
+estimate is no longer available without inventing a time or suggesting a retry.
+
+### Verification
+
+Reproduced the duplicate word and missing guidance in Chromium. Checked a
+refreshed live workspace with three scheduled tasks and verified the dialog. A
+controlled clock change reproduced the missing overrun label. Chromium then
+passed the timing transition through completion with one actual handoff.
+
+<a id="fix-0327"></a>
+
+## FIX-0327 — 2026-12-25 — Commit one preparation pass before starting batch drivers
+
+Status: implemented
+
+Related history includes [FIX-0319](#fix-0319), [FIX-0324](#fix-0324), [FIX-0325](#fix-0325).
+
+### Problem
+
+Failure on the second claim left a driver for the first row. A failed
+observation poll left the dispatcher available while its SDK context remained
+open.
+
+### What was wrong
+
+Each driver could start as soon as its individual claim committed. An exception
+stopped the batch loop without withdrawing its existing queue of grants.
+
+### How it was fixed
+
+Group claims with the poll observations, keep per-row journal events and
+publish the new rows in memory after commit. A failed owner closes admission
+and withdraws future grants before returning the exception. Already running
+drivers can still collect their replies.
+
+### Design principle enforced or reconstructed
+
+An interrupted launch pass must not orphan active drivers. Only a committed
+claim may start work. Closing the host, releasing physical resources and
+accepting an answer are distinct transitions.
+
+### Verification
+
+Two failing fault injections passed after the change. Interrupting the second
+claim preserved three unclaimed rows with no driver. A later progress failure
+drained one running calculation, queued its peer and ran that peer once after
+reopen. The batch, inbox, workflow and port suites passed 113 checks together.
+
+<a id="fix-0328"></a>
+
+## FIX-0328 — 2026-12-25 — Preserve published answers and expose batch cleanup failures
+
+Status: implemented
+
+Related history includes [FIX-0295](#fix-0295), [FIX-0319](#fix-0319), [FIX-0327](#fix-0327).
+
+### Problem
+
+An interrupted final write could overwrite a completed result with a failure.
+Batch wait could also report success with an invocation cleanup still running.
+
+### What was wrong
+
+The application exception handler also caught errors publishing a successful
+result. The last registered objective left the loop before its cleanup
+finished.
+
+### How it was fixed
+
+Handle publication separately. Report the first driver or journal fault through
+the batch owner, keep existing receipts and wait for cleanup of the last
+drivers. Serve committed answers as soon as their own writes finish.
+
+### Design principle enforced or reconstructed
+
+A failed acknowledgement does not revoke a confirmed result. Replay needs
+durable evidence and must never manufacture replacement credit.
+
+### Verification
+
+Interrupted both sides of a terminal write with a one-call budget. Each
+recovered the result through two reopens and sent one model request in total. A
+forced cleanup error reached wait while the saved answer was already readable.
+A reopen returned the same answer without running the program again.
+
+<a id="fix-0329"></a>
+
+## FIX-0329 — 2026-12-25 — Fence waiting grants and unsent calls when a coordinator stops
+
+Status: implemented
+
+Related history includes [FIX-0278](#fix-0278), [FIX-0282](#fix-0282), [FIX-0314](#fix-0314), [FIX-0327](#fix-0327).
+
+### Problem
+
+An account update could start a waiting chat after a fatal workspace journal
+error. Model retries and a tool call following discovery could still cross the
+provider boundary after controller failure.
+
+### What was wrong
+
+The workspace admission loop had stopped. Prepared tickets, the broker and
+retry machinery could progress on their own wakeups.
+
+### How it was fixed
+
+Propagate the host error to its dispatcher. Consult controller availability
+before a model handoff and before a fresh capability call. Keep the existing
+delivery, session cleanup and hold checks for a call already made.
+
+### Design principle enforced or reconstructed
+
+A failed controller cannot authorize a new transfer. A transfer made under a
+previous grant still needs settlement.
+
+### Verification
+
+A scripted account refresh reproduced fresh calls after errors during admission
+and result publication. After the repair each chat sent once across reopen. A
+temporary failure, a truncated response and an interrupted tool discovery no
+longer produced a new handoff. Success controls kept their original model and
+tool replies. These are simulated transports.
+
+<a id="fix-0330"></a>
+
+## FIX-0330 — 2026-12-25 — Honor a second interrupt during standalone workspace drain
+
+Status: implemented
+
+Related history includes [FIX-0275](#fix-0275), [FIX-0293](#fix-0293), [FIX-0298](#fix-0298).
+
+### Problem
+
+Repeated Ctrl+C did not interrupt a long-running headless call. The server and
+standalone runner behaved differently at shutdown.
+
+### What was wrong
+
+Both signals only set the same stop event, even after the service loop had
+already moved to its blocking close.
+
+### How it was fixed
+
+The runner remembers a second interrupt, stops queue promotion before
+cancelling and requests force_stop only once. Restore the previous signal
+handlers and tolerate a coordinator that already closed during the request.
+
+### Design principle enforced or reconstructed
+
+An operator may stop the driver. The kernel still owns any unconfirmed physical
+operation. Multiple interrupts must not interrupt the recording of a hold.
+
+### Verification
+
+An isolated runner with two actual interrupts originally required an
+independent watchdog. The retest initiated one force request and preserved a
+single interrupted operation for reconciliation. Scripted runner tests exercise
+both modes, graceful and forced exit, repeated signals and early or late
+delivery. No service was installed.
+
+<a id="fix-0331"></a>
+
+## FIX-0331 — 2026-12-25 — Allow independent calculations and models past a blocked tool pool
+
+Status: implemented
+
+Related history includes [FIX-0283](#fix-0283), [FIX-0286](#fix-0286), [FIX-0324](#fix-0324).
+
+### Problem
+
+A parked reader and tickets behind its occupied pool could conceal a runnable
+model or calculation on a free worker. The independent call could expire before
+it was offered to the scheduler.
+
+### What was wrong
+
+The calendar counted all outstanding graphs against its setup limit. Batch
+preparation treated a waiting tool as another local calculation.
+
+### How it was fixed
+
+Recognize the parked reader and tool waiters when admitting a bounded number of
+independent workspace turns. Keep the search wave bounded. In a batch, track
+the specific pool separately from a host step or model route. Preserve the OS
+checks for residency and a returning reader.
+
+### Design principle enforced or reconstructed
+
+A broker permit and a worker are separate resources. An independent ready step
+can use a free worker only until an eligible checkpoint releases it.
+
+### Verification
+
+A held scripted peer reproduced the missed start in the calendar. The separate
+batch test failed for a host calculation and passed for an independent model.
+Both now run before the first tool release. Four lookups complete and the
+workers return. An interrupted read with retained ownership and an independent
+worker is covered separately. The admission, parking, runner and calendar files
+passed 72 checks.
+
+<a id="fix-0332"></a>
+
+## FIX-0332 — 2026-12-25 — Account for real slot openings and overlapping forecast reservations
+
+Status: implemented
+
+Related history includes [FIX-0308](#fix-0308), [FIX-0313](#fix-0313), [FIX-0316](#fix-0316).
+
+### Problem
+
+An impossible scheduled token charge could displace an affordable smaller
+request onto metered service. A prepared ticket could protect two accounts
+after placement. A forecast could age out a rolling debit before the worker or
+account was free.
+
+### What was wrong
+
+The accounting view lacked a lower bound on credible start for a subset of
+protected tasks. Projections considered earlier debit ownership only on the
+current account. Lowering concurrency while calls were in flight could require
+more than one release.
+
+### How it was fixed
+
+For token windows, use settled evidence to rule out a larger debit that cannot
+start in its window. Retain a feasible alias. In projections, account for the
+earliest credible worker, account and device openings. Retire only the prepared
+step on alternative accounts when its projected grant occurs. Recheck quota at
+that point and at physical handoff.
+
+### Design principle enforced or reconstructed
+
+Projections can guide a decision to wait or pay. A forecast cannot spend quota,
+release an in-flight slot or override a protected sibling.
+
+### Verification
+
+All 147 routing and validation checks passed, including 12 cases with weekly or
+monthly limits, partial use, rolling charges and reduced concurrency. Scripted
+model handoffs stayed on the eligible prepaid alias. Across 15,000 mixed
+synthetic queues, the indexed implementation matched full placement recount and
+reversed lookups for 300,665 decisions and 41,511 projected calls. No live
+subscription or metered service was used.
+
+<a id="fix-0333"></a>
+
+## FIX-0333 — 2026-12-25 — Limit competing setup during Top reply publication by remaining slack
+
+Status: implemented
+
+Related history includes [FIX-0320](#fix-0320), [FIX-0326](#fix-0326).
+
+### Problem
+
+An ordinary step could begin costly synchronous setup while a just-returned Top
+reply was still being saved. Extending the delay for every step could in turn
+cause a short competing objective to miss its own target.
+
+### What was wrong
+
+The 50 ms bound covered both initial preparation and journaling a reply, even
+when several Top calls returned together. Time to deliver a reply could include
+the next request’s synchronous setup.
+
+### How it was fixed
+
+Keep 50 ms for startup. Allow a returning Top reply up to 160 ms against
+ordinary requests with room for their estimated service. Measure both bounds
+from the original contention, keep the shorter one when the current step is
+tight and never delay a ready Top for a returning reply. Preserve send guards
+and release on graph progress.
+
+### Design principle enforced or reconstructed
+
+Protect delivery of the result as well as dispatch. Keep the opportunity to
+publish bounded, especially if an adapter stalls or another step has a time
+target.
+
+### Verification
+
+Two regression cases failed before repair and 15 focused cases passed
+afterward. In eight four-provider scripted trials before and after, 16 then 24
+of 32 Top receipts met a two-second soft target. All 96 routine receipts met
+their targets both times. With a deliberately stalled publisher and a 120 ms
+competing target, all six peers finished on time and all six missed with an
+unconditional extension. These are local timing observations, not deadline
+guarantees.
+
+<a id="fix-0334"></a>
+
+## FIX-0334 — 2026-12-25 — Keep the selected priority and series cancellation scope visible in chat
+
+Status: implemented
+
+Related history includes [FIX-0326](#fix-0326).
+
+### Problem
+
+An automatic turn could appear as Mid in chat and then change to Low while the
+user's selection still said Auto. A series withdrawn before the first
+occurrence kept a transcript showing occurrence 1 of 2 without saying what
+happened to the second.
+
+### What was wrong
+
+The chat badge displayed only the level computed by the policy. The series
+transcript showed an occurrence count and omitted the saved decision to stop
+future occurrences.
+
+### How it was fixed
+
+Show both Auto and its effective level in one badge. For an early cancelled
+occurrence, show whether the action affected the current occurrence alone or
+cancelled the series. Use the stored disposition in chat and monitoring so the
+answer survives a refresh.
+
+### Design principle enforced or reconstructed
+
+Use explicit selection and action scope when the displayed outcome could have
+more than one meaning. Retain the original count.
+
+### Verification
+
+Three independent desk reviewers noticed both ambiguities. Two Chromium checks
+failed on the old labels. They and a third case distinguishing a single
+withdrawal from the whole series passed after repair. Browser reload confirmed
+Auto → Low and Series cancelled on existing turns. Two early withdrawals
+retained zero calls past their first planned start.
+
+<a id="fix-0335"></a>
+
+## FIX-0335 — 2026-12-25 — Support recurring shift intervals and preview later starts
+
+Status: implemented
+
+Related history includes [FIX-0284](#fix-0284), [FIX-0326](#fix-0326), [FIX-0334](#fix-0334).
+
+### Problem
+
+A release coordinator could schedule a daily reminder but could not cover
+consecutive eight-hour shifts without submitting separate series. A preview
+with one hour of wall time could look like an expiry before the second shift.
+
+### What was wrong
+
+Calendar rules advanced dates in a named time zone and offered no fixed elapsed
+duration. The preview displayed one expiry and omitted subsequent starts.
+
+### How it was fixed
+
+Add a bounded custom interval in hours or minutes, stored as 1 to 1,440 whole
+minutes, to workspace schedules. Use elapsed UTC time between planned starts
+and integer division for catch-up. Keep wall-time calendar rules for Daily and
+longer repeats. Preview the current occurrence and following and final starts
+using the same logic as activation. Preserve count, files and relative limits.
+
+### Design principle enforced or reconstructed
+
+An interval and a local calendar rule have different clock semantics. State
+both clearly. Preview, recovery and steady-state delivery must agree.
+
+### Verification
+
+Eight new clock-change cases failed before implementation. The 56 calendar
+checks passed and a wider run passed 167 checks. Four additional preview cases
+reproduced the missing starts and passed after repair. Live browser checks
+confirmed an eight-hour plan, pause and cancellation on reload, plus correct
+catch-up and an unchanged next start for a shorter plan. No overnight delivery
+was assumed.
+
+<a id="fix-0336"></a>
+
+## FIX-0336 — 2026-12-25 — Order equal-time account observations and new usage by receipt revision
+
+Status: implemented
+
+Related history includes [FIX-0280](#fix-0280), [FIX-0282](#fix-0282), [FIX-0309](#fix-0309), [FIX-0332](#fix-0332).
+
+### Problem
+
+At the last available unit, the scheduler offered one more subscription request
+after a successful call used the final request and token allowance. The
+snapshot, handoff and reply shared a coarse timestamp. The wrong allowance
+survived restart.
+
+### What was wrong
+
+The quota history treated every success that finished by the provider
+observation time as included in its usage total. A later call admitted under
+that very observation can also finish at the same time.
+
+### How it was fixed
+
+Consult the observation revision saved with each debit to distinguish same-time
+usage. Include the active revision in the cached external usage and projected
+balances for all eligible routes. Keep unconfirmed handoffs reserved. Continue
+to use provider-reported token counts when identifying overlaps.
+
+### Design principle enforced or reconstructed
+
+An observation can describe earlier charges. It cannot pay for calls that used
+that observation to gain access.
+
+### Verification
+
+Two failing cases with startup and refreshed observations passed across reopen.
+The routing set passed 152 tests including missing prices and unknown token
+reports. A disposable recalculation matched 43,200 scripted balance and
+availability comparisons. Provider-side reporting accuracy and actual bills
+were not tested.
+
+<a id="fix-0337"></a>
+
+## FIX-0337 — 2026-12-25 — Recover the pending managed Search lookup after verified settlement
+
+Status: implemented
+
+Related history includes [FIX-0220](#fix-0220), [FIX-0275](#fix-0275), [FIX-0278](#fix-0278), [FIX-0282](#fix-0282).
+
+### Problem
+
+After a lost Search reply was verified offline, the original chat failed
+instead of delivering that result and allowing the next permitted model step.
+
+### What was wrong
+
+The host saved the provisional tool failure as a terminal error. On startup the
+ordinary recovery path treated it as final even when the managed graph had an
+unconsumed intent and a verified result ready for that exact operation.
+
+### How it was fixed
+
+Before ordinary restoration, recognize only the unconsumed lookup from the
+current graph head. Check the invocation, process, original request, tool
+alias, sending window, successful call and effect, reconciled observation and
+delivery disposition before clearing the provisional error. Leave normal
+release, pins, deadlines and artifact checks in place.
+
+### Design principle enforced or reconstructed
+
+Verified evidence belongs to its original action. A successful sibling or
+changed authority cannot unblock a different step.
+
+### Verification
+
+Two failures reproduced before repair. All six new tests passed across
+unresolved, verified, mismatched, expired and unrelated lookups. Thirty-two
+existing graph and offline reconciliation tests also passed. The scripted
+successful recovery retained one lookup, two model requests and five recorded
+calls including setup. No online search or real credentials were used.
+
+<a id="fix-0338"></a>
+
+## FIX-0338 — 2026-12-25 — Carry elapsed limits to every process and distinguish collection from a new send
+
+Status: implemented
+
+Related history includes [FIX-0275](#fix-0275), [FIX-0278](#fix-0278), [FIX-0282](#fix-0282), [FIX-0284](#fix-0284), [FIX-0285](#fix-0285), [FIX-0329](#fix-0329).
+
+### Problem
+
+A workflow sent a second request after the original sending allowance had
+elapsed if wall time moved backward. A tighter step expiry could also deliver a
+late reply to a join. Activated chat turns could regain time after pause or
+restart.
+
+### What was wrong
+
+A prior handoff bypassed the unsent-only batch expiry check. The dispatcher,
+workflow and new tool scopes relied on wall timestamps for subsequent steps.
+The workspace recorded only UTC deadlines even for an activated objective.
+
+### How it was fixed
+
+Pass saved elapsed and absolute limits from the batch and activated workspace
+through the dispatcher. Apply earlier step bounds using the original clock
+offset. Check selection, process start, retries, broker discovery and delivery.
+Keep the handoff and collection limits distinct. Expire unstarted active turns
+under either bound, including after idle waits. A future recurrence receives
+its own clock on activation. Keep historical absolute cutoffs and uncertain
+operations intact.
+
+### Design principle enforced or reconstructed
+
+Clock rollback, suspension or restart cannot create new authority. The service
+can still settle an issued operation under its original terms. If a recorded
+monotonic clock cannot be verified, an activated job cannot spend more of its
+allowance.
+
+### Verification
+
+Reproduced paused-turn failures in four workspace settings and workflow
+failures in live and recovered sending and step windows. Eight workspace cases
+passed, including a simulated reboot before a future start. Eighteen new host
+tests and seven existing cases passed in focused runs. Hard exits at eight
+phases of a recurring 8-hour job followed by a simulated day offline preserved
+exactly one due run. Elapsed time and boot identity were simulated in
+disposable hosts without changing the system clock.
+
+<a id="fix-0339"></a>
+
+## FIX-0339 — 2026-12-25 — Revalidate calendar controls and identify the real successor at recovery
+
+Status: implemented
+
+Related history includes [FIX-0284](#fix-0284), [FIX-0285](#fix-0285), [FIX-0335](#fix-0335).
+
+### Problem
+
+A delayed Cancel for a paused first shift could cancel the third shift after
+overdue starts were coalesced. An unrelated submission using the deterministic
+identity of the next shift could silently stop the series.
+
+### What was wrong
+
+The calendar preserved the original acceptance identity, controls and revision
+even when the represented occurrence changed. The successor check treated any
+occupied receipt as the missing shift.
+
+### How it was fixed
+
+Increment the control revision when a published planned turn changes occurrence
+during activation. Preserve its pause, input and selected priority. Check the
+actual series and occurrence of an existing receipt, and derive a stable
+alternate ID if a different submission owns the original one.
+
+### Design principle enforced or reconstructed
+
+Control intent applies to the occurrence the user saw. Identity alone cannot
+establish that an expected successor was actually recorded.
+
+### Verification
+
+Both regressions failed first. Four checks passed after repair. An older
+cancellation was rejected, a fresh cancellation left the fourth shift
+scheduled, and the deliberate occupied ID preserved both chats through two
+reopens.
+
+<a id="fix-0340"></a>
+
+## FIX-0340 — 2026-12-25 — Preserve the last reserved unit when a due calendar poll is delayed
+
+Status: implemented
+
+Related history includes [FIX-0287](#fix-0287), [FIX-0332](#fix-0332), [FIX-0335](#fix-0335).
+
+### Problem
+
+A waiting Mid task could take the only remaining unit before a newly due High
+or Top task presented its first step. A delay beyond one second between
+scheduled release and the first poll was enough. A cache could also retain
+protection beyond the intended grace time.
+
+### What was wrong
+
+The preparation timer started at the scheduled instant even when the
+coordinator had not run. The next quota review could land after the end of that
+timer.
+
+### How it was fixed
+
+Anchor the single bounded timer to the first due review outside Preview. Limit
+the next cached review to the actual end of that second and the sending limit.
+A real ticket replaces the estimate and the provisional claim retires it. Keep
+existing release times and physical limits.
+
+### Design principle enforced or reconstructed
+
+Start a bounded preparation period when work can actually be observed. Reads
+and repeated checks cannot consume or extend it.
+
+### Verification
+
+Six new failures reproduced. Eight focused cases passed including an early
+older-waiter callback, delays of 10 and 210 seconds, a non-mutating preview,
+exact release of unused protection, pause and a physical claim. The account
+windows were simulated.
+
+<a id="fix-0341"></a>
+
+## FIX-0341 — 2026-12-25 — Retain eligible wait after offline expiry and hide unavailable edits
+
+Status: implemented
+
+Related history includes [FIX-0285](#fix-0285), [FIX-0318](#fix-0318), [FIX-0334](#fix-0334), [FIX-0338](#fix-0338).
+
+### Problem
+
+A paused task that expired while offline lost all earned wait in monitoring. A
+dependent could display a previous-reply wait longer than the entire request
+window. The UI could offer an edit after a follow-up had already pinned the
+source.
+
+### What was wrong
+
+The view read admission clocks only for open turns, used the discovery time as
+the end of a wait and sampled the live pause again after the receipt commit.
+Edit checks did not consult the saved references until submission.
+
+### How it was fixed
+
+Use the saved first-step clock for live and restored pauses, keep earned credit
+on terminal turns, and cap unsent wait at the earlier of the sending and hard
+limits. Keep age through discovery. Cache immutable included identities per
+arrival and check the original input before offering Edit. The actual edit
+still rechecks both pins.
+
+### Design principle enforced or reconstructed
+
+Show the actions the operator can perform. Distinguish total age from time
+spent waiting inside an open window and preserve the same clock across
+ownership changes.
+
+### Verification
+
+Reproduced the unavailable action, lost credit and a 10 ms drift after
+restoring the credit. The corrected regression passed with identical
+eligibility through two one-shot reopens, a 30 second previous-reply wait after
+more than 180 seconds elapsed and no sends. The initial wider run also passed
+29 other checks.
+
+<a id="fix-0342"></a>
+
+## FIX-0342 — 2026-12-25 — Present a due Top start before the next resource grant
+
+Status: implemented
+
+Related history includes [FIX-0320](#fix-0320), [FIX-0325](#fix-0325), [FIX-0340](#fix-0340).
+
+### Problem
+
+During a four-provider batch an asynchronous request took a newly free slot
+after a scheduled Top request was due. A later Top submission could also pass
+the scheduled request in either host.
+
+### What was wrong
+
+A worker or account could wake a process queue between the scheduled start and
+the next host poll. The preparation callback covered a claimed driver but
+missed this interval before claim.
+
+### How it was fixed
+
+Arm one alarm for the earliest upcoming host release. On an earlier resource
+callback, compare the oldest due Top order to the proposed grant. Wake the host
+and give it a bounded opportunity to activate the new request. Retain the
+original independent authorization checks and avoid delaying an earlier Top
+ticket.
+
+### Design principle enforced or reconstructed
+
+Rank eligible synchronous work at the next safe checkpoint. A notification does
+not convey authority and slow preparation cannot hold capacity forever.
+
+### Verification
+
+The two host tests failed for both Mid and a later Top contender before this
+change. All four passed after the change. A separate alarm test checked
+ordering, cancellation and the upper bound with a controlled clock. These are
+local scripted providers and real temporary journals.
+
+<a id="fix-0343"></a>
+
+## FIX-0343 — 2026-12-25 — Reattach a provably unsent graph action after an interrupted workspace run
+
+Status: implemented
+
+Related history includes [FIX-0319](#fix-0319), [FIX-0337](#fix-0337), [FIX-0338](#fix-0338).
+
+### Problem
+
+The workspace could request reconciliation after a crash during model or local
+lookup preparation. A Search call interrupted in the broker queue also had no
+regular path to completion.
+
+### What was wrong
+
+Shared host recovery correctly retained any pending effect, but the managed
+graph owner had no narrower test for its own unsent action. A queued Search can
+be an external write, so checking only the declared effect class also rejected
+safe recovery.
+
+### How it was fixed
+
+Check the unconsumed action, graph head, original process and request, retry
+root and owner. For broker work require the exact queued, unsent ticket,
+original binding and send window. Preserve the external write key. Reopen only
+under the original limits, retaining every unresolved handoff.
+
+### Design principle enforced or reconstructed
+
+A prepared action can be offered under the same authority once. Anything that
+might have crossed the handoff remains subject to verified reconciliation.
+
+### Verification
+
+Five hard-exit probes failed before repair and passed after it, including a
+retry and a second model attempt. Rechecked the queued Search case after a
+narrower guard initially rejected the external write. The scripted broker saw a
+single query and the verified receipt supplied the original observation. No
+external service was contacted.
+
+<a id="fix-0344"></a>
+
+## FIX-0344 — 2026-12-25 — Commit managed inference charges with their submission marker
+
+Status: implemented
+
+Related history includes [FIX-0328](#fix-0328), [FIX-0338](#fix-0338), [FIX-0343](#fix-0343).
+
+### Problem
+
+A crash between an OS call charge and the submission marker left a prepared
+request that could consume its sole call twice. With a one-call limit it failed
+without reaching the provider.
+
+### What was wrong
+
+The OS updated the call count, token budget and estimated price separately
+before recording submission. Only the kernel knows exactly when each of those
+transitions occurs. The queue cannot safely reverse a partial charge after
+restart.
+
+### How it was fixed
+
+Commit the four synchronous writes under one OS transaction for managed
+inference. Preserve each existing event and the separate direct path. Only
+after commit can a physical handoff begin. Retain any ambiguous charge that was
+already recorded under an earlier version.
+
+### Design principle enforced or reconstructed
+
+The accounting boundary must survive a crash at any write. Never grant extra
+attempts to compensate for incomplete evidence.
+
+### Verification
+
+All three interrupted writes failed under a one-call limit before repair. In 65
+passing recovery checks the replay used the expected two distinct process
+calls, 14 reported tokens and 14 simulated micro-USD across the file task.
+Crashing after the submission marker retained the hold. No real billing was
+used.
+
+<a id="fix-0345"></a>
+
+## FIX-0345 — 2026-12-25 — Recover a dead coordinator’s worker without consuming its pending action
+
+Status: implemented
+
+Related history includes [FIX-0331](#fix-0331), [FIX-0343](#fix-0343), [FIX-0344](#fix-0344).
+
+### Problem
+
+A paused, cancelled or expired preparation could retain the last resident
+worker indefinitely after a crash. An unrelated request then had a ticket but
+could never obtain a worker.
+
+### What was wrong
+
+The OS required all effects to have settled before returning any inherited
+worker. Its distinct pending operation and worker state allowed a narrower
+check when exactly one original intent was provably unsent.
+
+### How it was fixed
+
+Allow the scheduler to present the original prepared request to the OS orphan
+check. Validate the owner, state, permits, controls, reservations and competing
+effects under the writer lease. Return only the worker. Keep the intent,
+accounting and original limits intact. Reapply chat controls and expiry before
+re-admission.
+
+### Design principle enforced or reconstructed
+
+A worker may be free even while a durable intent exists. Never use this as
+evidence of termination after possible submission.
+
+### Verification
+
+Each of four restart cases initially left the worker resident. All four now
+release it for a second chat and only explicit resume runs the paused action.
+All 31 focused preparation and ownership checks passed after restoring queued
+Search handling. Tests use real process exits and a local scripted peer.
+
+<a id="fix-0346"></a>
+
+## FIX-0346 — 2026-12-25 — Settle a retained text response before restarting its graph
+
+Status: implemented
+
+Related history includes [FIX-0337](#fix-0337), [FIX-0343](#fix-0343), [FIX-0344](#fix-0344), [FIX-0345](#fix-0345).
+
+### Problem
+
+The host requested reconciliation after a complete raw reply was already in
+local storage. Reopening the same request without a verified receipt must still
+retain its original provider hold.
+
+### What was wrong
+
+The kernel retained the local artifact before validating output size and
+committing its effect. Managed startup never used the existing
+completed-response settlement path. The previous debit lacked an exact output
+allowance for reconstructing that check.
+
+### How it was fixed
+
+Retain the intent digest and actual output limit on each managed inference
+debit. At host startup verify the exact text query, original owner, pinned
+route, allocation, reservation and response artifact. Enforce the original
+output limits and pass verified results to the kernel for settlement. Finish
+any interrupted OS accounting and process status updates. Skip already settled
+bodies on later launches.
+
+### Design principle enforced or reconstructed
+
+A saved reply may complete its own operation once. The application cannot use
+recovery to enlarge an allowance, issue a retry, or infer completion of a
+different request.
+
+### Verification
+
+Seven cases initially stayed blocked. All twelve focused tests passed after
+repair. They include a second hard exit, a provider retry, elapsed expiry,
+collection after the send cutoff, oversized text and token counts, absent and
+mismatched receipts, and a new question using the sole worker. No remote status
+probe was made. Native jobs, isolated responses and separate response repairs
+remain outside this path.
+
+<a id="fix-0347"></a>
+
+## FIX-0347 — 2026-12-25 — Validate inherited broker tickets before either host reattaches
+
+Status: implemented
+
+Related history includes [FIX-0343](#fix-0343), [FIX-0345](#fix-0345).
+
+### Problem
+
+A changed queued Search ticket could reach the original driver after a restart.
+The workspace checked the alias, but four other changed fields escaped. A
+separate batch driver could bypass workspace restoration.
+
+### What was wrong
+
+The first check verified that a write key existed. A batch could reuse a
+resident driver without establishing whether the broker still held the exact
+owner and idempotency identity.
+
+### How it was fixed
+
+At managed startup verify each inherited queued ticket against its prepared
+operation, owner generation, intent, tool, account, pool, principal, profile,
+deadlines and v1 write key. Leave disputed tickets untouched and hold new
+dispatch until a clean reopen. Keep normal cancellation and expiry with the
+broker.
+
+### Design principle enforced or reconstructed
+
+A paused or interrupted operation can retain its original authority only. The
+scheduler can compare an identity. It cannot replace it.
+
+### Verification
+
+Four of five ticket read faults initially led to dispatch with an offline
+Search fixture. After the workspace fix a separate SDK case still sent the
+lookup. Thirteen focused checks passed across the two hosts after the common
+guard, including a restored receipt, a valid call, pause, cancel and both
+cutoffs. No real search or provider was contacted.
+
+<a id="fix-0348"></a>
+
+## FIX-0348 — 2026-12-25 — Finish a waiting process after verified reply publication
+
+Status: implemented
+
+Related history includes [FIX-0345](#fix-0345), [FIX-0346](#fix-0346).
+
+### Problem
+
+When the host died just after a successful effect was published, the waiting
+operation survived repeated restarts. An expired reply could retain the only
+worker, preventing independent work from starting.
+
+### What was wrong
+
+Recovery handled the retained artifact before publication and a second crash
+during recovery. Ordinary successful publication occurred after accounting but
+before clearing the process wait.
+
+### How it was fixed
+
+Inspect successful managed text results that still have a waiting process.
+Verify the original matching operation, backend, scope, owner, confirmed
+termination, response bytes, settled charge and single pending wait. Ask the OS
+to clear only that wait. Existing orphan handling can now release residency.
+
+### Design principle enforced or reconstructed
+
+A durable result and release of the worker are separate facts. An interrupted
+status update must leave the original grant, delivery and consumption
+unchanged.
+
+### Verification
+
+Four regressions failed on stale state before the fix. Seventeen focused cases
+passed afterward, including repeated opens, a named hosted binding, an initial
+call, retry, expired variants with independent work on a single worker and
+mismatched evidence. All provider responses and rates were simulated.
+
+<a id="fix-0349"></a>
+
+## FIX-0349 — 2026-12-25 — Offer a due Top dependency, branch or follow-up at release
+
+Status: implemented
+
+Related history includes [FIX-0342](#fix-0342).
+
+### Problem
+
+A later Top or asynchronous step could take the only worker as a Top
+prerequisite completed. Time gates on individual roots could be missed by the
+host alarm. A chat follow-up could lose its place between model completion and
+answer publication.
+
+### What was wrong
+
+The process queue can react to completion before the host has materialized a
+newly eligible successor. A returning result normally yields to other Top work.
+That publication rule also hid newly ready synchronous continuations.
+
+### How it was fixed
+
+Include step-only release times in the batch alarm. Give the earliest eligible
+deferred Top one bounded chance on refill. A committed predecessor can now
+present a newly ready workflow branch under the original Top order. A
+previously armed timer cannot be extended. For chat, track only the next
+eligible Top turn behind each active head and allow up to 50 ms at result
+handoff. Further parent work, a different next turn or expiration of the timer
+ends that opportunity.
+
+### Design principle enforced or reconstructed
+
+An eligible Top request should have a chance to compete at a safe checkpoint.
+The host can bridge scheduling a callback. It cannot confer permission, keep a
+worker idle indefinitely or elevate an ordinary prerequisite.
+
+### Verification
+
+In a single-worker batch, six of seven initial reproductions failed before the
+repair. All 53 focused checks passed after it, including 13 new cases. Three
+timer tests failed before the shared change and eight callback checks passed
+afterward. Both chat orders failed first and all nine chat and release checks
+passed after repair. Pauses, demotions, cancellations, another missing
+prerequisite, earlier Top and future starts were covered. The tests use
+synthetic compute and scripted inference.
+
+<a id="fix-0350"></a>
+
+## FIX-0350 — 2026-12-25 — Clear only the proven wait for a published local read or failed query
+
+Status: implemented
+
+Related history includes [FIX-0346](#fix-0346), [FIX-0348](#fix-0348).
+
+### Problem
+
+A completed file workflow retained a pending document lookup on both hosts. An
+expired read or failed query could leave the only worker unavailable after
+restart.
+
+### What was wrong
+
+Successful model publication had been covered separately. The same status
+boundary follows a local lookup, a provider failure or a reply that exceeded
+its granted output. A response and correct usage can mask a stale process wait.
+
+### How it was fixed
+
+Validate the original managed operation and the published terminal result,
+including a single matching wait, scope, confirmed stop, owner and readable
+artifact. A local lookup must match the exact saved invocation request and have
+no broker lifecycle. A failed text query must match its settled allowance and
+attempted or actual endpoint. Clear only the matching wait using OS status
+handling. No result or accounting data is rewritten.
+
+### Design principle enforced or reconstructed
+
+Release worker capacity only on affirmative terminal evidence. Ending an
+obsolete wait cannot convert a failure to success or establish the effects of a
+remote write.
+
+### Verification
+
+The updated process-death sweep detected stale waits on the workspace and batch
+at the local read boundary. Three expiry cases failed before repair. Twenty-two
+focused cases passed afterward, including reopens, the original charges,
+one-worker independent work and deliberate mismatches in ten read and failure
+receipts. The probes used local fixtures.
+
+<a id="fix-0351"></a>
+
+## FIX-0351 — 2026-12-25 — Keep the Top turn in order when a document lookup finishes
+
+Status: implemented
+
+Related history includes [FIX-0320](#fix-0320), [FIX-0333](#fix-0333), [FIX-0349](#fix-0349).
+
+### Problem
+
+A theatre desk correction received the next call after its input arrived but a
+waiting checklist took the only worker before the final answer. A later Top
+could also win during the local read.
+
+### What was wrong
+
+Returning a model result protected graph publication. A successful local
+document read had no corresponding handoff to its consuming model step.
+
+### How it was fixed
+
+Recognize completion of a successful sources.lookup read for this exact Top
+objective. Use the existing bounded continuation window and preserve its
+original Top order. Keep the ordinary checks on the next grant.
+
+### Design principle enforced or reconstructed
+
+Protect ordering across host publication without transferring a worker or
+provider authorization to another step.
+
+### Verification
+
+Both single-worker cases in
+test_local_document_lookup_keeps_top_order_to_its_next_question failed before
+this change. A waiting Low and a Top arriving during the read both followed the
+consuming step afterward. The focused set of 19 checks passed.
+
+<a id="fix-0352"></a>
+
+## FIX-0352 — 2026-12-25 — Expose scheduled reply dependencies and account for time after a reply
+
+Status: implemented
+
+Related history includes [FIX-0318](#fix-0318), [FIX-0326](#fix-0326), [FIX-0335](#fix-0335), [FIX-0349](#fix-0349).
+
+### Problem
+
+The chat offered Send for a turn that would wait for a future answer. Its
+default runtime allowance could expire before that answer was due. A print
+recount waited 42 seconds for input, then took another 106 seconds despite
+almost no step wait.
+
+### What was wrong
+
+The composer treated every scheduled chat head as independent. Monitoring
+stopped at prior reply wait and readiness, without showing the remaining
+elapsed time or the intervals to recorded model results.
+
+### How it was fixed
+
+Offer Queue for a linked future input and initially show its start without
+inheriting repetitions or limits. Respect an explicitly changed or cleared
+start. Pin the input and admission revision. Show time after a required answer
+on completed follow-ups and separate settled attempt times from the oldest
+unsettled handoff in monitoring.
+
+### Design principle enforced or reconstructed
+
+A visible dependency, its readiness clock and the real work after readiness are
+separate facts. Do not infer compute time from queue delay.
+
+### Verification
+
+Four new assertions failed before the change. Fifteen focused tests passed
+after it, including draft toggles, explicit limits, override, a queued revision
+across a quota reset and restart, live handoffs, previous answer selection and
+stale edits. The packaged browser showed 105 seconds to the two model receipts
+in the earlier print case.
+
+<a id="fix-0353"></a>
+
+## FIX-0353 — 2026-12-25 — Preserve Top order when a linked chat moves from publication to admission
+
+Status: implemented
+
+Related history includes [FIX-0349](#fix-0349), [FIX-0351](#fix-0351), [FIX-0320](#fix-0320).
+
+### Problem
+
+An already queued Top correction could wait for an unrelated Low turn even when
+the preceding reply had just completed and the driver was quick to prepare.
+
+### What was wrong
+
+The first admission pass did not record the next chat turn against a newly
+claimed head. A later pass could also start the driver’s bounded allowance
+before its prerequisite was published.
+
+### How it was fixed
+
+Record the next eligible Top turn on the initial claim as well as later polls.
+Retire the publication timer when registering the driver and start its own
+bounded first-step allowance. Neither waiting phase grants permission to send
+or renews on repeated polling.
+
+### Design principle enforced or reconstructed
+
+Keep FCFS ordering among eligible Top requests. Give a newly eligible driver
+time to present a ticket without reserving an idle device indefinitely.
+
+### Verification
+
+A browser run with a competing checklist exposed the delay. Two controlled
+lengths of model service with normal and delayed publication and a deliberately
+late launch gave four expected orders out of eight before the change. The
+revised implementation gave all 24 expected orders across repetitions. The slow
+launch yielded. Mid and later Top contenders have focused regressions in
+test_workspace_resilience.py.
+
+<a id="fix-0354"></a>
+
+## FIX-0354 — 2026-12-25 — Bind follow-ups to the selected occurrence across missed starts
+
+Status: implemented
+
+Related history includes [FIX-0318](#fix-0318), [FIX-0339](#fix-0339), [FIX-0352](#fix-0352).
+
+### Problem
+
+A scheduled correction could include the third report after a restart even
+though the user had chosen the first. Preview and a draft submitted just as a
+series advanced could also select the wrong input.
+
+### What was wrong
+
+One receipt can coalesce several starts without changing its ID or text. An
+expiry pass could append a successor during admission after the chat count was
+checked.
+
+### How it was fixed
+
+Capture the selected occurrence with the ID and input revision. Validate the
+number on preview and after activation during acceptance. Reject a newly
+changed chat. Preserve the accepted pin through recovery and repeats. An older
+unnumbered request requires evidence that its input is unambiguous, including
+on restart.
+
+### Design principle enforced or reconstructed
+
+The exact exchange chosen by the user is part of the accepted input. A schedule
+may catch up without substituting a different answer.
+
+### Verification
+
+The link matrix in test_reply_links.py checks an interrupted series, delayed
+preview and queue, explicit reselection, legacy records with and without
+sufficient evidence, malformed numbers and replay. The focused browser checks
+distinguish two occurrences on the same receipt.
+
+<a id="fix-0355"></a>
+
+## FIX-0355 — 2026-12-25 — Release protected allowance when a required answer becomes impossible
+
+Status: implemented
+
+Related history includes [FIX-0301](#fix-0301), [FIX-0308](#fix-0308), [FIX-0354](#fix-0354).
+
+### Problem
+
+A future High follow-up could block an unrelated request for the rest of its
+sending window after the original exchange had failed. The same problem could
+pass through a second scheduled turn.
+
+### What was wrong
+
+The calendar retained quota forecasts for sleeping dependents until their
+release. Each repeat depended on the same missing answer.
+
+### How it was fixed
+
+After failure, cancellation or a skipped input, walk unstarted links in
+acceptance order. Retire the impossible chain with its unused repetitions,
+update calendar rows together, and wake dispatch. Leave started effects and
+potentially satisfiable links alone.
+
+### Design principle enforced or reconstructed
+
+Reserve scarce allowance only for work that still has a path to execution.
+Preserve the ownership of calls that may already have begun.
+
+### Verification
+
+An isolated one-request allowance covers cancellation, expiry, pause and
+successful completion of a two-hop prerequisite with and without reopening. The
+unrelated job runs once in the first two cases. Pause and success retain
+protection.
+
+<a id="fix-0356"></a>
+
+## FIX-0356 — 2026-12-25 — Preserve managed reply restrictions when the direct host is selected
+
+Status: implemented
+
+Related history includes [FIX-0318](#fix-0318), [FIX-0343](#fix-0343).
+
+### Problem
+
+A debugging host could include the answer from a completed managed turn without
+inheriting its destination limits.
+
+### What was wrong
+
+Direct operation has no scheduler to verify the managed artifact and its
+classification. The open-turn guard did not cover completed turns. Nested chat
+data could also be shared with an in-process consumer.
+
+### How it was fixed
+
+Reject new direct links to managed replies. Check previously queued direct
+links again before constructing a prompt. Return detached chat data in either
+mode. Independent direct work and reading the retained conversation remain
+available.
+
+### Design principle enforced or reconstructed
+
+Disabling an optional module must preserve previously accepted restrictions.
+The direct host owns this check even when the scheduler package is absent.
+
+### Verification
+
+Synthetic restricted input and a direct project-only route reproduced the issue
+without external traffic. The combined 25 input-isolation and compatibility
+checks passed after the change.
+
+<a id="fix-0357"></a>
+
+## FIX-0357 — 2026-12-25 — Compare credible paid openings with immediate completion and price
+
+Status: implemented
+
+Related history includes [FIX-0312](#fix-0312), [FIX-0313](#fix-0313), [FIX-0332](#fix-0332).
+
+### Problem
+
+Auto could miss a soft target on a slow ready device while an authorized paid
+option was about to open. It could also choose a more expensive timed route
+with no benefit to its target.
+
+### What was wrong
+
+Selection compared immediate routes with prepaid recovery but omitted some
+metered recoveries. The wait estimate could then refer to a different binding
+from the intended route.
+
+### How it was fixed
+
+Check the projected opening after account and pool occupancy, overlapping
+limits, cutoffs and known usage. Prefer timely unmetered service. For a stated
+target consider a timely cheaper paid opening. If all routes are late, minimize
+lateness and avoid extra spend on ties. Describe a deliberate wait using the
+selected binding.
+
+### Design principle enforced or reconstructed
+
+Meet feasible targets within hard authority and budget. A later opening can
+finish sooner. Forecasts do not authorize a send.
+
+### Verification
+
+A seeded isolated replay with a ready alternative found 120 avoidable misses
+and 244 additional delays in 20,748 old decisions. Three seeds gave 62,280
+revised decisions with no timing or price mismatch. Twelve managed scenarios
+with scripted transports covered two local models, a subscription, a metered
+route, busy slots, budget, pins and overlapping calendar and rolling limits.
+
+<a id="fix-0358"></a>
+
+## FIX-0358 — 2026-12-25 — Preserve a peer’s only timely route during provider comparison
+
+Status: implemented
+
+Related history includes [FIX-0310](#fix-0310), [FIX-0312](#fix-0312), [FIX-0332](#fix-0332), [FIX-0357](#fix-0357).
+
+### Problem
+
+An unconstrained request could use a pool needed by another request even though
+the peer’s alternatives could not meet its target. A future cheaper opening
+could introduce the same conflict.
+
+### What was wrong
+
+Counting every eligible binding as a timely alternative hid pressure on the one
+resource that could actually finish on time.
+
+### How it was fixed
+
+Use credible timely options when estimating contention. Keep ordinary pressure
+if none can meet the target. Include sole delayed paid openings when deciding
+whether a flexible job should wait to save money.
+
+### Design principle enforced or reconstructed
+
+Throughput and deadline decisions must account for the other work competing for
+the same physical capacity.
+
+### Verification
+
+The routing group passed 168 tests including immediate contenders, delayed paid
+openings, ties when late and protected subscription recoveries. The
+single-request replay is separate from these contention checks.
+
+<a id="fix-0359"></a>
+
+## FIX-0359 — 2026-12-25 — Fence uncertain workspace commands before the next grant
+
+Status: implemented
+
+Related history includes [FIX-0303](#fix-0303), [FIX-0339](#fix-0339), [FIX-0355](#fix-0355).
+
+### Problem
+
+An interrupted Send, Top, Pause or Cancel could leave the dispatcher running
+from an obsolete view. A final reply could overwrite an already committed
+cancellation. A calendar transition could be part of the interrupted Send.
+
+### What was wrong
+
+The regular admission loop handled database errors. A caller posting a command
+to the same writer received its exception through a separate path and released
+the loop without fencing it.
+
+### How it was fixed
+
+Catch storage errors from mutating workspace commands while holding the writer.
+Stop new grants and avoid stale turn updates, including claim resets during
+shutdown. Let the kernel record replies already in flight. Reopen to rebuild
+the workspace from the committed state.
+
+### Design principle enforced or reconstructed
+
+Failure to receive an acknowledgement is ambiguous. Preserve committed controls
+and settled results until the owner can establish the actual transaction
+outcome.
+
+### Verification
+
+Before the fix eight injected exceptions left scheduling active. Tests in
+test_workspace_resilience.py now cover both sides of each commit during an
+outstanding model call and exactly one call per job after reopening. Calendar
+tests cover two more interruptions during admission. The three related files
+passed 98 checks, including process-death tests.
+
+<a id="fix-0360"></a>
+
+## FIX-0360 — 2026-12-25 — Count a paid alternative only when it protects an achievable opening
+
+Status: implemented
+
+Related history includes [FIX-0312](#fix-0312), [FIX-0357](#fix-0357), [FIX-0358](#fix-0358).
+
+### Problem
+
+When a subscription slot reopened at two seconds, two jobs due at four could
+both bank on the same seat. A flexible request could also choose a more
+expensive paid service that still left the other job late.
+
+### What was wrong
+
+Immediate contention cannot establish the effect of a proposed wait. A count of
+deferred peers ignored their sending cutoffs, the number of workers and whether
+the same account could finish both calls in time.
+
+### How it was fixed
+
+Compare the other jobs’ feasible finishes with the proposed wait and with the
+immediate authorized metered call. Account for earlier placements in order and
+use the existing sixteen-step horizon to inspect later demand. Preserve the
+immediate route when it keeps another job within target. Skip the extra expense
+when it would not help. This refines the delayed route rule from FIX-0358.
+
+### Design principle enforced or reconstructed
+
+Only a credible improvement to a permitted deadline warrants paying more. A
+forecast is provisional and cannot issue a grant.
+
+### Verification
+
+Four of ten new combinations initially failed. The final matrix checks one or
+two workers, one or two slots, viable and impossible peers, caller ceilings,
+cutoff and both subscription and metered recoveries. All passed. An additional
+2,500 queues gave identical outcomes in ordinary and reversed query order and
+matched full placement recounts.
+
+<a id="fix-0361"></a>
+
+## FIX-0361 — 2026-12-25 — Distinguish the next provider poll from estimated service
+
+Status: implemented
+
+Related history includes [FIX-0332](#fix-0332), [FIX-0357](#fix-0357), [FIX-0360](#fix-0360).
+
+### Problem
+
+The displayed finish could describe a slow paid route that opened first even
+though the actual next decision would select a later opening. A paid choice
+made to preserve another deadline could display only that the route was
+available.
+
+### What was wrong
+
+The estimate treated the selected timer as a binding when all routes were
+unavailable. The placement estimate had a different price tie-break. The reason
+omitted the forecast conflict.
+
+### How it was fixed
+
+With no ready route, keep the earliest known check, but rank credible projected
+starts by lateness, billing and price when a target is set. Share this ordering
+between the predicted queue and monitoring. Identify a paid decision that
+preserves another target.
+
+### Design principle enforced or reconstructed
+
+Expose the basis and uncertainty of a forecast and keep the distinction between
+rechecking availability and actually starting work.
+
+### Verification
+
+Four focused failures first demonstrated the wrong times or explanation.
+Revised tests compare the forecast against the choice on waking and the
+placement used by the next request. The 182 routing, evidence and transport
+checks passed, as did 62,280 seeded single-offer comparisons.
+
+<a id="fix-0362"></a>
+
+## FIX-0362 — 2026-12-25 — Keep the selected reply visible after queueing a follow-up
+
+Status: implemented
+
+Related history includes [FIX-0352](#fix-0352), [FIX-0354](#fix-0354).
+
+### Problem
+
+After a market handover was paused, the queued correction showed only its
+future start. The user could no longer tell from Chat which of three shifts the
+correction required.
+
+### What was wrong
+
+The composer captured the exact reply. The accepted message renderer only
+identified a linked request during execution. Monitoring measured a wait
+without showing the source ID.
+
+### How it was fixed
+
+Label pending links in Chat. For recurring replies show the accepted occurrence
+number. In the expanded monitor show the linked receipt prefix beside that
+number. Do not expose prompts, file contents or answer text in the overview.
+
+### Design principle enforced or reconstructed
+
+Preserve the user’s selected context from draft to receipt. A start time alone
+does not communicate a dependency.
+
+### Verification
+
+Independent browser observation and a Chromium regression reproduced the
+missing label. Five focused browser cases passed, including single and
+recurring replies, a paused prerequisite and a stale selection after downtime.
+
+<a id="fix-0363"></a>
+
+## FIX-0363 — 2026-12-25 — Distinguish a completed document lookup from a matching one
+
+Status: implemented
+
+Related history includes [FIX-0351](#fix-0351), [FIX-0352](#fix-0352), [FIX-0362](#fix-0362).
+
+### Problem
+
+An urgent theatre correction said its attachment was unavailable even though
+Agent Monitoring showed successful document lookups. No scheduler detail
+explained whether those reads returned any passages.
+
+### What was wrong
+
+Local reads can finish normally with an empty list of matches. Success
+establishes delivery only. The default document search examines the body and a
+later Simple observation can replace an earlier one. These shared agent
+behaviors are outside scheduler policy.
+
+### How it was fixed
+
+For terminal Simple and Research file turns, inspect the committed local lookup
+for each step. Check the operation, invocation, capability, scope and result
+digest. Report only the ordered counts in the expanded monitor, with unknown
+distinct from zero. Cache only the numbers for this host. Leave the original
+program, documents, graph and retrieval algorithm unchanged.
+
+### Design principle enforced or reconstructed
+
+Monitoring should explain a useful failure without exposing protected queries
+or excerpts. A matched passage need not be relevant.
+
+### Verification
+
+In 21 scripted two-turn trials using direct, managed and reopened managed
+hosts, all 45 reads received their original attachments. Twenty-one reads
+returned zero passages. Messages and tool results matched across all three
+modes. Four focused checks passed, including multiple empty lookups, a missing
+artifact, caller mutation, both queued and complete inputs, and the browser
+display.
+
+<a id="fix-0364"></a>
+
+## FIX-0364 — 2026-12-25 — Offer a completed replacement after a skipped follow-up
+
+Status: implemented
+
+Related history includes [FIX-0352](#fix-0352), [FIX-0354](#fix-0354), [FIX-0362](#fix-0362).
+
+### Problem
+
+After a paused market handover missed two shifts, its follow-up stopped
+correctly at shift 1. Chat suggested choosing a completed reply, but the answer
+for shift 3 had no selection control.
+
+### What was wrong
+
+The failed follow-up was the last turn. The normal context checkbox cannot use
+a failure. The extra picker previously required a future or withdrawn successor
+from that same series.
+
+### How it was fixed
+
+Use the same eligibility check for discovery, preview and acceptance. A failed
+unstarted link to a skipped shift can point users to the completed replacement
+on that exact receipt in this chat. The new turn still requires the current
+occurrence and unchanged revision. Keep the failed receipt intact. Block
+sending a draft that still points to a failed or cancelled exchange.
+
+### Design principle enforced or reconstructed
+
+Every proposed recovery action must be possible through the workspace. Linking
+to a new answer requires an explicit fresh choice.
+
+### Verification
+
+A live browser exposed the missing action. Three focused tests passed with the
+recovered answer, a narrow Chromium viewport, current and legacy receipts, two
+reopens and stale requests. No skipped content was sent.
+
+<a id="fix-0365"></a>
+
+## FIX-0365 — 2026-12-25 — Wait for a fresh scheduler snapshot when reopening a monitor
+
+Status: implemented
+
+Related history includes [FIX-0362](#fix-0362), [FIX-0363](#fix-0363), [FIX-0364](#fix-0364).
+
+### Problem
+
+On returning to OS Monitoring, the paused festival task still showed Resume for
+a short time although Chat had already started it. The last market receipt was
+also missing until the next response.
+
+### What was wrong
+
+Hidden views keep their previous rows and do not poll. Rendering them on
+activation exposed controls from the previous visit before the new snapshot
+arrived.
+
+### How it was fixed
+
+Hide each scheduler panel while away. Show a refresh note on return until a
+current response replaces the observation. Preserve the filter and open rows,
+and retain revision checks on every action.
+
+### Design principle enforced or reconstructed
+
+Do not present controls from a previous visit as current during a slow refresh.
+
+### Verification
+
+Reproduced in the running app. Two focused Chromium checks delayed scheduler
+responses after changing a paused task from Chat. Both OS and Agent Monitoring
+suppressed the old action and resumed with the right action. The OS filter was
+retained.
+
+<a id="fix-0366"></a>
+
+## FIX-0366 — 2026-12-25 — Keep disconnected drafts editable without queueing a stale link
+
+Status: implemented
+
+Related history includes [FIX-0354](#fix-0354), [FIX-0362](#fix-0362), [FIX-0364](#fix-0364), [FIX-0365](#fix-0365).
+
+### Problem
+
+During the festival handover outage, the composer displayed Connection
+interrupted but allowed the user to queue a linked draft against a stale
+occurrence. The submit path could lock the draft for confirmation while the
+host was unreachable.
+
+### What was wrong
+
+A failed refresh updates the workspace connection indicator without rendering
+the composer. The selected occurrence cannot be revalidated while disconnected.
+
+### How it was fixed
+
+Watch the existing stale marker from the scheduler adapter. Keep unsent linked
+messages editable, disable sending and preview while the selection cannot be
+checked and explain the reason. Clear conflicting status text. A fresh
+unchanged selection becomes available again. A changed one requires explicit
+review. Preserve the confirmation action for earlier sends.
+
+### Design principle enforced or reconstructed
+
+A saved selection is evidence of intent. Recheck that the referenced answer is
+still available before sending.
+
+### Verification
+
+Two offline Chromium regressions passed. Both allowed editing and blocked
+keyboard submission with no new receipt. One reconnected to the same selection
+and one crossed multiple releases while disconnected. Only the changed
+selection required user action.
+
+<a id="fix-0367"></a>
+
+## FIX-0367 — 2026-12-25 — Withdraw a cancelled tool handoff before transport
+
+Status: implemented
+
+Related history includes [FIX-0329](#fix-0329), [FIX-0347](#fix-0347).
+
+### Problem
+
+Cancelling a managed request while the broker was still discovering tools could
+let the selected tool run anyway.
+
+### What was wrong
+
+The last broker admission check included the coordinator state and send window.
+It did not see a cancellation of the individual process during discovery or
+while a claim awaited transport.
+
+### How it was fixed
+
+Supply the active ticket lookup from the owning dispatcher. Check that ticket
+at the existing capability guards. Preserve the distinction between a pause at
+the next safe checkpoint and cancellation of an unsent call. Let an issued
+operation settle or retain its physical hold.
+
+### Design principle enforced or reconstructed
+
+The final decision to issue a capability belongs at the handoff, with the
+current process identity. A cancellation cannot establish remote termination.
+
+### Verification
+
+The six scripted cases in tests/scheduler/test_scheduler_recovery.py reproduced
+two late sends before repair. Discovery, the last handoff, a successful reply,
+a lost reply, pause and cancellation of a different objective then passed. No
+external write or live service was used.
+
+<a id="fix-0368"></a>
+
+## FIX-0368 — 2026-12-25 — Choose an approved lookup role when the default is excluded
+
+Status: implemented
+
+Related history includes [FIX-0291](#fix-0291), [FIX-0322](#fix-0322), [FIX-0323](#fix-0323).
+
+### Problem
+
+A valid model choice could pay for a plan and then fail at the first document
+or broker lookup. A named model could also pass batch preview and fail during a
+live addition.
+
+### What was wrong
+
+Lookup registration reused the default local principal even when its
+destination was excluded. Live additions could lack the aliases installed
+during initial setup.
+
+### How it was fixed
+
+Keep the permitted original principal. Otherwise use an authorized alias from
+the qualified Simple decision or Research extraction choices. A Simple chat
+draws from its approved general selection. For a live named pin, check against
+the same prepared role catalog the runtime installs. Preserve the explicit
+model, location, simulation and data-policy checks.
+
+### Design principle enforced or reconstructed
+
+A read needs its own valid OS identity. Selecting this identity grants no model
+call and cannot relax the accepted route or egress policy.
+
+### Verification
+
+Seven initial failures were reproduced in
+tests/scheduler/test_isolated_inputs.py. Thirteen focused cases passed using
+scripted document and public search peers, including four denials before
+inference, permitted legacy roles, live addition, correction and reopen.
+
+<a id="fix-0369"></a>
+
+## FIX-0369 — 2026-12-25 — Fence ambiguous live batch writes before another grant
+
+Status: implemented
+
+Related history includes [FIX-0328](#fix-0328), [FIX-0329](#fix-0329), [FIX-0359](#fix-0359).
+
+### Problem
+
+If a live cancellation was recorded but its acknowledgement failed, the old
+coordinator could still grant the job. An active driver could also overwrite a
+committed change with an older row.
+
+### What was wrong
+
+Commands could publish outside either driver failure handler. A later save
+combined the newest version number with stale in-memory data. A socket write
+exception could also escape its callback.
+
+### How it was fixed
+
+Fence grants at the publication boundary and reject further saves to the
+affected objective. Allow already issued work for other objectives to settle.
+Use the same boundary for a live request, its immutable receipt and queue
+update. Return an unverified outcome over the private channel on a storage
+exception. Inspect or replay the original ID after reopening.
+
+### Design principle enforced or reconstructed
+
+An unknown acknowledgement is a reason to consult durable state. It never
+licenses executing the old input or publishing a stale disposition.
+
+### Verification
+
+Fourteen cases in tests/scheduler/test_batch.py reproduced failures before
+repair. Pause, resume, cancellation, priority, input revision and live addition
+passed before and after commit. Both sides of a socket cancellation during a
+model handoff preserved the prior acknowledgement state and used one model call
+total across two reopens.
+
+<a id="fix-0370"></a>
+
+## FIX-0370 — 2026-12-25 — Preserve the original step across running and answer write faults
+
+Status: implemented
+
+Related history includes [FIX-0295](#fix-0295), [FIX-0328](#fix-0328), [FIX-0359](#fix-0359), [FIX-0369](#fix-0369).
+
+### Problem
+
+A driver could send after the host failed to record its start. A completed
+answer or workflow branch could also be classified as failed while its
+checkpoint or output already existed.
+
+### What was wrong
+
+The running callback followed creation of the asynchronous driver. Storage
+errors from graph or branch publication were treated as application failures. A
+lost local calculation receipt could leave the process paused despite an answer
+on disk.
+
+### How it was fixed
+
+Reserve OS residency and publish running before starting a driver. Check
+process authority again at start. On storage failure stop grants and protect
+the original graph, affected batch row and workspace turns from stale cleanup.
+Close the affected graph's tool sessions. Protect workflow receipts after OS
+completion. A pure calculation can retry the same immutable receipt once while
+its answer is still available. A retained calculation result permits the OS to
+finish the original paused process. Timeouts, transport failures and
+application validation errors keep their ordinary behavior.
+
+### Design principle enforced or reconstructed
+
+A durable result can survive a failed delivery. Keep the original authority and
+accounting, and never recover by inventing a fresh provider request.
+
+### Verification
+
+The batch and workspace tests interrupt both sides of the running and final
+graph writes and reopen twice. No model call preceded a failed start. A
+completed answer used one model call total. Four interrupted model and join
+receipts also recovered with one call and one calculation. Single and double
+lost acknowledgements retained the calculation. Timeout, connection and
+validation controls allowed independent workspace work. These cases use local
+fixtures.
+
+<a id="fix-0371"></a>
+
+## FIX-0371 — 2026-12-25 — Release a failed outer journal transaction before settlement
+
+Status: implemented
+
+Related history includes [FIX-0279](#fix-0279), [FIX-0319](#fix-0319), [FIX-0327](#fix-0327), [FIX-0369](#fix-0369).
+
+### Problem
+
+When SQLite refused an outer commit, a later independent receipt could appear
+saved on the writer but be invisible to readers and disappear on close.
+
+### What was wrong
+
+The rollback handler ended before COMMIT. SQLite can keep a rejected
+transaction open. A subsequent scheduler write then ran as a nested savepoint
+inside that transaction.
+
+### How it was fixed
+
+Include COMMIT in the existing transaction guard and roll back only if SQLite
+still reports an open transaction. The storage owner alone knows which boundary
+is outermost. Keep nested savepoint behavior intact.
+
+### Design principle enforced or reconstructed
+
+A successfully returned independent settlement must have a durable transaction
+of its own. One rejected commit cannot absorb another driver's evidence.
+
+### Verification
+
+A disposable SQLite connection in tests/scheduler/test_port.py refused COMMIT
+with an authorizer. Before repair the observer saw no second receipt. After
+repair only the second transaction was visible and the writer had no open
+transaction. The nested rollback control also passed.
+
+<a id="fix-0372"></a>
+
+## FIX-0372 — 2026-12-25 — Count each parallel step’s wait up to its own grant
+
+Status: implemented
+
+Related history includes [FIX-0299](#fix-0299), [FIX-0319](#fix-0319), [FIX-0349](#fix-0349).
+
+### Problem
+
+The live workflow monitor could show no wait when one branch was running and a
+sibling was already waiting. Reopening could double-count a completed step.
+
+### What was wrong
+
+The snapshot picked one representative ticket and applied a different ticket's
+admission time. The completed thread totals already sum every step.
+
+### How it was fixed
+
+Sum each live branch's wait to its own admission or the observation time.
+Exclude recorded service already present in the thread total. Preserve
+accumulated eligible credit separately from elapsed wait while paused.
+
+### Design principle enforced or reconstructed
+
+A live aggregate and its final journal record must count the same intervals.
+Overlapping step waits can exceed the elapsed age of a single objective.
+
+### Verification
+
+Four targeted cases in tests/scheduler/test_port.py and
+tests/scheduler/test_batch.py failed before correction. The synthetic clock
+then showed 11 seconds across three eligible branches. Three restart variants
+preserved 16 seconds and excluded an independent objective. Re-presenting an
+already counted step left the saved wait unchanged.
+
+<a id="fix-0373"></a>
+
+## FIX-0373 — 2026-12-25 — Explain retained managed work before a direct send
+
+Status: implemented
+
+Related history includes [FIX-0288](#fix-0288), [FIX-0356](#fix-0356), [FIX-0366](#fix-0366).
+
+### Problem
+
+A chat opened while debugging with the scheduler off showed Waiting for
+capacity. It offered Send for a message the direct host could never accept.
+
+### What was wrong
+
+The ordinary composer counted queued turns without checking whether a managed
+operation required the scheduler or whether the draft selected a managed reply.
+The server already rejected both cases.
+
+### How it was fixed
+
+The base composer checks the loaded history against the observed tail. It
+withholds new Send and Queue actions and explains when to reopen with
+scheduling. Users can still edit drafts, confirm receipts and start independent
+work. Clearing a completed managed reply selection permits an independent
+message. This check must run when scheduler assets are absent.
+
+### Design principle enforced or reconstructed
+
+Explain admission at the point of action. A disabled adapter cannot supply its
+own fallback. Keep authoritative checks at the host.
+
+### Verification
+
+Reproduced in a local packaged workspace and in Chromium with the scheduler
+assets unavailable. Two focused cases passed after correction. In a same-state
+retest, an independent chat answered while a managed reminder stayed queued
+past release. A normal restart delivered the original reminder once in time,
+with zero retries. Used one local model and a plain configuration. No
+managed-only account settings were converted.

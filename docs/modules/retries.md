@@ -33,13 +33,18 @@ CompletedBudgetExceeded, not output adaptation; cloud per-call token caps are pr
   authorized operation gets its own native input directory when it uses scratch.
 - OS retry allowance is distinct from explicit application recovery allowance.
 - Remeasure feedback; preserve routing, grants, trust, limits and finishing reserves.
+- A crash can separate a committed shorter-response result from the retry
+  outcome projection. Match the issued operation, previous result, scope,
+  deadline and receipt before replay. A settled result consumes no more
+  capacity. Every unfinished attempt still passes the ordinary send guards.
 - Grammar repair/task decomposition remain caller policy. Generic smaller-output
   feedback limits visible response bytes while preserving the caller's declared protocol (FIX-0085).
 
 ## Verification and related reading
 
 [Retry regressions](../../tests/test_model_retries.py), [output limits](../../tests/test_output_limits.py)
-and [incident recovery](../../tests/test_incident_fixes.py).
+[incident recovery](../../tests/test_incident_fixes.py) and
+[managed crash recovery](../../tests/scheduler/test_scheduler_recovery.py).
 
 ## Registered response validation
 

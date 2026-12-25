@@ -7,7 +7,7 @@ import fcntl
 import json
 import logging
 import math
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, nullcontext
 from datetime import datetime, timedelta
 
 import aiosqlite
@@ -128,7 +128,7 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
         except BlockingIOError as exc:
             self.driver.close()
             raise RuntimeError("Another coordinator owns this state directory") from exc
-        self.records = Records(config.state_path / "records.sqlite", tuning=config.tuning)
+        self.records = Records(config.state_path / "records.sqlite", tuning=config.tuning, coordinator=True)
         self.artifacts = Artifacts(config.state_path / "artifacts", config.max_artifact_bytes)
         self.exclusive = Exclusive(self.records, min(config.tuning.exclusive_wait_seconds or
                                                    config.limits.max_wall_time_ms / 1000,
@@ -143,6 +143,11 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
         self.clients = {}
         self.fallback_clients = {}
         self.admission = {}
+        # A trusted host can impose additional per-attempt restrictions. Recovery
+        # of an existing native receipt never passes through a fresh send gate.
+        self.inference_guard = None
+        self.dispatch_guard = None
+        self.process_control = None
         self.inflight = {}
         self.response_validators = {}
         self.response_schemas = {}
@@ -318,13 +323,27 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
         }
         if self.mcp:
             supported.add(MCP_FEATURE)
+        if self.process_control is not None:
+            supported.add("runtime/process-control")
         for requirement in requirements:
             if getattr(requirement, "necessity", "required") == "required" and (
                 requirement.feature_id not in supported or requirement.version != "1"
             ):
                 raise ValueError("Unsupported required runtime feature: " + requirement.feature_id)
 
-    async def open(self):
+    async def open(self, *, managed_contract=None, allow_unavailable=False):
+        # Check under the existing coordinator lease, before any recovery or saver writes.
+        mode = self.records.get("runtime/managed")
+        if mode and mode[1] != managed_contract:
+            raise ValueError("Use the matching managed host for this journal")
+        self.records.pending_owner = False
+        if managed_contract is not None and not mode:
+            if self.records.get("runtime/config"):
+                raise ValueError("Cannot adopt an existing direct journal. Use fresh state")
+            self.records.put_once("runtime/managed", managed_contract)
+        if managed_contract is not None:
+            self.processes.start_guard = lambda pid: (
+                self.process_control is not None and self.process_control.permits_start(pid))
         if self.mcp_catalog is not None:
             try:
                 from .mcp import MCPBroker
@@ -364,7 +383,22 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                 if endpoint.protocol == "codex_app_server"
                 else (CodexProxy if endpoint.protocol == "codex_proxy" else HTTPInference)
             )
-            self.clients[name] = cls(endpoint, tuning=self.config.tuning)
+            self.admission[name] = Admission(
+                endpoint.max_inflight,
+                endpoint.reserved_context_tokens if self.config.token_limits_for_binding(name) else None,
+                records=self.records,
+                name=name,
+                max_queued=self.config.max_queued_operations,
+            )
+            try:
+                self.clients[name] = cls(endpoint, tuning=self.config.tuning)
+            except EndpointError:
+                if not (allow_unavailable or managed_contract is not None) or cls is not HTTPInference or not endpoint.api_key_env:
+                    raise
+                # Keep the original role, pins and admission records for recovery.
+                # Missing credentials cannot release an uncertain physical hold.
+                self.clients[name] = None
+                continue
             if endpoint.retry_model:
                 alternative = endpoint.model_copy(update={"model": endpoint.retry_model.model,
                     "reasoning_effort": endpoint.retry_model.reasoning_effort, "retry_model": None})
@@ -382,13 +416,6 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                 if isinstance(client, HTTPInference):
                     pair = self.config.token_limits_for_binding(name)
                     client.output_token_limit = pair.output_tokens if pair else None
-            self.admission[name] = Admission(
-                endpoint.max_inflight,
-                endpoint.reserved_context_tokens if self.config.token_limits_for_binding(name) else None,
-                records=self.records,
-                name=name,
-                max_queued=self.config.max_queued_operations,
-            )
         for _, _, receipt in self.records.scan("native-terminal/"):
             effect_key = receipt["effect_key"]
             _, effect = self.records.get(effect_key)
@@ -512,7 +539,8 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
         for client in self.clients.values():
-            await client.close()
+            if client is not None:
+                await client.close()
         for client in self.fallback_clients.values():
             await client.close()
         self.workspaces.blocking.close()
@@ -525,7 +553,9 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
         return [key[7:] for key, _, body in self.records.scan("effect/")
                 if body["state"] == "uncertain" and (include_isolated or not body.get("isolated_generation"))]
 
-    def dispatch_blocked(self):
+    def dispatch_blocked(self, request=None):
+        if self.dispatch_guard is not None:
+            return self.dispatch_guard.blocked(request)
         return bool(self.uncertain() or (self.mcp and self.mcp.control_holds()))
 
     def _isolate_generation(self, request, exc, started, prepared):
@@ -575,6 +605,8 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
             return result
         result = await self.model_retries.run(request, result)
         _, result = await self.model_fallback.recover(request, result, final=True)
+        if self.inference_guard is not None and isinstance(request.payload, (ModelQuery, AgentJob)):
+            self.inference_guard.check_delivery(result)
         return result
 
     async def _execute_once(self, request):
@@ -609,7 +641,7 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                 raise UncertainEffect(request.operation_id)
         if self.closing:
             raise RuntimeError("Kernel is closing")
-        if self.dispatch_blocked():
+        if self.dispatch_blocked(request):
             raise UncertainEffect("Reconcile uncertain effects before dispatch")
         process = self.records.get("process/" + request.scope.process_id)
         if not process:
@@ -920,7 +952,7 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
         bound_tool = self.tool_service and isinstance(payload, CapabilityCall) and self.tool_service.request_binding(request)
         try:
             if native_reply is None:
-                self._check_mcp_settlement()
+                self._check_mcp_settlement(request)
                 model_deadline = (self.model_retries.deadline(request)
                                   if isinstance(payload, (ModelQuery, AgentJob)) else request.deadline)
                 if model_deadline <= now():
@@ -957,10 +989,14 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                     output_tokens = native_reply["output_tokens"]
                     result = self._native_reply_value(native_reply)
                 else:
+                    if client is None:
+                        raise EndpointError("The selected inference client is unavailable")
                     if circuit and circuit[1]["count"] >= self.config.max_repeated_model_failures and not request.extensions.get("polyinference/recovery-of"):
                         raise EndpointError("Model dispatch stopped after repeated permanent failures; explicit recovery required")
                     local_caps = self.config.token_limits(payload.role)
                     output_tokens = local_caps.output_tokens if local_caps else None
+                    if self.inference_guard is not None:
+                        output_tokens = self.inference_guard.output_limit(request, output_tokens)
                     if output_tokens is not None and (not isinstance(output_tokens, int)
                             or isinstance(output_tokens, bool) or output_tokens < 1):
                         raise ValueError("Invalid output-token allowance")
@@ -1001,12 +1037,14 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                             and endpoint.protocol in {"codex_app_server", "codex_proxy"}):
                         raise EndpointError("Selected native adapter cannot enforce a hard output-token limit")
                     messages, prepared, receipt = await self.contexts.prepare(request, measure, output_tokens=output_tokens)
-                    if self.uncertain():
+                    if self.uncertain() and (self.dispatch_guard is None or self.dispatch_guard.blocked(request)):
                         raise EndpointError("Context preparation left uncertain effects; reconcile before submission")
                     extensions["runtime/context-receipt"] = receipt
-                    extensions["runtime/output-token-enforcement"] = bool(local_caps) and endpoint.protocol in {"chat", "responses", "gemini", "anthropic"}
+                    extensions["runtime/output-token-enforcement"] = output_tokens is not None and endpoint.protocol in {"chat", "responses", "gemini", "anthropic"}
                     input_bound = receipt["submitted_input_tokens"]
                     reserved = input_bound + (output_tokens or 0)
+                    if self.inference_guard is not None:
+                        reserved = self.inference_guard.reservation(request, reserved)
                     manifest_ref = request.extensions.get("polyinference/workspace-view")
                     if manifest_ref:
                         current = self.workspaces.current(manifest_ref["workspace_id"])
@@ -1028,7 +1066,7 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                         process_id=request.scope.process_id,
                         kernel_settlement=isinstance(payload, AgentJob),
                     ):
-                        self._check_mcp_settlement()
+                        self._check_mcp_settlement(request)
                         if model_deadline <= now():
                             raise EndpointError("Deadline expired before provider submission")
                         counter = "budget/model-calls/" + self.account(request.scope.process_id)
@@ -1040,10 +1078,14 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                             raise EndpointError("Invalid inference call reserve")
                         if count >= request.limits.max_model_calls - reserve:
                             raise ReservedInferenceCalls("Caller-reserved inference allowance reached")
-                        self._update(counter, {"used": count + 1})
-                        self._reserve_budget(request, reserved)
-                        self._reserve_spend(request, reserved, endpoint)
-                        self._update(key, {**saved, "state": "submitting"})
+                        # Managed recovery may reattach to a prepared request.
+                        # Commit its OS charge with the submission marker so
+                        # an interrupted preparation cannot be charged twice.
+                        with self.records.transaction() if self.inference_guard is not None else nullcontext():
+                            self._update(counter, {"used": count + 1})
+                            self._reserve_budget(request, reserved)
+                            self._reserve_spend(request, reserved, endpoint)
+                            self._update(key, {**saved, "state": "submitting"})
                         control = self.records.get("process-control/" + request.scope.process_id)
                         if control and control[1].get("cancel_requested"):
                             raise ProcessCancelled("Cancellation requested before model submission")
@@ -1056,6 +1098,8 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                                 raise EndpointError("Native backend requires AgentJob")
                             if hasattr(client, "validate_messages"):
                                 client.validate_messages(messages)
+                            if self.inference_guard is not None:
+                                self.inference_guard.authorize(request, endpoint, input_bound, output_tokens)
                             dispatched = True
                             attempted["submitted"] = True
                             if isinstance(client, HTTPInference) and hasattr(client, "generate_operation"):
@@ -1156,6 +1200,8 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                                     "shell/installation", request.scope.process_id
                                 )
                             native_error, result = None, None
+                            if self.inference_guard is not None:
+                                self.inference_guard.authorize(request, endpoint, input_bound, output_tokens)
                             try:
                                 async def observer(event, thread_id, turn_id):
                                     current = self.records.get(key)[1]
@@ -1308,7 +1354,7 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
                 if bound_tool and self.mcp._cancelled(request.operation_id, request.scope.process_id):
                     raise ProcessCancelled("Tool cancelled before dispatch")
                 capability, arguments = await self._authorize_capability(request)
-                self._check_mcp_settlement()
+                self._check_mcp_settlement(request)
                 if bound_tool and self.mcp._cancelled(request.operation_id, request.scope.process_id):
                     raise ProcessCancelled("Tool cancelled while checking its grant")
                 self._update(key, {**saved, "state": "submitting"})
@@ -1478,8 +1524,9 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
         self._effect_status(request, False)
         return result
 
-    def _check_mcp_settlement(self):
-        if self.mcp and self.mcp.blocks_dispatch():
+    def _check_mcp_settlement(self, request):
+        if self.mcp and self.mcp.blocks_dispatch() and (
+                self.dispatch_guard is None or self.dispatch_guard.blocked(request)):
             raise MCPReconciliationRequired("Resolve the retained MCP exchange before new dispatch")
 
     def _model_failure_key(self, request):

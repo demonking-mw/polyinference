@@ -7,6 +7,7 @@ import os
 import sys
 import threading
 from contextlib import contextmanager
+from importlib.util import find_spec
 from time import monotonic, sleep
 
 import httpx
@@ -578,7 +579,8 @@ def test_workspace_http_launch_model_selection_monitors_and_restart(tmp_path, mo
             assert client.get("/ui-workspace.js").is_success
             index = client.get("/api/workspace").json()
             assert [agent["id"] for agent in index["agents"]] == ["simple", "supervisor", "research", "writer"]
-            assert index["scheduler_available"] is False
+            enabled = os.environ.get("POLYINFERENCE_SCHEDULER", "on").strip().lower() == "on"
+            assert index["scheduler_available"] is (enabled and find_spec("polyinference.scheduler") is not None)
             system = client.get("/api/workspace/os").json()
             assert system["active"] is None and system["invocations"] == 0
             limits = {"local": config.local.max_inflight, "cloud": config.cloud.max_inflight}

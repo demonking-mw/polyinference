@@ -22,7 +22,8 @@ class Conflict(RecordConflict):
 class Records:
     """Short transactions; immutable objects and CAS pointers share a commit."""
 
-    def __init__(self, path: Path, *, tuning=None):
+    def __init__(self, path: Path, *, tuning=None, coordinator=False, observer=False):
+        self.coordinator = coordinator
         self.tuning = tuning or DEFAULT_TUNING
         path.parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(path, isolation_level=None, timeout=self.tuning.sqlite_timeout_seconds)
@@ -31,6 +32,13 @@ class Records:
         self.db.execute(
             "CREATE TABLE IF NOT EXISTS records (key TEXT PRIMARY KEY, revision INTEGER, body TEXT)"
         )
+        self.pending_owner = coordinator and bool(self.get("runtime/managed"))
+        # Legacy operator commands open the store directly, without a kernel.
+        if observer:
+            self.db.execute("PRAGMA query_only=ON")
+        elif not coordinator and self.get("runtime/managed"):
+            self.db.close()
+            raise ValueError("Use the managed host for this journal")
         self.db.execute(
             "CREATE TABLE IF NOT EXISTS events (sequence INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT)"
         )
@@ -43,14 +51,32 @@ class Records:
 
     @contextmanager
     def transaction(self):
+        if self.db.in_transaction:
+            # Synchronous bootstrap operations can share one durable commit.
+            # Preserve the all-or-nothing guarantee of each nested CAS as well.
+            self.db.execute("SAVEPOINT record_update")
+            try:
+                yield
+            except BaseException:
+                self.db.execute("ROLLBACK TO record_update")
+                raise
+            finally:
+                self.db.execute("RELEASE record_update")
+            return
         self.db.execute("BEGIN IMMEDIATE")
         try:
+            # A legacy operator may have opened the handle just before a
+            # coordinator acquired this fresh journal. Recheck under writer lock.
+            if self.pending_owner or (not self.coordinator and self.get("runtime/managed")):
+                raise ValueError("Use the managed host for this journal")
             yield
-        except BaseException:
-            self.db.execute("ROLLBACK")
-            raise
-        else:
             self.db.execute("COMMIT")
+        except BaseException:
+            # A failed COMMIT may leave the transaction open. Otherwise a
+            # later settlement can succeed as a savepoint and never commit.
+            if self.db.in_transaction:
+                self.db.execute("ROLLBACK")
+            raise
 
     def get(self, key):
         row = self.db.execute("SELECT revision,body FROM records WHERE key=?", (key,)).fetchone()
@@ -116,6 +142,12 @@ class Records:
         ]
 
     def put_once(self, key, body):
+        if self.pending_owner or (self.coordinator and key.startswith("runtime/capability/")):
+            # Bootstrap may validate an already pinned capability before it
+            # knows the caller's journal mode. It must not advance the stream.
+            retained = self.get(key)
+            if retained and canonical(retained[1]) == canonical(body):
+                return
         self.compare_and_publish({}, {}, {key: body})
 
 

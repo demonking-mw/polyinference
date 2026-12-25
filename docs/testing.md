@@ -11,6 +11,14 @@ ruff check src tests
 python -m pip wheel --no-deps --wheel-dir .polyinference/wheels .
 ```
 
+The normal suite includes `tests/scheduler`. Use a disposable browser
+profile and set `WORKSPACE_BROWSER_EXECUTABLE` to the local Chrome binary
+for workspace browser coverage. Run `pytest -q tests/workspace_qualification_edges.py`
+and `python tests/workspace_qualification_soak.py FRESH_DIRECTORY --readers 3`
+separately for release and timed workload evidence. Compare direct mode by
+setting `POLYINFERENCE_SCHEDULER=off` in an independent process with fresh
+state for the matching probes. See `docs/modules/scheduler.md`.
+
 `tests/test_builtin_web_search.py` exercises public search through the
 process-bound SDK with a controlled MCP peer, including replay, schema
 drift, result bounds and lost replies. The MCP CI job also runs Research

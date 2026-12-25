@@ -23,6 +23,25 @@ central OS configuration (`docs/guides/os-tuning.md`). Independent record writer
 A standalone database uses the canonical timeout only to discover its saved policy. Canonical records and
 WAL/FULL durability are preserved.
 
+Read-only observers use SQLite query-only mode. A managed batch requires a
+matching coordinator at open and rejects stale standalone writers under
+the write lock. Synchronous nested transitions use savepoints so the outer
+bootstrap can publish ownership, authority and immutable inputs atomically.
+If an outer commit fails with the transaction still open, the owner rolls
+it back before processing another settlement. This prevents an unrelated
+receipt from being trapped inside the rejected transaction.
+Managed inference uses the same boundary to commit the OS submission marker
+together with its call, token and priced spend reservations.
+No transaction crosses a provider handoff or coroutine suspension. See
+`tests/scheduler/test_port.py` for nested failure and rollback checks.
+
+A scheduled coordinator can use connection-local SQLite TEMP triggers to
+track changed effect and broker keys between queue reviews. This optional
+index belongs to `scheduler/recovery.py` and disappears on close. It adds no
+durable schema or evidence. The kernel still checks live records. Tests in
+`tests/scheduler/test_scheduler_recovery.py` cover changes from either
+connection and rollback of both an unresolved and a settled state.
+
 ## Principles to preserve
 
 - SQLite atomicity does not make an external filesystem/Git mutation atomic.

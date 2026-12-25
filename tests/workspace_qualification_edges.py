@@ -66,16 +66,32 @@ def child_workspace(config, connection, cut, cut_reached):
 
         KernelRuntime.execute = wait_after_effect
     elif cut == "answer_saved":
-        from polyinference import ui_workspace_host
+        from polyinference import scheduler_enabled, ui_workspace_host
 
-        invoke = ui_workspace_host._invoke
+        if scheduler_enabled():
+            from polyinference.scheduler import workspace as target
+            name = "invoke"
+            # A managed worker becomes free before the enclosing graph
+            # publishes its answer. Keep the independent follower on the
+            # unsent side of this crash cut, even if it is already claimed.
+            drive = target.ScheduledHost._drive
+
+            async def wait_before_follower(self, row):
+                if row["text"] == "Second customer":
+                    await asyncio.Event().wait()
+                return await drive(self, row)
+
+            target.ScheduledHost._drive = wait_before_follower
+        else:
+            target, name = ui_workspace_host, "_invoke"
+        invoke = getattr(target, name)
         async def wait_after_answer(io):
             result = await invoke(io)
             cut_reached.set()
             await asyncio.Event().wait()
             return result
 
-        ui_workspace_host._invoke = wait_after_answer
+        setattr(target, name, wait_after_answer)
     app = Workspace(RuntimeConfig.model_validate_json(config, context={"resolve_environment_capacity": False}))
     with make_server(None, 0, workspace=app) as server:
         connection.send((server.server_port, app.index()["state_root_id"]))
@@ -276,6 +292,7 @@ def test_restart_at_claim_or_after_wire_send(tmp_path, cut):
                         assert restored.chat(head["id"])[0]["answer"] == "desk A"
                         assert restored.chat(follower["id"])[0]["answer"] == "desk B"
                         assert len(sent) == 2 and not restored.inspect_os()["holds"]
+                        assert sum("Second customer" in str(request["messages"]) for request in sent) == 1
                     else:
                         wait_for(lambda: restored.chat(head["id"])[0]["status"] == "reconciliation")
                         view = restored.inspect_os()
@@ -295,7 +312,10 @@ def test_restart_at_claim_or_after_wire_send(tmp_path, cut):
             thread.join()
 
 
-def test_shared_token_budget_on_concurrent_chats_and_restart(tmp_path, monkeypatch):
+@pytest.mark.parametrize("direct", [True, False])
+def test_shared_token_budget_on_concurrent_chats_and_restart(tmp_path, monkeypatch, direct):
+    if direct:
+        monkeypatch.setenv("POLYINFERENCE_SCHEDULER", "off")
     entered, release = threading.Event(), threading.Event()
     calls = []
 
@@ -316,6 +336,13 @@ def test_shared_token_budget_on_concurrent_chats_and_restart(tmp_path, monkeypat
             first, second = body(root), body(root)
             assert post(c, url, first).status_code == 202 and entered.wait(5)
             assert post(c, url, second).status_code == 202
+            if ws.host.managed:
+                # An unsettled reservation may shrink when the provider reports
+                # usage. The second request must wait outside the OS until then.
+                wait_for(lambda: ws.chat(second["id"])[0]["scheduling"]["reason"]
+                         == "run token limit pending usage")
+                assert not ws.inspect(second["id"])["processes"] and len(calls) == 1
+                release.set()
             wait_for(lambda: ws.chat(second["id"])[0]["status"] == "failed")
             assert len(calls) == 1
             release.set()
@@ -336,7 +363,15 @@ def test_shared_token_budget_on_concurrent_chats_and_restart(tmp_path, monkeypat
                 return rt.records.get("budget/run")[1]["reserved_or_used"], failures
             used, failures = ws.host.call(account)
             assert used == 1100 and len(calls) == 1
-            assert len(failures) == 2 and all("budget exhausted" in f.lower() for f in failures)
+            if ws.host.managed:
+                assert not failures
+                rows = {item["id"]: item for item in ws.host.call(ws.host.monitor)["items"]}
+                for rejected in (second, third):
+                    evidence = rows[rejected["id"]]
+                    assert evidence["selection_reason"] == "run token limit"
+                    assert evidence["attempts"] == 0 and evidence["sent"] is False
+            else:
+                assert len(failures) == 2 and all("budget exhausted" in f.lower() for f in failures)
             assert not ws.inspect_os()["holds"]
     finally:
         ws.close()
@@ -580,7 +615,7 @@ def test_blocked_search_pool_with_independent_private_chat(tmp_path, monkeypatch
             assert post(client, origin, a).status_code == 202 and entered.wait(8)
             for row in (b, private):
                 assert post(client, origin, row).status_code == 202
-            if slots == 3:
+            if slots == 3 or ws.host.managed:
                 wait_for(lambda: ws.chat(private["id"])[0]["status"] == "completed")
                 wait_for(lambda: sum("Plan 1-3 distinct evidence questions" in p for p in model_calls) == 2)
             else:
@@ -772,7 +807,7 @@ def test_operator_can_select_every_invocation_as_history_moves(tmp_path, monkeyp
 
 @pytest.mark.parametrize("workers", [2, 3])
 def test_independent_cloud_chat_behind_a_local_lane_waiter(tmp_path, monkeypatch, workers, record_property):
-    """Measure how host residency and endpoint slots interact before a scheduler exists."""
+    """Measure head-of-line blocking with direct and managed admission."""
     first_entered, release = threading.Event(), threading.Event()
     submissions = []
 
@@ -798,12 +833,15 @@ def test_independent_cloud_chat_behind_a_local_lane_waiter(tmp_path, monkeypatch
             assert post(client, origin, following).status_code == 202
 
             def waiting():
+                if ws.host.managed:
+                    row = ws.chat(following["id"])[0]["scheduling"]
+                    return row["status"] == "waiting" and row["position"] == 1
                 local_lane = next(lane for lane in ws.inspect_os()["lanes"] if lane["name"] == "local")
                 return local_lane["ordinary_waiters"] == 1
 
             wait_for(waiting)
             assert post(client, origin, short).status_code == 202
-            if workers == 3:
+            if workers == 3 or ws.host.managed:
                 wait_for(lambda: ws.chat(short["id"])[0]["answer"] == "cloud-short")
             else:
                 # Let at least two admission polling intervals elapse behind the held head.
@@ -812,9 +850,12 @@ def test_independent_cloud_chat_behind_a_local_lane_waiter(tmp_path, monkeypatch
             record_property("cloud_before_local_release", state)
             view = ws.inspect_os()
             local = next(lane for lane in view["lanes"] if lane["name"] == "local")
-            assert (local["held"], local["ordinary_waiters"]) == (1, 1)
-            assert state == ("queued" if workers == 2 else "completed")
-            if workers == 2:
+            assert (local["held"], local["ordinary_waiters"]) == (1, 0 if ws.host.managed else 1)
+            assert state == ("queued" if workers == 2 and not ws.host.managed else "completed")
+            if ws.host.managed:
+                assert not ws.inspect(following["id"])["processes"]
+                assert submissions == ["local-long", "cloud-short"]
+            elif workers == 2:
                 assert not ws.inspect(short["id"])["processes"] and submissions == ["local-long"]
                 cloud_lane = next(lane for lane in view["lanes"] if lane["name"] == "cloud")
                 assert cloud_lane["held"] == 0

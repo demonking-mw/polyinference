@@ -217,7 +217,12 @@ def test_search_conversation_boundary(tmp_path, monkeypatch, browser, fault):
         page.close()
 
 
-def test_single_tab_can_send_again_while_other_chat_runs(tmp_path, monkeypatch, browser):
+@pytest.mark.parametrize("managed", [True, False])
+def test_single_tab_can_send_again_while_other_chat_runs(tmp_path, monkeypatch, browser, managed):
+    if managed:
+        monkeypatch.delenv("POLYINFERENCE_SCHEDULER", raising=False)
+    else:
+        monkeypatch.setenv("POLYINFERENCE_SCHEDULER", "off")
     started = threading.Event()
     release = threading.Event()
 
@@ -244,8 +249,13 @@ def test_single_tab_can_send_again_while_other_chat_runs(tmp_path, monkeypatch, 
             capture(page, "desktop-composer")
             page.get_by_role("button", name="Send", exact=True).click()
             assert started.wait(5)
-            page.locator("#send[data-action=steer]").wait_for(timeout=7000)
-            page.locator("#queue").wait_for()
+            if managed:
+                page.locator("#send[data-action=queue]").wait_for(timeout=7000)
+                page.locator("#independent").wait_for()
+                assert page.get_by_role("button", name="Steer this request").count() == 0
+            else:
+                page.locator("#send[data-action=steer]").wait_for(timeout=7000)
+                page.locator("#queue").wait_for()
             capture(page, "desktop-running")
             second.locator('.chat-item[data-status="running"]').wait_for()
             page.get_by_role("button", name="New chat").click()
@@ -321,7 +331,12 @@ def test_lost_browser_acknowledgement_is_confirmed_on_original_root(tmp_path, mo
 
 @pytest.mark.parametrize("width,height", [(1440, 900), (1280, 720), (1024, 600), (768, 600),
                                          (390, 844), (320, 568), (844, 390)])
-def test_composer_actions_fit_with_long_draft_and_files(tmp_path, browser, width, height):
+@pytest.mark.parametrize("managed", [True, False])
+def test_composer_actions_fit_with_long_draft_and_files(tmp_path, browser, width, height, monkeypatch, managed):
+    if managed:
+        monkeypatch.delenv("POLYINFERENCE_SCHEDULER", raising=False)
+    else:
+        monkeypatch.setenv("POLYINFERENCE_SCHEDULER", "off")
     workspace = Workspace(config_for(tmp_path))
     try:
         with server_for(workspace) as (_, url):
@@ -349,7 +364,14 @@ def test_composer_actions_fit_with_long_draft_and_files(tmp_path, browser, width
             assert page.evaluate("document.documentElement.scrollHeight") <= height + 1
             assert page.evaluate("document.documentElement.scrollWidth") <= width + 1
             assert page.locator("#message").evaluate("(el) => el.scrollHeight > el.clientHeight")
-            assert page.locator("#scheduling").is_disabled()
+            assert page.locator("#scheduling").is_enabled() == managed
+            if managed:
+                for control in ("#scheduling", "#chat-top", "#schedule-open"):
+                    box = page.locator(control).bounding_box()
+                    assert box and box["width"] > 50 and box["x"] + box["width"] <= width
+                    assert box["y"] + box["height"] <= height
+            else:
+                assert page.locator("#schedule-open").is_hidden()
             if width == 390:
                 page.set_viewport_size({"width": 390, "height": 300})
                 page.wait_for_function("document.body.hasAttribute('data-short')")
@@ -395,13 +417,14 @@ def test_rejected_quote_replacement_does_not_submit_stale_prices(tmp_path, monke
             attach("vendor,revision,amount\nBüro,v2,12000".encode("cp1252"))
             page.locator("#send-error").wait_for()
             send = page.get_by_role("button", name="Send", exact=True)
-            if send.is_enabled():
-                with page.expect_request("**/api/workspace/send") as request:
-                    send.click()
-                sent = request.value.post_data_json["documents"]
-                if sent == {"quote.csv": original}:
-                    pytest.xfail("A rejected replacement still sends the previous quote under the same filename")
-                assert "quote.csv" not in sent
+            assert send.is_disabled()
+            page.locator("#message").fill("Recheck the latest quote")
+            assert send.is_disabled()
+            revised = "vendor,revision,amount\nBüro,v2,12000"
+            attach(revised.encode())
+            with page.expect_request("**/api/workspace/send") as request:
+                send.click()
+            assert request.value.post_data_json["documents"] == {"quote.csv": revised}
     finally:
         workspace.close()
 
@@ -455,8 +478,6 @@ def test_loaded_history_survives_another_chat_submission(tmp_path, monkeypatch, 
             missing = set(ids) - displayed()
             # Verify durable storage independently of what the selector offers.
             assert client.get("/api/workspace/chat", params={"id": ids[1]}).json()[0]["id"] == ids[1]
-            if missing == {ids[1]} and not older.is_visible():
-                pytest.xfail("The 100-row live page drops its oldest entry after the last history page was loaded")
             assert not missing, missing
     finally:
         workspace.close()

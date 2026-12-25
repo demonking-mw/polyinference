@@ -216,8 +216,12 @@ Cancellation notifications and coordinator teardown use the host's configured
 `tuning.native_shutdown_seconds` grace.
 
 Tool waits use endpoint capacity without occupying an inference reservation.
-Each supervised caller still occupies a resident worker, including while
-queued. A pool accepts up to 64 waiting tickets. The original caller deadline
+A live supervised caller normally occupies a resident worker, including
+while queued. The managed read handover below is an exception. A dead
+coordinator’s worker can also be reclaimed before dispatch when the original
+broker ticket is still queued and has no conflicting hold. Reopening that
+step keeps its ticket identity, deadlines and external write key.
+A pool accepts up to 64 waiting tickets. The original caller deadline
 covers queueing, discovery, and reply. For a tool expected to take an hour,
 configure `limits.max_wall_time_ms` to cover the whole workflow, including
 the queue and setup. The broker and trusted Search worker use one elapsed
@@ -254,6 +258,15 @@ The independent CLI, hosted search,
 three-minute job and coordinator termination results are in
 `docs/temporary/investigations/2026-11-19-agent-mcp-integration.md`.
 Kernel progress includes redacted holds, eligibility, residency and result
-readiness. Full scheduler-driven suspension and readmission remain proposed.
+readiness. Managed send cutoffs constrain new submissions independently of
+the deadline for collecting previous replies. Cancellation of a managed
+process is checked again after discovery and before a tool is sent. An
+already issued call keeps its settlement obligations. A pause applies
+at the next safe checkpoint. See `tests/scheduler/test_scheduler_recovery.py`.
+A supervised, directly awaited
+read may lend its worker and reacquire it before returning to the application.
+This preserves the original pool permit and any unsettled resource ownership.
+The broker still owns dispatch and release. See `docs/modules/scheduler.md`
+and `tests/scheduler/test_parking.py` for scope, expiry and crash evidence.
 See the build specification and acceptance cases at
 `design-docs/simplified-os/boundary/mcp.md`.

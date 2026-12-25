@@ -22,11 +22,27 @@ resume-outcome/ remain exportable.
 same process and original deadline. The OS releases a paused resident
 through its settlement-checked hibernation path.
 
+Managed hosts may gate `start` on a current process activation. A supervised
+single read can transition from `resident` to `awaiting_mcp` only when the
+owning driver directly awaits that operation. The broker retains its pool
+permit. Reacquiring a worker advances the residency generation while keeping
+the process owner and grant. Reattachment precedes application delivery.
+Direct waits, writes, detached tasks and protected work retain their worker.
+On restart `release_orphan` can return a dead coordinator’s worker when
+no live driver, control, permit, reservation or uncertain effect owns it.
+A single prepared action may retain its pending intent without holding a
+worker. The OS checks the exact request, process generation and unsent
+state. A queued broker call must still be waiting for its first dispatch.
+Process identity, authority and accounting stay intact. Resuming requires
+a new admission under the original deadline. See `tests/scheduler/test_parking.py`,
+`tests/scheduler/test_host_recovery.py` and `tests/scheduler/test_port.py`.
+
 Applications supply ProcessSpec and an async continuation; the OS does not
 decompose objectives. Resident worker capacity and model endpoint admission are
 independent. Control/management treatment is explicit rather than inferred from roles.
 
-MCP tool waits retain process residency. A known-unsent terminal result
+MCP tool waits retain process residency except for the supervised read
+handover described above. A known-unsent terminal result
 counts as settled for parking and hibernation. Unresolved MCP controls,
 possible tool sends and attached conflict permits retain their holds.
 

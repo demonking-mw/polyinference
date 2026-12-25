@@ -60,6 +60,13 @@ def completed_request(key, value, find_record):
 
 
 class WorkspaceHost:
+    managed = False
+    io_factory = V1AgentIO
+
+    @staticmethod
+    async def invoke(io):
+        return await _invoke(io)
+
     def __init__(self, workspace):
         self.workspace = workspace
         self.directory = workspace.root / "shared-v2"
@@ -177,7 +184,7 @@ class WorkspaceHost:
             write_json(self.config_path, content)
         self.runtime = KernelRuntime(self.config)
         self.search_egress = install_workspace_search(self.runtime)
-        await self.runtime.open()
+        await self.runtime.open(allow_unavailable=self.managed)
 
     @property
     def pin(self):
@@ -228,6 +235,13 @@ class WorkspaceHost:
                 if owner:
                     stopped.add(owner[1]["id"])
         for row in self.store.turns():
+            if row.get("scheduling") and not self.managed:
+                # Only the managed owner can apply its input, cancellation
+                # and timing fences to a retained answer. Do not mutate it.
+                if row["status"] in {"claimed", "running"}:
+                    status = "reconciliation" if self.runtime.dispatch_blocked() else "queued"
+                    self.workspace.runs[row["id"]] = {**row, "status": status}
+                continue
             if row["status"] == "blocked":
                 if row["config_pin"] == self.pin and row["program"] == program_ref(row["agent"]).model_dump(mode="json"):
                     self._save(row, status="queued", error=None)
@@ -305,6 +319,10 @@ class WorkspaceHost:
             for row in self.workspace.ordered_runs():
                 if not row.get("shared") or row["status"] not in OPEN | {"reconciliation", "blocked"}:
                     continue
+                if row.get("scheduling"):
+                    # Direct debugging must never dispatch a managed, possibly paused, request.
+                    heads.add(row["chat_id"])
+                    continue
                 if row["chat_id"] in heads:
                     continue
                 heads.add(row["chat_id"])
@@ -363,6 +381,8 @@ class WorkspaceHost:
                 self.capacity_changed.set()
 
     def _project_steer(self, row):
+        if row.get("scheduling") and not self.managed:
+            return
         target = self.workspace.runs[row["target_invocation_id"]]
         receipt = self.runtime.records.get("workspace/steer/" + row["id"])
         if receipt:
@@ -418,6 +438,13 @@ class WorkspaceHost:
             task = row["text"]
             if row["included_run"]:
                 previous = self.workspace.runs[row["included_run"]]
+                # Older direct owners may already have queued this link.
+                # Only a managed host can verify the artifact and inherit
+                # the original input and answer restrictions.
+                if not self.managed and previous.get("scheduling"):
+                    with self.workspace.lock:
+                        self._finish(row, "failed", error="Reopen with scheduling to include this managed reply.")
+                    return
                 if previous["status"] != "completed" or previous["answer"] is None:
                     with self.workspace.lock:
                         self._finish(row, "failed", error="Previous exchange unavailable")
@@ -432,12 +459,12 @@ class WorkspaceHost:
                     self._finish(row, "failed", error=str(exc))
                 return
             aliases = {role: role_alias(role, binding) for role, binding in row["bindings"].items()}
-            io = V1AgentIO(self.runtime, row["agent"], task, documents, invocation_id=invocation_id,
+            io = self.io_factory(self.runtime, row["agent"], task, documents, invocation_id=invocation_id,
                            simulated_local=self.workspace.sim_haiku, role_aliases=aliases, shared_host=self,
                            deadline=datetime.fromisoformat(row["cutoff"]),
                            simple_search_tool=row["search_tool"], tool_egress=row["egress"],
                            task_classification=row["classification"], workspace_input=row["workspace_pin"])
-            adapter = self.workspace.adapters.get(row["agent"], _invoke)
+            adapter = self.workspace.adapters.get(row["agent"], self.invoke)
             result = await adapter(io)
             outcome = {"status": "completed", "answer": result["answer"], "artifact": result["artifact"]}
         except Exception as exc:

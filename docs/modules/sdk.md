@@ -4,7 +4,7 @@ The packaged boundary between agent programs and replaceable OS implementations.
 
 | File | Responsibility |
 | --- | --- |
-| [src/polyinference/__init__.py](../../src/polyinference/__init__.py) | Package and graph/wire version identity. |
+| [src/polyinference/__init__.py](../../src/polyinference/__init__.py) | Package and graph/wire version identity and the startup-only optional scheduler switch. |
 | [src/polyinference/contracts.py](../../src/polyinference/contracts.py) | Wire records for processes, contexts, effects, tasks and results. |
 | [src/polyinference/workspace_contracts.py](../../src/polyinference/workspace_contracts.py) | Workspace/source/grant types and safe relative paths. |
 | [src/polyinference/execution_contracts.py](../../src/polyinference/execution_contracts.py) | Optional named command/check resource definitions. |
@@ -16,6 +16,14 @@ The packaged boundary between agent programs and replaceable OS implementations.
 Applications call `RuntimePorts`; `KernelRuntime` is one implementation. Bootstrap
 registers explicit capabilities and native protocols. A native protocol may
 require the Codex ChatGPT subscription with `codex_subscription=True`.
+The managed SDK exposes the optional `runtime/process-control` version 1
+after a scheduler owner attaches. Use `polyinference.scheduler.batch` for
+bounded trusted programs, a custom ordering policy or leased decisions.
+A disabled scheduler rejects the managed launcher before it opens state.
+The default SDK wait permits live account updates. Choose
+`await batch.wait(until_blocked=True)` to return for offline intervention.
+The process-control view cannot dispatch effects or change a grant. See
+`docs/modules/scheduler.md` for an executable example and restart semantics.
 `MCPToolPorts` is the optional bootstrap protocol for `runtime/mcp-tools`
 version 1. It binds a process and invocation to `BoundToolPorts`. Applications
 use `ToolObservation` and `ObservationRef` without importing the wire SDK.

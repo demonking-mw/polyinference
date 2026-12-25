@@ -615,7 +615,7 @@ def test_cli_chatgpt_search_receipts(tmp_path, monkeypatch, capsys, mcp_extra, m
         cli.main()
     result = json.loads(capsys.readouterr().out)
 
-    records = Records(cfg.state_path / "records.sqlite")
+    records = Records(cfg.state_path / "records.sqlite", observer=True)
     try:
         calls = [row for _, _, row in records.scan("mcp/call/")]
         assert len(calls) == len(designs)
@@ -670,7 +670,7 @@ def test_cli_chatgpt_search_receipts(tmp_path, monkeypatch, capsys, mcp_extra, m
     cli.main()
     assert json.loads(capsys.readouterr().out) == result
     assert not contexts
-    records = Records(cfg.state_path / "records.sqlite")
+    records = Records(cfg.state_path / "records.sqlite", observer=True)
     try:
         assert [row for _, _, row in records.scan("mcp/call/")] == calls
         assert len(records.scan("mcp/receipt/")) == len(calls)
@@ -691,6 +691,9 @@ def test_cli_long_search_and_queued_search_leave_inference_available(tmp_path, m
 
     from polyinference import cli
 
+    # This fixture specifically requires both searches to be resident in the
+    # direct OS queue. The managed path waits outside the worker pool.
+    monkeypatch.setenv("POLYINFERENCE_SCHEDULER", "off")
     # CI uses the same event ordering without the optional three-minute wall wait.
     delay = 180 if os.getenv("POLYINFERENCE_MCP_LONG_WAIT") == "1" else 0
     schema = {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}

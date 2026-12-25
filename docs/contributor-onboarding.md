@@ -4,6 +4,9 @@
    Linux, WSL or macOS. The standard installation includes the MCP extra.
    Simple and Research can use the included public search profile.
    Offline verification uses a scripted search peer and needs no provider credentials.
+   The workspace and new batches schedule steps by default. Review
+   `docs/modules/scheduler.md` before changing process admission, routing,
+   queue controls or recovery. Keep direct and managed state distinct.
 2. Read `AGENTS.md` and all of `development-docs/FIXES.md`, in chunks if needed.
    Search related entries and read their design rules and verification limits.
 3. Read `docs/architecture.md` and the runtime/agent boundary before agent or OS

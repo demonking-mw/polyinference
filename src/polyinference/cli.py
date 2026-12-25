@@ -14,6 +14,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import scheduler_enabled
 from .agent.controller import ProjectAgent
 from .agent.services import AgentServices
 from .config import AgentConfig, RuntimeConfig
@@ -101,14 +102,21 @@ async def reconcile_workspace(source, operation_id, evidence):
     if not (root / "workspace-v2.sqlite").is_file():
         raise ValueError("Missing workspace database")
     with acquire_workspace_lock(root):
-        config = RuntimeConfig.model_validate_json(
+        model = RuntimeConfig
+        if scheduler_enabled():
+            from .scheduler.routing import RoutingConfig
+
+            model = RoutingConfig
+        config = model.model_validate_json(
             _config_text(source), context={"resolve_environment_capacity": False})
         if config.state_path != source.parent / "state" or not (config.state_path / "records.sqlite").is_file():
             raise ValueError("Use the original workspace's shared-v2/effective-config.json and journal")
         runtime = KernelRuntime(config)
         try:
             install_workspace_search(runtime)
-            await runtime.open()
+            # Applying operator evidence sends no requests. Keep unavailable
+            # managed bindings pinned without demanding unrelated credentials.
+            await runtime.open(allow_unavailable=scheduler_enabled())
             retained = runtime.records.get("effect/" + operation_id)
             if not retained:
                 raise ValueError("Unknown workspace operation")
@@ -291,9 +299,26 @@ def main():
     item.add_argument("--tool-egress", help="Trusted launch JSON mapping tool aliases to egress grants")
     item = sub.add_parser("run-agents", help="Run a concurrent general-agent batch on one OS kernel")
     item.add_argument("config", help="OS-only RuntimeConfig JSON; use fresh state for a new batch")
-    item.add_argument("manifest", help="JSON array of invocation objects; set max_workers for the batch size")
+    item.add_argument("manifest", help="JSON array of invocation objects")
+    mode = item.add_mutually_exclusive_group()
+    mode.add_argument("--preview", action="store_true", help="Check routes and inputs without submitting")
+    mode.add_argument("--add-to", metavar="BATCH", help="Add one invocation to this running batch")
+    item.add_argument("--allow-add", type=int, default=0, metavar="N", help="Accept up to N live additions")
     item.add_argument("--web-search-provider", choices=["auto", "exa", "chatgpt"])
     item.add_argument("--sim-haiku", action="store_true", help="Use remote Haiku for the local role")
+    item = sub.add_parser("scheduler-status", help="Inspect a managed batch")
+    item.add_argument("state_directory")
+    mode = item.add_mutually_exclusive_group()
+    mode.add_argument("--watch", action="store_true")
+    mode.add_argument("--result", metavar="ID")
+    item = sub.add_parser("scheduler-control", help="Request an action on a managed objective")
+    item.add_argument("state_directory")
+    item.add_argument("action", choices=["pause", "resume", "cancel", "set_priority", "correct"])
+    item.add_argument("id")
+    item.add_argument("--priority")
+    item.add_argument("--task")
+    item.add_argument("--revision", type=int)
+    item.add_argument("--request-id", help="Stable identity for a retryable control")
     item = sub.add_parser("workspace", help="Open the local chat and monitoring workspace")
     item.add_argument("config", help="OS-only RuntimeConfig JSON for general agents")
     item.add_argument("--web-search-provider", choices=["auto", "exa", "chatgpt"])
@@ -365,12 +390,29 @@ def main():
             action.add_argument("operation_id")
     args = parser.parse_args()
     try:
+        if args.command in {"run-agents", "scheduler-status", "scheduler-control"}:
+            if scheduler_enabled():
+                from .scheduler.batch.cli import legacy_batch
+                from .scheduler.batch.cli import main as managed
+
+                if not legacy_batch(args):
+                    if args.command == "run-agents" and not args.preview and args.add_to is None:
+                        load_saved_credentials()
+                    return managed(args)
+            elif args.command != "run-agents" or args.preview or args.add_to is not None or args.allow_add:
+                raise ValueError("This command requires scheduling")
         load_saved_credentials()
         if args.command == "search":
             from .chatgpt_search.operator import operate
 
-            result = asyncio.run(operate(load_runtime_config(args.config), args.search_command,
-                                         getattr(args, "operation_id", None)))
+            if args.search_command == "reconcile" and scheduler_enabled():
+                from .scheduler.batch.cli import reconcile
+                from .scheduler.routing import load_config as routing_config
+
+                result = asyncio.run(reconcile(routing_config(args.config), args.operation_id))
+            else:
+                result = asyncio.run(operate(load_runtime_config(args.config), args.search_command,
+                                             getattr(args, "operation_id", None)))
             print(json.dumps(result, indent=2))
             return
         if args.command == "run-agent":
@@ -435,6 +477,11 @@ def main():
                 if (source.parts[-2:] == ("shared-v2", "effective-config.json")
                         and "objective" not in json.loads(_config_text(source))):
                     return await reconcile_workspace(source, args.operation_id, Path(args.evidence).read_text())
+                if scheduler_enabled() and "objective" not in json.loads(_config_text(source)):
+                    from .scheduler.batch.cli import reconcile
+                    from .scheduler.routing import load_config as routing_config
+
+                    return await reconcile(routing_config(source), args.operation_id, Path(args.evidence).read_text())
                 runtime = KernelRuntime(load_config(args.config))
                 try:
                     await runtime.open()

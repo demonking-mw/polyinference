@@ -21,10 +21,26 @@ console. The workspace accepts a message ID, agent and compatible binding for
 each model role, prompt, optional corpus, and explicit previous-exchange choice.
 The loopback server commits acceptance before acknowledging. Each ordinary
 turn uses its message ID as its invocation ID. Version 2 Sends carry a
-state-root ID and observed chat admission revision. The receipt-only
+state-root ID and observed chat admission revision. Queue behind an unstarted
+turn also includes its observed identity and admission revision. The same
+turn can start while its follow-up is in transit. A new admission or a
+changed included input still requires review. The receipt-only
 `POST /api/workspace/confirm` returns the original acknowledgement or
 closes a definitively absent submission ID. The browser retains its pending
-envelope on the originating tab and root.
+envelope on the originating tab and root. If the user requests Top during
+Send, the scheduler records it beside the pending envelope. The message
+and its fingerprint stay unchanged. The composer passes the accepted
+receipt to the scheduler even if the user has switched chats. The receipt
+identifies the chat for the separate control. A lost acknowledgement still
+requires confirmation and a rejected message cannot promote a later draft.
+Top remains available while an earlier control request is pending. A later
+response from the earlier action cannot replace the latest feedback.
+
+The direct composer uses the retained chat history to explain managed work
+before a user submits a new message. It keeps drafts editable and allows
+receipt confirmation while withholding new sends until the observed tail
+has loaded. It needs no scheduler assets for this check. The host still
+enforces ownership on every submission.
 
 The application retains immutable inputs and acknowledgements in
 `STATE/workspace-v2.sqlite`. One coordinator multiplexes graph drivers
@@ -49,8 +65,13 @@ dispatch. OS Monitoring identifies the pool, stage
 and owning process for each live or retained MCP hold.
 
 The workspace runs independent chats concurrently up to the OS bounds and
-serializes turns within a chat. The application permits 64 waiting turns
-and reserved Steer conversions in total. The OS retains its endpoint, pool,
+serializes turns within a chat. The managed application permits 64 immediately
+waiting turns including Steer reservations, plus 4,096 live calendar turns.
+A calendar turn retains its slot across activation, pause and rollover.
+`WorkspaceStore.publish` commits a set of related turn changes and receipts
+in one transaction. The host updates visible rows after the commit, so a
+failed bulk expiry can be retried without orphaning a successor. A future
+start does not block a subsequent independent turn. The OS retains its endpoint, pool,
 worker and budget limits. Eligible queued entries restore in their original
 order and within their original deadlines. Settled abandoned residents
 release capacity through the OS. An uncertain effect retains its owner.
@@ -59,12 +80,35 @@ their individual cutoffs. A second interrupt requests cancellation. Uncertain
 effects still block dispatch. The index reports that barrier and OS Monitoring
 exposes the saved config and operation for offline recovery. Restore fails a
 confirmed stopped turn without regenerating it once its holds have cleared.
+The managed host may resume a verified pending Search reply through its
+original checkpoint. It checks the operation, tool, process, send window
+and result delivery before clearing the provisional uncertainty error.
 
 `tests/test_ui_workspace.py` exercises HTTP ordering and fixture recovery.
 `tests/test_ui_workspace_browser.py` drives the real browser workspace.
 `GET /api/workspace/os` reads the workspace-wide observation independently
 of the selected reply or invocation. Agent Monitoring keeps the per-invocation
-process view and displays the scheduler capability as unavailable.
+process view. The workspace selects `ScheduledHost` when scheduling is enabled.
+It supplies model Auto selection, per-step invocation, timing controls and
+post-send Top. The host calls the same admission validation before a preview
+or send. The authenticated loopback handlers delegate read-only decisions to
+`POST /api/workspace/preview` and current status and actions to
+`GET` and `POST /api/workspace/scheduler`. Operator controls require the observed
+root and a turn revision. The scheduler annotates model choices with billing
+class and disambiguates duplicate labels by binding. Completed summaries
+use the finish time. The full receipt keeps submission, scheduled start and
+per-step projections separate. An Auto badge shows the current service level.
+The calendar passes a custom elapsed interval in whole minutes. For an early
+cancellation the transcript distinguishes a withdrawn occurrence from the
+end of the series. Chat-wide Top serializes all outstanding turns under
+the same workspace lock. Chat responses in either mode copy nested fields so
+in-process view consumers cannot change accepted model choices or result
+labels. A follow-up inherits both prior input and answer restrictions. The
+monitor separates waiting for that reply from waiting for a ready step.
+When linking a repeat, keep the observed occurrence number, ID and input
+revision together. A change to the occurrence requires an explicit new choice.
+The direct host leaves managed rows to their original owner, including links
+that need a managed answer. See `docs/modules/scheduler.md` for the adapter and monitoring assets.
 See `docs/guides/ui.md` for usage and
 `docs/temporary/proposals/2026-11-16-chat-workspace-design.md` for the design.
 

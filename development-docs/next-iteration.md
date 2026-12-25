@@ -33,38 +33,18 @@ These remain research options; `development-docs/FIXES.md#fix-0107` records docu
 verification, not implementation or training results.
 
 <a id="quota-aware-task-scheduler"></a>
-## Quota-aware process scheduler — proposed on 2026-10-21
+## Quota-aware process scheduler
 
-Status: proposed for the next iteration; outside the current implementation scope.
-Source: the user's next-iteration request.
+The combined scheduler is implemented for the workspace, new CLI batches
+and trusted SDK programs. See `docs/modules/scheduler.md` for operation
+and `docs/temporary/proposals/2026-12-15-scheduler-design-requirements.md` for the
+25 December product decisions. The earlier standalone proposal and FIX-0183
+establish the separation of policy, physical dispatch and resource ownership.
 
-Research/design is in the standalone scheduler report (`docs/temporary/proposals/2026-11-08-standalone-scheduler-design.md`),
-developed 8 November and authority-corrected 9 November. **V1 scheduler authority
-is only individual-process admission, waiting or preemption requests. The OS
-distributes resources.** This supersedes earlier wording assigning task submission,
-operation dispatch, placement, resource claims or quota allocation to the scheduler.
-All new interfaces remain unimplemented; no current-version work or live run is
-authorized by this proposal.
-
-Part 1 specifies OS process-control support, resource admission/accounting,
-safe suspension/readmission, observations and shared provider ownership. Part 2
-defines only ranking/fairness and run/wait/preempt decisions for existing process
-IDs. Read the corrected OS impact audit (`docs/temporary/investigations/2026-11-09-scheduler-os-impact.md`)
-and `development-docs/FIXES.md#fix-0183` before implementation.
-
-The scheduler may observe urgency, time sensitivity and OS-reported quota/resource
-blockers to choose which individual processes may run or should leave the running
-set. It cannot create tasks/programs, pick endpoints/models, assign slots/tokens,
-reserve quota, dispatch operations or attest release. Parent admission does not
-automatically admit children. A run decision is eligibility; the OS can still
-report a resource wait. A preemption request is pending until the OS establishes
-a safe continuation and actual retained/released resources.
-
-The OS owns resource distribution, authorized routing, capacity and every applicable
-quota/rate gate. Five-hour/weekly Codex windows remain planning examples, not verified
-entitlements. Optional placement and pacing research is OS-owned, independently
-of process scheduling. Fidelity optimization remains future work; current hard
-constraints, grants, budgets/deadlines, protected progress and unknown holds remain.
+Next qualify actual provider accounts, account-report freshness, mixed
+hardware and failure domains before assuming independent deployments can
+share a quota. A coordinator can enforce only the ceilings, windows and
+physical identities it knows. The coding application retains its direct path.
 
 <a id="shared-agent-support-library"></a>
 ## Shared agent support library — deferred on 2026-10-20

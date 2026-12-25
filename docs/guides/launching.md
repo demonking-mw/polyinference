@@ -26,6 +26,16 @@ work. The configured worker, endpoint and run-budget bounds apply across those c
 To use a real local model, run `polyinference workspace CONFIG --port 8766`
 with its configured endpoint. See `docs/guides/ui.md` for workspace controls.
 
+Scheduling starts with the workspace. A closed tab does not stop the server.
+To run the same queue without a web server, stop that owner and launch
+`python -m polyinference.scheduler CONFIG`. Keep any `--sim-haiku` and
+`--web-search-provider` overrides identical. Use `--once` to process due
+work and return once idle. It waits for known quota resets. If the remaining
+work needs new account evidence or offline reconciliation, it reports
+that on standard error and leaves those turns for the next owner.
+Reopening either owner checks for missed work.
+For an isolated direct-mode diagnosis see `docs/modules/scheduler.md`.
+
 The coding console uses `ui --sim-batch N` for its Haiku worker slots.
 Both examples use GPT‑6.1 Sol through the ChatGPT Codex login for Cloud.
 See `docs/guides/cloud-codex-default.md`.

@@ -9,7 +9,7 @@ checkout and review date. Refresh before each task and after context loss.
 | Coding agent | Task meaning and dependencies, Git, source reuse, canonical memory, reply grammar, check purpose, recovery intent and final acceptance. |
 | OS | Generic grants, process and effect execution, admission, durable records, accounting, replay, certainty and optional workspace/context services. |
 | Provider | Protocol behavior and actual token/GPU scheduling; a lane name is not evidence of physical placement. |
-| Scheduler (proposed) | Admit, defer or request preemption of one process at a time. The OS still distributes resources and establishes release. |
+| Scheduler | Admit, defer or request preemption of one process at a time. Workspace and new batches use managed steps by default. The OS owns physical release and checks authorized placement. |
 
 General OS programs need no Git, coding task, source edit or acceptance check.
 Keep the public runtime boundary usable without the coding application.

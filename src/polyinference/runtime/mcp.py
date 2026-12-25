@@ -244,7 +244,7 @@ class MCPBroker:
                 continue
             if self._cancelled(row["operation_id"], row["process_id"]):
                 self._finish(self._request(row["operation_id"]), "cancelled", "not_started", "none", "cancelled")
-            elif row["queue_full"] or not MCPDeadline.load(row).remaining():
+            elif row["queue_full"] or not self._send_deadline(row).remaining():
                 code = "queue_full" if row["queue_full"] else "deadline"
                 self._finish(self._request(row["operation_id"]), "failed", "not_started", "none", code)
 
@@ -290,6 +290,10 @@ class MCPBroker:
             "resource_account": self.runtime.account(request.scope.process_id),
             "external_write_key": external_key, "queue_full": queue_full, "delivery": "pending",
         }
+        if self.runtime.dispatch_guard is not None:
+            window = self.runtime.dispatch_guard.send_window(row["process_id"])
+            if window:
+                row["send_window"] = window
         pool["next_ticket"] = row["ticket"]
         if not queue_full:
             pool["queue"].append(mkey)
@@ -305,6 +309,20 @@ class MCPBroker:
         return (self.records.get("mcp/cancel/" + operation_id)
                 or self._control(process_id)[1].get("cancel_requested"))
 
+    @staticmethod
+    def _send_deadline(row):
+        deadline = MCPDeadline.load(row)
+        if "send_window" not in row:
+            return deadline
+        window = MCPDeadline.load(row["send_window"])
+        ticks = (min(window.monotonic_cutoff_ns, deadline.monotonic_cutoff_ns)
+                 if window.domain == deadline.domain else 0)
+        return MCPDeadline(min(window.cutoff, deadline.cutoff), deadline.domain, ticks)
+
+    def _blocked(self, row):
+        guard = self.runtime.dispatch_guard
+        return guard is not None and guard.blocked(self._request(row["operation_id"]))
+
     def _admission_versions(self, row):
         pid, op = row["process_id"], row["operation_id"]
         process, parked, cancel = "process/" + pid, "process-parked/" + pid, "mcp/cancel/" + op
@@ -315,7 +333,7 @@ class MCPBroker:
                 or row["alias"] not in saved[1]["capabilities"] or self.records.get(parked)
                 or self.records.get(cancel) or control.get("cancel_requested")
                 or control.get("mcp_eligible", True) is False
-                or not MCPDeadline.load(row).remaining()):
+                or not self._send_deadline(row).remaining() or self._blocked(row)):
             return None
         expected = {process: saved[0], parked: 0, cancel: 0, **control_versions}
         if row["external_write_key"]:
@@ -331,7 +349,8 @@ class MCPBroker:
         self.readiness_changed = asyncio.Event()
 
     def _head(self, pool, *, claimant=None, locked_session=None):
-        if self.draining or len(pool["holds"]) >= pool["capacity"] or self.blocks_dispatch():
+        if (self.draining or len(pool["holds"]) >= pool["capacity"]
+                or (self.runtime.dispatch_guard is None and self.blocks_dispatch())):
             return None
         for key in pool["queue"]:
             saved = self.records.get(key)
@@ -422,9 +441,9 @@ class MCPBroker:
                     raise KnownUnsent("process_fenced", "denied")
                 if row["queue_full"]:
                     raise KnownUnsent("queue_full")
-                if not deadline.remaining():
+                if not self._send_deadline(row).remaining():
                     raise KnownUnsent("deadline")
-                if self.control_holds() or self.runtime.uncertain():
+                if self.runtime.dispatch_blocked(request):
                     raise KnownUnsent("reconciliation_required", "denied")
                 tool = self.config.tools[row["alias"]]
                 host_arguments = {tool.idempotency_field: row["external_write_key"]} if row["external_write_key"] else None
@@ -495,8 +514,12 @@ class MCPBroker:
                             raise KnownUnsent("catalog_pin_mismatch", "denied")
                         wire_id = self._wire_id(session)
                         body = encode("tools/call", wire_id, name=tool.remote, arguments=arguments)
-                        if ownership is not None and not ownership.claim(self, row, arguments):
-                            continue
+                        if ownership is not None:
+                            # The native worker also gates its final POST. Only its
+                            # send clock narrows, not the broker's reply deadline.
+                            claim = {**row, **self._send_deadline(row).fields()}
+                            if not ownership.claim(self, claim, arguments):
+                                continue
                         if not self._claim_tool(request, row, revision, pv, pool, session, wire_id, body):
                             if ownership is not None:
                                 ownership.release(row)
@@ -505,7 +528,7 @@ class MCPBroker:
                     finally:
                         session.lock.release()
                         self._wake_selectors()
-                await self._wait_for_selection(readiness, deadline)
+                await self._wait_for_selection(readiness, self._send_deadline(row))
         except (KnownUnsent, asyncio.TimeoutError, asyncio.CancelledError, ValueError) as exc:
             final = self.records.get(key)[1]
             if final["state"] in SENT:
@@ -575,6 +598,8 @@ class MCPBroker:
             updates[resume_ref] = {"control": key, "owner": origin["owner_ref"]}
         if call:
             call_ref, call_rev = call
+            if "send_window" in origin:
+                row["send_window"] = origin["send_window"]
             expected[call_ref] = call_rev
             updates[call_ref] = {**origin, "discovery": key}
         try:
@@ -602,7 +627,9 @@ class MCPBroker:
         wire_id = None if method.startswith("notifications/") else self._wire_id(session)
         frame = encode(method, wire_id, **params)
         revision, row = self.records.get(key)
-        if not MCPDeadline.load(row).remaining():
+        if row["kind"] == "discovery" and self._blocked(row):
+            raise KnownUnsent("reconciliation_required", "denied")
+        if not self._send_deadline(row).remaining():
             raise KnownUnsent("deadline")
         seq = row.get("stage_sequence", 0) + 1
         intent = {"stage": method, "wire_id": wire_id, "outbound_fingerprint": digest(frame),
@@ -610,6 +637,10 @@ class MCPBroker:
         self.records.compare_and_publish({**self._fence(), key: revision},
             {key: {**row, **intent, "state": "dispatch_intent"}},
             {f"mcp/stage/{key}/{seq}": intent})
+        if "send_window" in row and not self._send_deadline(row).remaining():
+            # Preserve any previous unacknowledged notification.
+            self._update_row(key, **row)
+            raise KnownUnsent("deadline")
         reply = await session.exchange(method, wire_id, frame, lambda body: self._auxiliary(key, body))
         # Even when the notification was written, only a matching list reply fences it.
         if wire_id is not None:
@@ -694,10 +725,27 @@ class MCPBroker:
         key = call_key(request.operation_id)
         if not deadline.remaining():
             return self._finish(request, "failed", "not_started", "none", "deadline")
+
+        async def transmit():
+            # deadline.wait schedules a task, so check the narrower send window
+            # again inside it. A reply still has the original response deadline.
+            row = self.records.get(key)[1]
+            if self._blocked(row):
+                return KnownUnsent("reconciliation_required", "denied")
+            if "send_window" in row and (self.draining or self._cancelled(request.operation_id, row["process_id"])):
+                return KnownUnsent("cancelled", "cancelled")
+            waiter = self.runtime.processes.read_waiter
+            if waiter and self._send_deadline(row).remaining():
+                waiter.release(request)
+            if not self._send_deadline(row).remaining():
+                return KnownUnsent("deadline")
+            return await session.exchange("tools/call", wire_id, body, lambda data: self._auxiliary(key, data))
+
         self.live[request.operation_id] = (session, wire_id)
         try:
-            response = await deadline.wait(
-                session.exchange("tools/call", wire_id, body, lambda data: self._auxiliary(key, data)))
+            response = await deadline.wait(transmit())
+            if isinstance(response, KnownUnsent):
+                return self._finish(request, response.state, "not_started", "none", response.code)
             if isinstance(response, InvalidToolResult):
                 row = self.records.get(key)[1]
                 if (request.payload.effect_class != "read" or self.sessions.get(owner) is not session
@@ -824,6 +872,12 @@ class MCPBroker:
             immutable[artifact_key(raw_ref)] = {"ref": raw_ref.model_dump(mode="json")}
             outputs.append(raw_ref)
         sent_at = row.get("sent_at")
+        if ("send_window" in row and sent_at and termination == "not_started"
+                and code in {"deadline", "cancelled", "reconciliation_required"}):
+            # A committed intent remains auditable even when we positively
+            # know it never reached the transport.
+            row = {**row, "intent_at": sent_at, "sent_at": None}
+            sent_at = None
         if sent_at:
             for metric, value, unit in (
                 ("tool_attempts", 1, "attempt"),

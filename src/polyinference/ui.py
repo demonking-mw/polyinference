@@ -19,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from . import scheduler_enabled
 from .cli import execute, load_config, load_runtime_config, record_steering
 from .config import AgentConfig
 from .costs import combine_costs, run_cost
@@ -697,6 +698,11 @@ def make_server(manager, port=8765, *, workspace=None):
             if path in assets:
                 name, content_type = assets[path]
                 return self.respond(200, Path(__file__).with_name(name).read_text(encoding="utf-8"), content_type)
+            if path in {"/scheduler.js", "/scheduler.css"}:
+                asset = Path(__file__).parent / "scheduler" / "web" / path[1:]
+                mime = "text/javascript" if path.endswith(".js") else "text/css"
+                enabled = workspace.host and workspace.host.managed and asset.is_file()
+                return self.respond(200, asset.read_text(encoding="utf-8") if enabled else "", mime)
             if path == "/api/workspace":
                 return self.respond(200, workspace.index())
             if "state_root_id" in query and (
@@ -706,6 +712,8 @@ def make_server(manager, port=8765, *, workspace=None):
                                           "code": "state_root_changed"})
             if path == "/api/workspace/runs":
                 return self.respond(200, workspace.run_page(query.get("before", [None])[0]))
+            if path == "/api/workspace/scheduler" and workspace.host and workspace.host.managed:
+                return self.respond(200, workspace.host.call(workspace.host.monitor))
             if path == "/api/workspace/chat":
                 return self.respond(200, workspace.chat(query["id"][0]))
             if path == "/api/workspace/invocation":
@@ -792,6 +800,8 @@ def make_server(manager, port=8765, *, workspace=None):
                 return self.respond(403, {"error": "Use the local test page"})
             routes = ({"/api/workspace/send", "/api/workspace/confirm"} if workspace is not None
                       else {"/api/run", "/api/steer", "/api/resume", "/api/endpoint-test"})
+            if workspace is not None and workspace.host and workspace.host.managed:
+                routes.update({"/api/workspace/scheduler", "/api/workspace/preview"})
             if self.path not in routes:
                 return self.respond(404, {"error": "Not found"})
             try:
@@ -808,6 +818,9 @@ def make_server(manager, port=8765, *, workspace=None):
                     try:
                         if self.path == "/api/workspace/confirm":
                             return self.respond(200, workspace.confirm(data))
+                        if self.path in {"/api/workspace/scheduler", "/api/workspace/preview"}:
+                            action = workspace.host.control if self.path.endswith("scheduler") else workspace.host.check
+                            return self.respond(200, workspace.host.call(action, data))
                         return self.respond(202, workspace.start(data))
                     except WorkspaceRequestError as exc:
                         return self.respond(exc.status, {"error": str(exc), "code": exc.code})
@@ -846,7 +859,10 @@ def make_server(manager, port=8765, *, workspace=None):
 def serve_workspace(config_path, port=8765, *, sim_haiku=False, web_search_provider=None):
     from .ui_workspace import Workspace
 
-    config = load_runtime_config(config_path)
+    loader = load_runtime_config
+    if scheduler_enabled():
+        from .scheduler.routing import load_config as loader
+    config = loader(config_path)
     if web_search_provider:
         config = config.model_copy(update={"web_search_provider": web_search_provider})
     workspace = Workspace(config, sim_haiku=sim_haiku)

@@ -358,8 +358,14 @@ class BoundTools:
         if retained[1]["intent"] != intent:
             raise ValueError("MCP step reused with changed intent")
         request = OperationRequest.model_validate(retained[1]["request"])
+        waiter = runtime.processes.read_waiter
+        watched = waiter and waiter.observe(request)
+        cancelled = False
         try:
             result = await runtime.execute(request)
+        except asyncio.CancelledError:
+            cancelled = True
+            raise
         except runtime.mcp.uncertain_effect:
             pending = await self.status(step)
             return pending if pending and pending.state == "uncertain" else self._unsent(op, "denied", "reconciliation_required")
@@ -368,6 +374,9 @@ class BoundTools:
             if row:
                 raise
             return self._unsent(op, "denied", "process_denied")
+        finally:
+            if watched:
+                await waiter.rejoin(request, cancelled=cancelled)
         if not await runtime.mcp.await_delivery(op, self.process_id, request.deadline):
             return self._undelivered(result, request, "delivery_deferred")
         self._authorized()
