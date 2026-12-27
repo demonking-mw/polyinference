@@ -9,6 +9,14 @@ the environment running PolyInference and check `codex login status`.
 The workspace verifies the app-server account type before submission and
 rejects API-key authentication.
 
+Managed profiles can also check the subscription limits before scheduling.
+Configure the native CLI aliases with a shared account, a shared provider
+pool and `"codex_plan": true` on the account. See
+`docs/modules/scheduler.md` for the settings and reset policy. The workspace
+shows the windows returned by the signed-in CLI under **OS Monitoring →
+Scheduled work**. A plan may report only a weekly window. The scheduler
+does not infer missing windows or send a prompt to check them.
+
 | Agent | Cloud role |
 | --- | --- |
 | Simple | General model when Cloud is selected. The bundled configuration selects Cloud by default. |

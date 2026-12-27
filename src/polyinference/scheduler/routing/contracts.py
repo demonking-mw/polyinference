@@ -52,7 +52,23 @@ class Window(Wire):
         return self
 
 
+class SharedCap(Wire):
+    key: Identifier
+    seconds: Positive = Field(le=315_576_000)
+    max_calls: Count | None = None
+    max_tokens: Count | None = None
+    max_microusd: Count | None = None
+
+    @model_validator(mode="after")
+    def require_cap(self):
+        if self.max_calls is self.max_tokens is self.max_microusd is None:
+            raise ValueError("Specify at least one shared account cap")
+        return self
+
+
 class Account(Wire):
+    shared_cap: SharedCap | None = Field(default=None, exclude_if=lambda v: v is None)
+    codex_plan: bool = Field(default=False, strict=True, exclude_if=lambda v: not v)
     max_inflight: Positive | None = None
     windows: tuple[Window, ...] = ()
     cooldown_until: AwareDatetime | None = None
@@ -156,6 +172,8 @@ class WindowEvidence:
 
 
 class Candidate(Wire):
+    plan_windows: tuple[tuple[int, float, AwareDatetime], ...] = Field(default=(), exclude_if=lambda v: not v)
+    plan_observed: AwareDatetime | None = Field(default=None, exclude_if=lambda v: v is None)
     binding: str
     model: str
     location: Location | None

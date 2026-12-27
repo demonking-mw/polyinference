@@ -7,7 +7,7 @@ from math import ceil
 from operator import attrgetter
 from typing import NamedTuple
 
-from pydantic import AwareDatetime
+from pydantic import AwareDatetime, Field
 
 from ...contracts import Wire
 from ...primitives import canonical, digest
@@ -41,17 +41,25 @@ class Attempt(Wire):
     observation_revision: int = 0
     intent_digest: str | None = None
     output_limit: int | None = None
+    # Derived on each replay from the settled OS receipt. Never include
+    # these observations in a new handoff or its authority fingerprint.
+    submission_confirmed: bool = Field(default=False, exclude=True)
+    output_cutoff: bool = Field(default=False, exclude=True)
 
     def observe(self, result):
         if (not result or result["execution_termination"] == "unknown"
                 or result["effects"] == "unknown" or result["state"] == "uncertain"):
             return self
         provider = result["extensions"].get("polyinference/provider-error", {})
+        attempted = result["extensions"].get("polyinference/attempted-backend", {})
+        incomplete = result["extensions"].get("polyinference/incomplete-generation", {})
         used = next((measure["value"] for measure in result["usage"]
                      if measure["metric"] == "tokens" and measure["provenance"] == "provider_reported"), None)
         update = {
             "finished": result["finished_at"],
             "success": result["state"] == "succeeded",
+            "submission_confirmed": bool(result.get("actual_backend") or attempted.get("submitted") is True),
+            "output_cutoff": incomplete.get("category") == "output_limit",
             "fault": provider.get("category"),
             "retry_ms": max(0, provider.get("retry_after_ms") or 0),
         }

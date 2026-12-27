@@ -9,7 +9,8 @@ from functools import cached_property
 from math import ceil
 from typing import get_args
 
-from .config import Node
+from .codex_plan import RETRY
+from .config import Node, model_tier
 from .contracts import Candidate, Classification, Effort, RouteRequest
 from .ledger import Capacity, Estimate, budget_block, reset
 
@@ -28,8 +29,10 @@ def input_size(req, node, output):
     base = next((size for name, size in req.prepared_inputs if name == node.name), None)
     if base is None:
         return None
-    # Supported raw adapters encode a single integer reply limit on the wire.
-    return base + (len(str(output)) if node.route.output_sizes and output else 0)
+    if not node.route.output_sizes or not output:
+        return base
+    budget = node.endpoint.reasoning_budget_for(output)
+    return base + len(str(output)) + (len(str(budget)) if budget else 0)
 
 
 def exclusion(node, req):
@@ -51,6 +54,8 @@ def _qualify(config, node, req, output):
         return blocked
     if node.unavailable:
         return "provider client unavailable"
+    if model_tier(endpoint) == 0:
+        return "Terra excluded from managed inference"
     if req.bracket is not None and req.bracket != route.bracket:
         return "model bracket"
     if (route.roles and req.role not in route.roles) or (route.phases and req.phase not in route.phases):
@@ -131,6 +136,7 @@ class Option:
     attempt: Estimate
     opportunity: float = 0
     contention: int = 0
+    displaced: int = 0
     protects_target: bool = False
     recovery_at: datetime | None = None
 
@@ -270,7 +276,7 @@ def duration_seconds(route, tokens, typical):
 
 
 def evaluate(config, node: Node, req: RouteRequest, capacity: Capacity, *, future=None, retry=False,
-             ceilings_only=False):
+             ceilings_only=False, availability=None):
     at = capacity.at
     endpoint, route, limits = node.endpoint, node.route, node.limits
     output = output_limit(config, node, req)
@@ -281,11 +287,14 @@ def evaluate(config, node: Node, req: RouteRequest, capacity: Capacity, *, futur
     pool_active = capacity.pools[node.pool]
     account_active = capacity.accounts[node.account]
     unknown = not limits.available or bool(limits.known_until and at >= limits.known_until)
+    plan = node.plan if limits.codex_plan else None
+    stale_plan = limits.codex_plan and (not plan or not plan.observed <= at < plan.refresh)
     attempt = Estimate(tokens, ceil(tokens * rate) if priced else None, rate,
                        bool(route.verified_total_tokens), unknown, retry)
     typical, busy, samples = capacity.service(node)
     duration = duration_seconds(route, tokens, typical)
     remaining, opportunity, evidence = [], [], []
+    reuse = None
 
     def result(state="run", reason="available", wake=None, recovery=None):
         # Freeze the complete evidence once after eligibility, including
@@ -297,10 +306,15 @@ def evaluate(config, node: Node, req: RouteRequest, capacity: Capacity, *, futur
             recent_median_seconds=typical, recent_p75_seconds=busy, duration_samples=samples,
             effort=endpoint.reasoning_effort if endpoint.protocol == "codex_app_server" else None,
             active=pool_active, capacity=endpoint.max_inflight, verified_total_tokens=route.verified_total_tokens,
-            account_active=account_active, account_capacity=limits.max_inflight, quota_known=not unknown,
+            account_active=account_active, account_capacity=limits.max_inflight, quota_known=not (unknown or stale_plan),
+            plan_windows=tuple((w.minutes, w.percent, w.reset) for w in plan.windows) if plan else (),
+            plan_observed=plan.observed if plan else None,
             evaluated_at=at, limits=limits, remaining=tuple(remaining), window_evidence=tuple(evidence),
         )
-        return Option(node, candidate, attempt, opportunity=min(opportunity, default=0), recovery_at=recovery)
+        surplus = min(opportunity, default=0)
+        if reuse is not None:
+            availability[reuse] = candidate, surplus, recovery
+        return Option(node, candidate, attempt, opportunity=surplus, recovery_at=recovery)
 
     if issue := _qualify(config, node, req, output):
         return result("reject", issue)
@@ -320,11 +334,26 @@ def evaluate(config, node: Node, req: RouteRequest, capacity: Capacity, *, futur
         return result("reject", "attempt exceeds account window")
     if ceilings_only:
         return result()
+    # After every per-request check, the remaining account evidence is
+    # constant for this node and capacity snapshot. Token windows require
+    # a verified, fixed charge. Keep future starts and reserve owners
+    # private. Never reuse an attempt or a mutable placement decision.
+    if (availability is not None and (not req.start or req.start <= at)
+            and not (future and req.objective_id in future.owners)):
+        reuse = node.name, output, attempt.cost, duration, req.reserve_allowed
+        if reuse in availability:
+            candidate, surplus, recovery = availability[reuse]
+            return Option(node, candidate, attempt, opportunity=surplus, recovery_at=recovery)
+    if stale_plan:
+        return result("wait", "awaiting Codex plan evidence", at + RETRY)
     unknown_exhausted = capacity.unknown[node.account] >= limits.unknown_allowance
     if unknown and unknown_exhausted:
         return result("wait", "unknown account availability")
     waits = []
     recovery = at
+    if plan:
+        if until := plan.blocked_until(at):
+            waits.append((until, "Codex subscription limit"))
     if req.start and at < req.start:
         waits.append((req.start, "scheduled start"))
     failures, cooldown = capacity.health(node.account, limits)
@@ -424,6 +453,15 @@ def projected_recovery(option, req, capacity, forecast, earlier, *, wake=None, o
 
 def select(options, req, at, recovery):
     """Optimize soft completion, resource alternatives, cost and model fidelity in that order."""
+    # Once a soft target has passed, a charge cannot make it on time.
+    # Keep explicit metered pins and paid-only workloads. Automatic fallback
+    # waits for an eligible unmetered alternative before the hard cutoff.
+    if req.target and req.target <= at and not req.binding:
+        unpaid = [o for o in options if o.node.billing != "metered" and (
+            o.candidate.state == "run" or o.candidate.state == "wait" and
+            not closed(req, o.recovery_at or o.candidate.wake_at or at))]
+        if unpaid:
+            options = unpaid
     free = [o for o in options if o.candidate.state == "run"]
     waiting = [o for o in options if o.candidate.state == "wait"]
     if not free:
@@ -438,7 +476,7 @@ def select(options, req, at, recovery):
         late = (finish - desired).total_seconds() if desired else 0
         fidelity = -c.bracket if req.priority >= 3 else 0
         effort = EFFORTS.index(c.effort) if c.effort else 0
-        return (max(0, late), option.contention, c.billing == "metered",
+        return (max(0, late), option.displaced, c.billing == "metered", option.contention,
                 c.estimated_microusd is None, c.estimated_microusd or 0, fidelity,
                 -option.opportunity if c.billing == "subscription" else 0,
                 -effort if req.priority >= 3 else effort,
@@ -451,7 +489,13 @@ def select(options, req, at, recovery):
     # against the actual winning route, including its estimated completion.
     earliest = at + timedelta(seconds=best.candidate.estimated_seconds)
     if best.node.billing != "metered" and (not desired or earliest <= desired):
-        return best
+        # Prefer another timely prepaid opening to taking a constrained
+        # peer's only slot. Mere slot pressure cannot justify buying a call.
+        if not desired or not best.contention:
+            return best
+        waiting = [o for o in waiting if o.node.billing != "metered" and o.recovery_at
+                   and o.node.pool != best.node.pool and o.node.account != best.node.account
+                   and o.recovery_at + timedelta(seconds=o.candidate.estimated_seconds) <= desired]
     for option in sorted(waiting, key=lambda o: (o.candidate.wake_at is None, o.candidate.wake_at, o.node.name)):
         c = option.candidate
         metered = c.billing == "metered"

@@ -290,6 +290,32 @@ def test_protected_charge_cannot_age_while_the_account_is_unavailable(tmp_path, 
     assert plan.estimate_quota(patient, decision) == (after(70), after(74))
 
 
+def test_same_pool_model_aliases_share_only_equivalent_wait_projections(tmp_path, monkeypatch):
+    from polyinference.scheduler.routing import router as routing
+
+    aliases = {"m" + str(i): dict(endpoint=endpoint("model" + str(i), max_inflight=1),
+                                  account="paid", pool="one", billing="subscription") for i in range(8)}
+    cfg = config(tmp_path, account=dict(cooldown_until=after(2)), routes=aliases)
+    router = Router(cfg, clock=lambda: T)
+    jobs = [req(process_id=f"j{i}", objective_id=f"j{i}", bindings=tuple(aliases),
+                input_tokens=30+i, target=after(100+i)) for i in range(48)]
+    count = 0
+    project = routing.projected_recovery
+
+    def measure(*args, **kwargs):
+        nonlocal count
+        count += 1
+        return project(*args, **kwargs)
+
+    monkeypatch.setattr(routing, "projected_recovery", measure)
+    plan = router.plan(ready=jobs)
+    assert plan.choose(jobs[0]).state == "wait"
+    plan._schedule_waiters()
+    assert [(charge.at, finish) for charge, finish in plan.schedule] == [
+        (after(i+2), after(i+3)) for i in range(len(jobs))]
+    assert count <= 2 * len(jobs)
+
+
 def test_pressure_applies_to_projected_requests_even_when_queried_out_of_order(tmp_path):
     cfg = config(tmp_path, account=dict(windows=[dict(seconds=60, limit=1, used=1, observed_at=after(-50))]),
                  routes={
@@ -590,6 +616,35 @@ def test_next_poll_is_separate_from_estimated_paid_service(tmp_path, quick_cost,
     assert [(a.at, end) for a, end in plan.schedule] == [tuple(map(after, seconds))]
     router.clock = lambda: after(1)
     assert router.choose(first).binding == ("later" if seconds[0] == 2 else "early")
+
+
+@pytest.mark.parametrize(("target", "peer_target", "cutoff", "workers", "choice"), [
+    (None, None, None, 2, "local"),
+    (60, 60, None, 2, "local"),
+    (60, 8, None, 2, "local"),  # Equal finish is timely.
+    (60, -1, None, 2, "local"),
+    (60, 7, None, 2, "cloud"),
+    (60, 4, None, 1, "local"),  # Paid work would also block the only worker.
+    (60, 6, None, 1, "cloud"),
+    (3, None, None, 2, "cloud"),  # The flexible request has its own deadline.
+    (60, None, 4, 2, "cloud"),  # The peer must start strictly before +4.
+    (60, None, 4.1, 2, "local"),
+])
+def test_busy_peer_alone_cannot_justify_metered_service(
+        tmp_path, target, peer_target, cutoff, workers, choice):
+    cfg = config(tmp_path, local=endpoint("tiny", "local", max_inflight=1), max_workers=workers,
+                 cloud=endpoint("metered", estimated_microusd_per_token=1),
+                 routes={"local": dict(estimated_seconds=4),
+                         "cloud": dict(output_tokens=90, estimated_seconds=2)})
+    router = Router(cfg, clock=lambda: T)
+    flex = req(target=after(target) if target else None)
+    peer = req(process_id="peer", objective_id="peer", binding="local",
+               target=after(peer_target) if peer_target else None, cutoff=after(cutoff) if cutoff else None)
+    for ready in ((flex, peer), (peer, flex)):
+        plan = router.plan(ready=ready)
+        assert plan.choose(flex).binding == choice
+        assert plan.choose(peer).binding == "local"
+        assert router.choose(flex.model_copy(update={"allow_metered": False}), ready=ready).binding == "local"
 
 
 def test_keep_the_only_timely_route_for_a_peer_with_a_late_alternative(tmp_path):

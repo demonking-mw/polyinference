@@ -2,19 +2,22 @@
 
 from __future__ import annotations
 
-from bisect import bisect_right, insort
+import asyncio
+from bisect import bisect_left, bisect_right, insort
 from collections import Counter
 from dataclasses import replace
 from datetime import datetime, timedelta
 from operator import attrgetter
 from shutil import which
 from typing import NamedTuple
+from uuid import uuid4
 
 from ...contracts import OperationRequest, OperationResult
 from ...primitives import canonical, digest, now, operation_fingerprint
 from ...runtime.inference import EndpointError
 from ...runtime.process_policy import artifacts
 from ...system_settings import RuntimeConfig
+from .codex_plan import PlanMonitor
 from .config import catalog
 from .contracts import Decision, Observation, RouteRequest
 from .ledger import Capacity, Ledger, reset
@@ -31,6 +34,7 @@ from .selection import (
     projected_recovery,
     select,
 )
+from .shared import shared_limit
 
 # Cache only content-free projections of identical requirements within one
 # synchronous pass. Ledger identities are always rechecked at claim and send.
@@ -65,6 +69,7 @@ class Router:
         self._projection = None
         self.handoff_state = None
         self.claims = {}
+        self._shared_holds = {}
         if self.runtime is not None:
             if getattr(runtime, "inference_guard", None) is not None:
                 raise ValueError("A managed inference guard is already installed")
@@ -78,6 +83,22 @@ class Router:
                     self.nodes[name] = replace(node, unavailable=True)
             self.ledger.restore(self.nodes.values())
             runtime.inference_guard = self
+
+    _monitor = None
+
+    async def start_monitor(self, wake):
+        monitor = PlanMonitor(self)
+        if self.runtime is not None and monitor.commands and self._monitor is None:
+            # Avoid sending the first request to a fallback simply because
+            # an enabled subscription check has not had a chance to finish.
+            await monitor.refresh()
+            self._monitor = asyncio.create_task(monitor.poll(wake))
+
+    async def stop_monitor(self):
+        if self._monitor:
+            self._monitor.cancel()
+            await asyncio.gather(self._monitor, return_exceptions=True)
+            self._monitor = None
 
     def account_state(self, name):
         return self.observations.state(name)
@@ -250,7 +271,9 @@ class Router:
         elif c.state == "run":
             if selected.protects_target:
                 reason = "preserve a peer’s only timely opening"
-            elif any(o.contention > selected.contention for o in viable):
+            elif any(o.displaced > selected.displaced for o in viable):
+                reason = "protect a peer's deadline or remaining allowance"
+            elif any(o.contention > selected.contention and o.node.billing == c.billing for o in viable):
                 reason = "preserve the only route for ready work"
             elif any(o.node.billing != "metered" and o.candidate.state != "reject"
                      for o in options) and c.billing == "metered":
@@ -283,6 +306,11 @@ class Router:
             raise RouteChanged("Route eligibility changed before dispatch")
         self.ledger.pin(request, node.name)
         if not replay:
+            if policy := node.limits.shared_cap:
+                hold = uuid4().hex
+                if shared_limit(policy, option.attempt, at, hold=hold):
+                    raise RouteChanged("Shared account allowance changed before dispatch")
+                self._shared_holds[request.process_id] = hold, policy, option.attempt
             self.ledger.pending[request.process_id] = option.attempt.grant(request, node, at)
             self.claims[request.process_id] = request, node, demand
 
@@ -290,6 +318,9 @@ class Router:
         """Discard only the provisional claim. Unknown handoffs retain durable ownership."""
         self.claims.pop(request.process_id, None)
         self.ledger.pending.pop(request.process_id, None)
+        if retained := self._shared_holds.pop(request.process_id, None):
+            hold, policy, estimate = retained
+            shared_limit(policy, estimate, self.clock(), hold=hold, release=True)
         self.ledger.refresh()
 
     def check_delivery(self, result):
@@ -362,6 +393,20 @@ class Router:
         # A later promotion or a changed quota must never expand a retained
         # response's output allowance during crash recovery.
         debit = option.attempt.grant(actual, node, at, operation.operation_id)
+        if policy := node.limits.shared_cap:
+            retained = self._shared_holds.get(request.process_id)
+            hold = retained[0] if retained else None
+            blocked = shared_limit(policy, option.attempt, at, debit=True, hold=hold)
+            if blocked:
+                raise EndpointError("Managed admission denied: " + blocked[1])
+            self._shared_holds.pop(request.process_id, None)
+            # A cross-workspace writer can hold the transaction briefly.
+            # Keep the conservative charge if it is now too late to send.
+            checked = self.clock()
+            if closed(request, checked) or checked >= operation.deadline:
+                raise EndpointError("Managed send window closed during shared account debit")
+            if int(checked.timestamp()) // policy.seconds != int(at.timestamp()) // policy.seconds:
+                raise EndpointError("Shared account period changed before provider handoff")
         self.ledger.debit(debit.model_copy(update={
             "intent_digest": operation.intent_digest, "output_limit": output_tokens,
         }))
@@ -460,6 +505,27 @@ class PlanningPass:
         return max(self.worker_open, self.account_open.get(account, self.capacity.at),
                    self.pool_open.get(pool, self.capacity.at))
 
+    def _shared_opening(self, option):
+        policy = option.node.limits.shared_cap
+        if not policy or self.router.runtime is None:
+            return
+        if option.candidate.state != "run" and option.recovery_at is None:
+            # Missing provider evidence must stay unprojectable.
+            return
+        # Call counts do not depend on the request. For other policies
+        # retain the entire estimate, including evidence and price bounds.
+        # Only the planning pass can reuse this read. Claim and handoff
+        # must each take the writer lock and recheck the actual charge.
+        variable = policy.max_tokens is not None or policy.max_microusd is not None
+        key = option.node.account, option.attempt if variable else None
+        if key not in self.shared_openings:
+            self.shared_openings[key] = shared_limit(policy, option.attempt, self.capacity.at)
+        blocked = self.shared_openings[key]
+        # A provider reset cannot open a still exhausted shared account.
+        if blocked and (blocked[0] == "reject" or not option.recovery_at or blocked[2] > option.recovery_at):
+            option.block(*blocked)
+            option.recovery_at = blocked[2]
+
     def _options(self, request):
         if request.process_id not in self.pins:
             self.pins[request.process_id] = self.router.ledger.binding(request)
@@ -484,9 +550,10 @@ class PlanningPass:
                         choices.append(self.exclusions[label])
                         continue
                 option = evaluate(self.router.config, node, request, self.capacity,
-                                  future=self.forecast.get(node.account))
+                                  future=self.forecast.get(node.account), availability=self.availability)
                 if self.live and option.candidate.reason in {"physical pool busy", "account concurrency"}:
                     option.recovery_at = self.capacity.at
+                self._shared_opening(option)
                 if reuse:
                     self.exclusions[label] = option
                 if pinned and node.name != pinned:
@@ -521,21 +588,43 @@ class PlanningPass:
             alternatives = timely or alternatives
             if not alternatives:
                 continue
-            groups.append((ids, alternatives))
+            # The peer can wait on a busy slot up to the last start that
+            # still meets its target. A start cutoff is strictly exclusive.
+            # A target already out of reach does not justify an extra charge.
+            end = desired if timely else peer.expires
+            available = (peer.cutoff - self.capacity.at).total_seconds() - 1e-6 if peer.cutoff else float("inf")
+            slack = []
+            for o in alternatives:
+                delay = (end - self.capacity.at).total_seconds() - o.candidate.estimated_seconds if end else -1
+                slack.append(min(available, delay) if delay >= 0 else available)
+            groups.append((ids, alternatives, slack))
             first = alternatives[0].node
             if all(o.node.pool == first.pool for o in alternatives):
                 pools[first.pool] += len(ids)
             if all(o.node.account == first.account for o in alternatives):
                 accounts[first.account] += len(ids)
                 tokens[first.account] += len(ids) * min(o.attempt.tokens for o in alternatives)
-        for ids, alternatives in groups:
+        # Index deadlines once, then compare each candidate's own duration.
+        # A different device still occupies the last worker if there is only one.
+        critical = {name: [] for name in self.router.nodes}
+        last_worker = len(self.live) + 1 >= self.router.config.max_workers
+        for ids, alternatives, slack in groups:
             shared = set()
+            thresholds = {}
             for name, node in self.router.nodes.items():
                 if all(self._displaces(node, o, pools, accounts, tokens) for o in alternatives):
                     pressure[name] += len(ids)
                     shared.add(name)
-            blocked.update(dict.fromkeys(ids, frozenset(shared)))
-        return pressure, blocked
+                elif not last_worker:
+                    continue
+                # A depleted allowance cannot be reused when the slot opens.
+                latest = max((-1 if self._depletes(node, o, accounts, tokens) else delay)
+                             for o, delay in zip(alternatives, slack))
+                if latest != float("inf"):
+                    thresholds[name] = latest
+                    critical[name].extend([latest] * len(ids))
+            blocked.update(dict.fromkeys(ids, (shared, thresholds)))
+        return pressure, blocked, {name: sorted(times) for name, times in critical.items()}
 
     def _ranked(self, request, choices):
         """Use the same peer pressure when forecasting a wait as when choosing it."""
@@ -546,13 +635,20 @@ class PlanningPass:
             return choices, viable
         if self.pressure is None:
             self.pressure = self._pressure()
-        pressure, blocked = self.pressure
-        own = blocked.get(request.process_id, ())
-        key = id(choices), own
+        pressure, blocked, critical = self.pressure
+        group = blocked.get(request.process_id)
+        key = id(choices), id(group)
         if key not in self.ranked:
+            own, thresholds = group or ((), {})
+
+            def rank(option):
+                name = option.node.name
+                seconds = option.candidate.estimated_seconds
+                displaced = bisect_left(critical[name], seconds) - (thresholds.get(name, float("inf")) < seconds)
+                return replace(option, contention=pressure[name] - (name in own), displaced=displaced)
+
             self.ranked[key] = [
-                replace(o, contention=pressure[o.node.name] - (o.node.name in own))
-                if o.candidate.state == "run" else o for o in choices
+                rank(o) if o.candidate.state == "run" else o for o in choices
             ]
         return self.ranked[key], viable
 
@@ -565,6 +661,13 @@ class PlanningPass:
         needed = max(1, accounts[node.account])
         if c.account_capacity and c.account_active + needed >= c.account_capacity:
             return True
+        return self._depletes(node, other, accounts, tokens)
+
+    def _depletes(self, node, other, accounts, tokens):
+        if node.account != other.node.account:
+            return False
+        c = other.candidate
+        needed = max(1, accounts[node.account])
         limits = node.limits
         if not c.quota_known and self.capacity.unknown[node.account] + needed >= limits.unknown_allowance:
             return True
@@ -589,7 +692,10 @@ class PlanningPass:
         if forecast and request.objective_id in forecast.owners:
             return None
         tokens = option.attempt.tokens if any(w.unit == "tokens" for w in node.limits.windows) else 0
-        return (node.name, option.recovery_at, tokens, request.reserve_allowed)
+        # Aliases on the same account and physical pool compete for the
+        # same openings. Reuse only the placement bound. _fit still keys
+        # the duration and hard cutoffs, and never shares a binding choice.
+        return (node.account, node.pool, option.recovery_at, tokens, request.reserve_allowed)
 
     def _preceding(self, request, choices, earlier, placements, count):
         key = self._placement(request, choices)
@@ -733,6 +839,8 @@ class PlanningPass:
             self.generation = self.router.observations.generation
             self.pins = {}
             self.options = {}
+            self.availability = {}
+            self.shared_openings = {}
             self.exclusions = {}
             self.schedule = None
             self.recoveries = {}
@@ -755,6 +863,29 @@ class PlanningPass:
         if cacheable:
             self.decisions[key] = result
         return result
+
+    def contested_seconds(self, binding, forecast, *, worker_full, service_budget=None):
+        """Expected Top service when this grant would consume its last eligible lane."""
+        _, options = self._options(forecast.model_copy(update={"start": None}))
+        viable = [o for o in options if o.candidate.state == "run"]
+        if not viable:
+            return None
+        # Do not require a metered fallback to free an otherwise usable slot.
+        viable = [o for o in viable if o.node.billing != "metered"] or viable
+        if service_budget is not None:
+            # A lane that is too slow must not suddenly appear useful as
+            # the release draws near. If all are late, still let imminent
+            # Top work use the first opportunity under the default policy.
+            viable = [o for o in viable if o.candidate.estimated_seconds <= service_budget] or viable
+        chosen = self.router.nodes[binding]
+        for option in viable:
+            other, c = option.node, option.candidate
+            same_pool = chosen.pool == other.pool and c.active + 1 >= c.capacity
+            same_account = (chosen.account == other.account and c.account_capacity is not None
+                            and c.account_active + 1 >= c.account_capacity)
+            if not worker_full and not same_pool and not same_account:
+                return None
+        return min(o.candidate.estimated_seconds for o in viable)
 
     def estimate_quota(self, request, decision):
         """Project one step in service order, without claiming a grant or changing a choice."""

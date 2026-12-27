@@ -9,6 +9,7 @@ from typing import Annotated
 from pydantic import Field, model_validator
 
 from ...system_settings import Endpoint, RuntimeConfig
+from .codex_plan import Plan
 from .contracts import Account, Billing, Budget, Route
 
 Name = Annotated[str, Field(pattern=r"^[a-zA-Z][a-zA-Z0-9_-]{0,63}$")]
@@ -43,7 +44,12 @@ class RoutingConfig(RuntimeConfig):
                 raise ValueError("Unknown routing account")
         if set(self.role_bindings.values()) - {"local", "cloud"} - self.routes.keys():
             raise ValueError("Role binding has no configured route")
-        catalog(self)
+        # Resolve omitted brackets on the validated route itself. Otherwise
+        # dumping a profile writes Route's default 1 and turns that value
+        # into an explicit downgrade on the next load or configuration pin.
+        for node in catalog(self):
+            if node.name in self.routes and node.route is not self.routes[node.name]:
+                self.routes[node.name] = node.route
         return self
 
     def token_limits_for_binding(self, binding):
@@ -64,6 +70,16 @@ class Node:
     alias: str
     unavailable: bool = False
     observation_revision: int = 0
+    plan: Plan | None = None
+
+
+TIERS = {1: "Small worker", 2: "Solid worker", 3: "Frontier"}
+
+
+def model_tier(endpoint):
+    if endpoint.inference_location == "local":
+        return 1
+    return {"astra": 3, "sol": 2, "luna": 1, "terra": 0}.get(endpoint.model.lower().rsplit("-", 1)[-1])
 
 
 def catalog(config) -> tuple[Node, ...]:
@@ -74,6 +90,9 @@ def catalog(config) -> tuple[Node, ...]:
     for name in sorted(set(config.role_bindings.values()) | routes.keys()):
         route = routes.get(name, Route())
         endpoint = getattr(config, name)
+        tier = model_tier(endpoint)
+        if tier is not None and "bracket" not in route.model_fields_set:
+            route = route.model_copy(update={"bracket": tier})
         if endpoint.estimated_microusd_per_token:
             default = "metered"
         elif endpoint.protocol == "codex_app_server":
@@ -88,6 +107,11 @@ def catalog(config) -> tuple[Node, ...]:
         if billing != "metered" and endpoint.estimated_microusd_per_token:
             raise ValueError("A priced endpoint must declare metered billing")
         account = route.account or name
+        if accounts.get(account) and accounts[account].codex_plan and (
+                billing != "subscription" or endpoint.protocol != "codex_app_server"
+                or not endpoint.command or tuple(endpoint.command[1:]) != ("app-server",)
+                or Path(endpoint.command[0]).name != "codex"):
+            raise ValueError("Codex plan reads require the native codex app-server subscription")
         pool = route.pool or name
         if endpoint.inference_location == "local":
             # Plain profiles can bind multiple models to the same local
