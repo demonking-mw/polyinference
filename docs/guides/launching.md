@@ -26,6 +26,13 @@ work. The configured worker, endpoint and run-budget bounds apply across those c
 To use a real local model, run `polyinference workspace CONFIG --port 8766`
 with its configured endpoint. See `docs/guides/ui.md` for workspace controls.
 
+For multiple models, point this command at a routing configuration with a
+fresh state directory. Start the local engine named in that configuration
+first. Use one native Codex account for aliases that share a subscription.
+To check usage before sending anything, open **OS Monitoring** and inspect
+the subscription window and observation time. See `docs/modules/scheduler.md`
+for model groups, account setup and behavior while the reading is pending.
+
 Scheduling starts with the workspace. A closed tab does not stop the server.
 To run the same queue without a web server, stop that owner and launch
 `python -m polyinference.scheduler CONFIG`. Keep any `--sim-haiku` and

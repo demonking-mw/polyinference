@@ -405,6 +405,70 @@ not cover the later provider's enclosing-repository trigger.
 | [FIX-0378](#fix-0378) | 2026-12-24 | Trace three Simple follow-up failures in the V2 workspace |
 | [FIX-0379](#fix-0379) | 2026-12-25 | Make V2 request outcomes and chat state visible |
 | [FIX-0380](#fix-0380) | 2026-12-25 | Merge V2 chat and monitoring while preserving managed model brackets |
+| [FIX-0381](#fix-0381) | 2026-12-25 | Agent task grouping, recurring actions and chat references |
+| [FIX-0382](#fix-0382) | 2026-12-26 | Identify current owners in OS and Agent Monitoring |
+| [FIX-0383](#fix-0383) | 2026-12-26 | Keep managed model groups stable across profile reloads |
+| [FIX-0384](#fix-0384) | 2026-12-26 | Read native Codex subscription limits before routing |
+| [FIX-0385](#fix-0385) | 2026-12-26 | Avoid unnecessary paid catch-up after a missed target |
+| [FIX-0386](#fix-0386) | 2026-12-26 | Enforce a shared ceiling across independent scheduler hosts |
+| [FIX-0387](#fix-0387) | 2026-12-26 | Give ordinary agents a checkpoint during sustained Top traffic |
+| [FIX-0388](#fix-0388) | 2026-12-26 | Protect the next safe start for forecast Top work |
+| [FIX-0389](#fix-0389) | 2026-12-26 | Continue recurring work without a fixed occurrence count |
+| [FIX-0390](#fix-0390) | 2026-12-26 | Edit the applicable occurrence of a series safely |
+| [FIX-0391](#fix-0391) | 2026-12-26 | Adapt a confirmed output cutoff without replaying partial work |
+| [FIX-0392](#fix-0392) | 2026-12-26 | Let Simple finish long responses in bounded sections |
+| [FIX-0393](#fix-0393) | 2026-12-26 | Leave room for a visible reply on compatible local models |
+| [FIX-0394](#fix-0394) | 2026-12-26 | Release a worker at a verified retry checkpoint |
+| [FIX-0395](#fix-0395) | 2026-12-26 | Explain submission, waits and retry costs from durable evidence |
+| [FIX-0396](#fix-0396) | 2026-12-26 | Distinguish missing document reads from empty searches |
+| [FIX-0397](#fix-0397) | 2026-12-26 | Distinguish a busy slot from a lost deadline before buying service |
+| [FIX-0398](#fix-0398) | 2026-12-26 | Reuse equivalent service openings across model aliases |
+| [FIX-0399](#fix-0399) | 2026-12-26 | Lead batch status with one line per objective |
+| [FIX-0400](#fix-0400) | 2026-12-26 | Investigate compiler lookup in an isolated stdio tool |
+| [FIX-0401](#fix-0401) | 2026-12-26 | Distinguish a long MCP result preview from its complete artifact |
+| [FIX-0402](#fix-0402) | 2026-12-26 | Investigate arithmetic, translation and generated tests on local profiles |
+| [FIX-0403](#fix-0403) | 2026-12-26 | Bound multiline retries and reject repeated answer endings |
+| [FIX-0404](#fix-0404) | 2026-12-26 | Distinguish accepted batch controls from confirmed stops |
+| [FIX-0405](#fix-0405) | 2026-12-26 | Make waiting requests and binding owners traceable in Agent Monitoring |
+| [FIX-0406](#fix-0406) | 2026-12-26 | Check a corrected task privately before resuming it |
+| [FIX-0407](#fix-0407) | 2026-12-26 | Show actual slot bindings on direct-mode agent cards |
+| [FIX-0408](#fix-0408) | 2026-12-26 | Assemble one bounded replacement for a long Simple revision |
+| [FIX-0409](#fix-0409) | 2026-12-26 | Recognize an explicit full revision of a pasted document |
+| [FIX-0410](#fix-0410) | 2026-12-26 | Make recurrence controls and plan times unambiguous |
+| [FIX-0411](#fix-0411) | 2026-12-26 | Distinguish a waiting position from a running attempt |
+| [FIX-0412](#fix-0412) | 2026-12-26 | Investigate stale directions and allocation choices after a lookup |
+| [FIX-0413](#fix-0413) | 2026-12-26 | Investigate application-level tool errors and input allowances |
+| [FIX-0414](#fix-0414) | 2026-12-26 | Keep the document lookup choice clear before sizing a reply |
+| [FIX-0415](#fix-0415) | 2026-12-26 | Remove valid example coordinates from a Simple replacement |
+| [FIX-0416](#fix-0416) | 2026-12-26 | Combine the shared account reset with provider recovery |
+| [FIX-0417](#fix-0417) | 2026-12-26 | Show a scheduled task's prerequisites and loaded results |
+| [FIX-0418](#fix-0418) | 2026-12-26 | Distinguish a prose target from a source-code section limit |
+| [FIX-0419](#fix-0419) | 2026-12-26 | Confirm a Simple continuation from its actual checkpoint |
+| [FIX-0420](#fix-0420) | 2026-12-26 | Protect a reachable Top target before a long provider call |
+| [FIX-0421](#fix-0421) | 2026-12-26 | Settle recovered endpoint replies under the original limits |
+| [FIX-0422](#fix-0422) | 2026-12-26 | Distinguish a reply correction from an accepted writing checkpoint |
+| [FIX-0423](#fix-0423) | 2026-12-26 | Name the scheduled task while holding a provider slot |
+| [FIX-0424](#fix-0424) | 2026-12-26 | Reuse checked account evidence within one planning pass |
+| [FIX-0425](#fix-0425) | 2026-12-26 | Exercise the correction receipt at both sides of a crash |
+| [FIX-0426](#fix-0426) | 2026-12-26 | Identify the tasks that prevent editing a scheduled input |
+| [FIX-0427](#fix-0427) | 2026-12-26 | Keep a trailing success marker from erasing an endpoint failure |
+| [FIX-0428](#fix-0428) | 2026-12-26 | Distinguish hard plan limits from transient streamed errors |
+| [FIX-0429](#fix-0429) | 2026-12-26 | Carry the scheduled edit warning through to the linked result |
+| [FIX-0430](#fix-0430) | 2026-12-26 | Validate each Responses message before accepting a completed wrapper |
+| [FIX-0431](#fix-0431) | 2026-12-26 | Show pending offline controls alongside the committed task state |
+| [FIX-0432](#fix-0432) | 2026-12-26 | Distinguish a finished prerequisite from a loaded result and label task cutoffs |
+| [FIX-0433](#fix-0433) | 2026-12-26 | Isolate plan availability from the developer’s PATH |
+| [FIX-0434](#fix-0434) | 2026-12-26 | Explain a running task in the single-result view |
+| [FIX-0435](#fix-0435) | 2026-12-26 | Commit the selected process with its start |
+| [FIX-0436](#fix-0436) | 2026-12-26 | Keep provider capacity held after malformed streaming events |
+| [FIX-0437](#fix-0437) | 2026-12-26 | Show the task target and scheduled prerequisite in local time |
+| [FIX-0438](#fix-0438) | 2026-12-26 | Explain paused handoffs and the expiry of later runs |
+| [FIX-0439](#fix-0439) | 2026-12-26 | Retain the display time zone on a paused request |
+| [FIX-0440](#fix-0440) | 2026-12-26 | Distinguish a serial coding worker’s edit from external activity |
+| [FIX-0441](#fix-0441) | 2026-12-26 | Verify which public search provider Auto selects |
+| [FIX-0442](#fix-0442) | 2026-12-26 | Separate the legacy UI test wait from application completion |
+| [FIX-0443](#fix-0443) | 2026-12-26 | Wait for a valid queue target after the first send |
+| [FIX-0444](#fix-0444) | 2026-12-26 | Distinguish accepted work from a follow-up draft |
 
 
 ## Entry template
@@ -17106,3 +17170,2659 @@ viewport checks passed 15 cases. All 66 transport tests passed with local
 fixtures. An isolated packaged workspace showed both controls and recovered a
 High draft after reload. Its independent Top request completed on the local
 model. No live provider discovery or paid service was used.
+
+<a id="fix-0381"></a>
+
+## FIX-0381 — 2026-12-25 — Agent task grouping, recurring actions and chat references
+
+Status: investigated, design proposed
+
+Related work includes [FIX-0334](#fix-0334), [FIX-0335](#fix-0335),
+[FIX-0354](#fix-0354), [FIX-0366](#fix-0366) and [FIX-0380](#fix-0380).
+
+### Problem
+
+A user wants to see recurring actions even during unrelated work in the
+same chat, manage a whole series, drop a referenced chat into a draft
+and ask an agent to schedule an action in plain language.
+
+### What was wrong
+
+The sidebar projects one progress turn per chat. A queued correction can
+change the message while timing stays fixed. The composer accepts plain
+text and file drops. Its previous-exchange choice is scoped to one chat.
+The managed host accepts explicit schedule fields. A time in the message
+alone sets no release. The built-in chat graphs have no Git update handler.
+
+### Findings and proposed change
+
+No implementation changed. The design and offline example screens in
+`docs/temporary/proposals/2026-12-25-scheduler-chat-actions.md` separate
+chat grouping, series controls, context selection and time resolution.
+The proposed repository action belongs to a separately authorized
+application adapter. Product work is tracked under P1-12.
+
+### Design principle enforced or reconstructed
+
+A chat can contain several kinds of work. Keep navigation independent
+of dispatch priority. Only a validated action receipt establishes a
+schedule. A reference can supply evidence without granting authority.
+
+### Verification
+
+The existing calendar, linked-reply and selected workspace browser cases
+passed 87 checks using local fixtures. Chromium opened the illustrative
+screens at five widths from 320 to 1280 pixels, switched views and toggled
+the sample reference. No external requests or script errors were observed.
+These checks establish the baseline and exercise the design document.
+The proposed product behavior and usability targets remain untested.
+
+<a id="fix-0382"></a>
+
+## FIX-0382 — 2026-12-26 — Identify current owners in OS and Agent Monitoring
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0201](#fix-0201), [FIX-0268](#fix-0268),
+[FIX-0292](#fix-0292), [FIX-0365](#fix-0365), [FIX-0380](#fix-0380).
+
+### Problem
+
+A user could see a busy local or cloud binding without knowing which agent
+was using it. A chat with multiple turns could appear under its first title
+even when another request held the slot.
+
+### What was wrong
+
+Binding totals did not link the active process to its invocation. A history
+page limited to recent entries can hide older active turns. Waiting work and
+running work also have different meanings.
+
+### How it was fixed
+
+Project current owners from the active process and binding records. Open the
+exact step from a binding card. Agent Monitoring lists active invocations
+across chats, reports waiting work separately and returns to the list from
+details. Keep the selected request title distinct from the chat title and
+the full history.
+
+### Design principle enforced or reconstructed
+
+A busy counter is useful when the operator can trace it to the selected
+work. Do not infer an active owner from unresolved accounting.
+
+### Verification
+
+Workspace API and isolated Chromium cases exercised active and waiting
+turns, long histories, navigation, direct and managed modes and narrow
+screens. An IQ1 supply handover showed the active request and its running
+process. The previously reported search-cleanup ownership issue concerns a
+different record.
+
+<a id="fix-0383"></a>
+
+## FIX-0383 — 2026-12-26 — Keep managed model groups stable across profile reloads
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0280](#fix-0280), [FIX-0380](#fix-0380).
+
+### Problem
+
+Local models and three configured cloud model families needed predictable
+groups for Auto. Serializing a route with an omitted bracket could make its
+default value an explicit downgrade on reload.
+
+### What was wrong
+
+The route field default did not identify the configured family. Generic
+serialization lost whether the operator supplied a bracket.
+
+### How it was fixed
+
+Resolve omitted brackets while validating the managed catalog. Use Small
+worker for local and Luna, Solid worker for Sol and Frontier for Astra.
+Ignore Terra for managed routing. Keep explicit bracket choices and existing
+pins. Do not add model discovery to the managed picker.
+
+### Design principle enforced or reconstructed
+
+Fidelity is a property of a group. Billing, capacity, latency and
+permissions distinguish peers without inventing a quality score within the
+group.
+
+### Verification
+
+Round-trip tests covered omitted and explicit brackets plus the excluded
+family. Each of three local launch profiles resolved to three Frontier,
+three Solid worker and three Small worker choices, including the local
+endpoint. This verifies placement and serialization, without evaluating the
+quality of the grouped models.
+
+<a id="fix-0384"></a>
+
+## FIX-0384 — 2026-12-26 — Read native Codex subscription limits before routing
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0200](#fix-0200), [FIX-0280](#fix-0280),
+[FIX-0293](#fix-0293), [FIX-0312](#fix-0312).
+
+### Problem
+
+A subscription route could be selected without current evidence from the
+signed-in CLI. Using the account name alone missed exhausted windows and the
+next reset.
+
+### What was wrong
+
+The managed router consumed host quota settings and observations but had no
+reader for the native subscription. Independent aliases could otherwise
+disagree about the same observed allowance.
+
+### How it was fixed
+
+Add an opt-in reader for a native subscription account. Read login type and
+rate limits once per command, update all aliases, refresh before expiry and
+recheck after reset. Reject invalid observations and suspend a stale route.
+Account reads use no inference prompts. Show only window lengths,
+percentages, resets, availability and observation time. Use the latest
+blocking reset to compare a prepaid wait with authorized paid service.
+
+### Design principle enforced or reconstructed
+
+Use only the evidence the provider supplied. A percentage does not identify
+a number of remaining requests. Refresh the evidence at reset before
+authorizing a new dispatch.
+
+### Verification
+
+Scripted CLI and route tests covered two window lengths, disallow flags, bad
+data, absent or expired evidence, resets and deadlines. A local live CLI
+read at 07:06 UTC returned one 10,080-minute window at 9 percent used. The
+workspace saw eight subscription models. Low and Mid selected local, High
+and Top selected Astra in a read-only comparison. No cloud inference ran.
+Actual exhaustion was simulated.
+
+<a id="fix-0385"></a>
+
+## FIX-0385 — 2026-12-26 — Avoid unnecessary paid catch-up after a missed target
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0312](#fix-0312), [FIX-0316](#fix-0316),
+[FIX-0358](#fix-0358).
+
+### Problem
+
+When a server restarted after a soft target, an automatic choice could buy a
+faster answer even though no route could meet that target.
+
+### What was wrong
+
+Deadline optimization treated a missed target like one that could still be
+met. It ranked paid and unmetered completion times without distinguishing
+that case.
+
+### How it was fixed
+
+Once the target passes, keep a viable unmetered option if it can start
+within the remaining hard window. Preserve explicit paid binding choices,
+paid-only sets and the caller's budget. Before the target, retain the normal
+deadline and recovery comparison.
+
+### Design principle enforced or reconstructed
+
+A missed soft target cannot justify a charge solely to meet it
+retroactively. Hard sending limits and explicit route constraints still
+apply.
+
+### Verification
+
+The routing suite compared overdue work, projected free recovery, live
+targets, paid pins and send cutoffs with controlled clocks and synthetic
+prices. No real charge was made.
+
+<a id="fix-0386"></a>
+
+## FIX-0386 — 2026-12-26 — Enforce a shared ceiling across independent scheduler hosts
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0303](#fix-0303), [FIX-0313](#fix-0313),
+[FIX-0344](#fix-0344).
+
+### Problem
+
+Separate coordinators could each believe they had the full remaining
+allowance. A first version with only a final check prevented a second charge
+but allowed two hosts to claim the same last call.
+
+### What was wrong
+
+Per-workspace journal state cannot serialize independent route grants. A
+read can become stale before transport and host termination can interrupt
+any later write.
+
+### How it was fixed
+
+Add a private SQLite ledger per configured shared key, with a fixed aligned
+period. A live claim reserves a bounded amount. Release returns an unused
+claim and an abandoned claim expires after 30 seconds. Each transport,
+including retries, requires a new atomic debit. Recheck time and period
+after acquiring the writer. Keep a debit after interruption. Refuse policy
+drift and unverified bounds for charged usage. Keep previews read-only.
+
+### Design principle enforced or reconstructed
+
+Reserve before promising capacity. Charge before allowing a physical
+handoff. A host crash must never create new spending authority.
+
+### Verification
+
+Offline cases exercised aliasing, withdrawal, first-writer contention, retry
+charges, clock changes and token and cost bounds. A separate four-host
+harness ran 100 races across 400 isolated kernel starts with 75 abrupt exits
+at claim, local debit and simulated transport. Every race had one winner.
+Only an abandoned provisional claim reopened after 30 seconds. The next
+period admitted a fresh call. This covers participating coordinators sharing
+one local account ledger. No remote machine or real charge was involved.
+
+<a id="fix-0387"></a>
+
+## FIX-0387 — 2026-12-26 — Give ordinary agents a checkpoint during sustained Top traffic
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0286](#fix-0286), [FIX-0294](#fix-0294),
+[FIX-0307](#fix-0307).
+
+### Problem
+
+A ready Low task ran after all 24 Top tasks. Replenishing that queue could
+keep ordinary work out indefinitely.
+
+### What was wrong
+
+Aging saturated below Top. The activation and batch preparation paths could
+fill every offer with Top work before policy saw an ordinary contender.
+
+### How it was fixed
+
+Present an ordinary contender without hiding the earlier eligible Top
+contenders. The default policy offers one checkpoint after eight Top
+admissions or after 120 eligible seconds with a Top bypass. Rank aged work
+by eligible time, prior agent and thread service and stable sequence.
+Recompute after the grant. Keep pauses, eligibility, resource checks and Top
+order.
+
+### Design principle enforced or reconstructed
+
+Priority improves response time within the available capacity. Continuously
+eligible work must have a route to service even as new urgent work arrives.
+
+### Verification
+
+In the ordinary plus 24 Top case the ordinary task received checkpoint nine,
+preserving relative Top order. Batch and calendar tests exercised occupied
+workers, busy or unavailable routes, independent resources and bounded
+activation. No amount of aging can supply an unavailable model or a missing
+permission.
+
+<a id="fix-0388"></a>
+
+## FIX-0388 — 2026-12-26 — Protect the next safe start for forecast Top work
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0301](#fix-0301), [FIX-0342](#fix-0342),
+[FIX-0349](#fix-0349), [FIX-0358](#fix-0358).
+
+### Problem
+
+An ordinary call started just before a scheduled Top release could occupy
+the only usable slot long past the target. An excluded cloud option
+initially appeared to provide spare capacity.
+
+### What was wrong
+
+The due-work mechanism protected tasks at release. It lacked a look ahead
+for an overlong non-interruptible call on the last eligible worker, account
+or physical pool. A later step start constraint can also delay effective
+release.
+
+### How it was fixed
+
+Project eligible routes using the effective first model start. In the final
+15 seconds, defer a conflicting ordinary call predicted to cross the release
+when its own limits permit. Leave independent slots available and preserve
+aging, urgent deadlines and later authorization checks. Do not rely on a
+blocked route or require a paid fallback to open a lane.
+
+### Design principle enforced or reconstructed
+
+Prevent avoidable blocking before transport. Only the execution owner can
+establish that a submitted call has stopped.
+
+### Verification
+
+Cases covered a later step start, excluded options, independent lanes and
+tight deadlines. One local IQ1 replay waited for the urgent slot and handed
+it off 0.389 seconds after release. A previous comparison took 3.628
+seconds. These are individual observations. Provider time and soft-target
+misses remain possible.
+
+<a id="fix-0389"></a>
+
+## FIX-0389 — 2026-12-26 — Continue recurring work without a fixed occurrence count
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0284](#fix-0284), [FIX-0285](#fix-0285),
+[FIX-0339](#fix-0339), [FIX-0354](#fix-0354), [FIX-0381](#fix-0381).
+
+### Problem
+
+Users needed to renew a series after at most 366 occurrences. A long offline
+interval also made enumerating every missed occurrence undesirable.
+
+### What was wrong
+
+Series validation, projections, catch-up and rollover all assumed a finite
+remaining count. Preview computed a last occurrence for every repeat.
+
+### How it was fixed
+
+Accept a finite count or Until cancelled. Represent an open remainder
+separately from zero. Keep one successor at a time and coalesce missed
+starts at host startup. Use calendar arithmetic for distant starts and
+preserve local wall times, deadline offsets, linked identity and
+cancellation. Omit the last occurrence when the end is open.
+
+### Design principle enforced or reconstructed
+
+An unbounded calendar can have a bounded working set. The series identity
+and each occurrence's immutable inputs survive host changes.
+
+### Verification
+
+Calendar, workspace restart, cancellation and linked-reply cases passed. An
+independent comparison covered 3,960 time zone and recurrence combinations,
+including daylight saving changes. Historical finite schedules retain their
+old interpretation. A closed host needs to reopen before it can execute
+overdue work.
+
+<a id="fix-0390"></a>
+
+## FIX-0390 — 2026-12-26 — Edit the applicable occurrence of a series safely
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0339](#fix-0339), [FIX-0354](#fix-0354),
+[FIX-0359](#fix-0359), [FIX-0381](#fix-0381), [FIX-0389](#fix-0389).
+
+### Problem
+
+Changing timing required recreating work. An old browser tab could otherwise
+edit a later occurrence or overwrite the current chat draft.
+
+### What was wrong
+
+The original controls had a request revision but no comparison against a
+timing revision and the first mutable occurrence of a series.
+
+### How it was fixed
+
+Validate the request, occurrence, effective occurrence and series revision.
+Edit eligible unstarted timing in place. When the current revision is
+committed, stage the change for the next eligible occurrence. Persist the
+receipt and preserve any existing pause, earlier evidence and draft. Expose
+the effective change and reject stale edits.
+
+### Design principle enforced or reconstructed
+
+A timing edit is a durable operation on a named future occurrence. It cannot
+rewrite an active invocation or transfer authority to a different one.
+
+### Verification
+
+Two-tab Chromium cases checked a stale edit, a narrow viewport and
+preservation of the draft. Recovery and linked-reply cases covered an
+interrupted update, paused work and a pinned occurrence. These controls do
+not implement the broader chat grouping and linking proposal in FIX-0381.
+
+<a id="fix-0391"></a>
+
+## FIX-0391 — 2026-12-26 — Adapt a confirmed output cutoff without replaying partial work
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0282](#fix-0282), [FIX-0344](#fix-0344),
+[FIX-0378](#fix-0378).
+
+### Problem
+
+A long Simple answer could end at the provider's output cap. Blindly
+retrying the same request could repeat the cutoff. Some refusal and
+exhausted quota responses could also look like ordinary transient errors.
+
+### What was wrong
+
+A generic byte target could exceed a short route's token limit. Provider
+adapters expose different evidence for truncation, refusal and incomplete
+delivery. Increasing the retry count alone did not address these
+differences.
+
+### How it was fixed
+
+Classify confirmed cutoffs and terminal provider responses in the OS
+adapter. Bound recovery guidance by the smaller applicable limits and reduce
+it on successive tries. Preserve the declared contract, role, execution
+evidence, original size limits and independent recovery budgets. Recheck
+every attempt through the original grants and ledger. Retain uncertain
+operations for reconciliation.
+
+### Design principle enforced or reconstructed
+
+Recovery must adapt to the failure evidence. A confirmed partial result is
+never an accepted action. A missing settlement cannot authorize overlapping
+execution.
+
+### Verification
+
+Offline HTTP and stream fixtures exercised cutoffs, refusal, quota
+exhaustion, retry delays, cancellation, replay, usage and budget exhaustion.
+Live IQ1 at 640 tokens produced two stopped partial responses. The two
+smaller replies used 394 and 426 tokens and were accepted as separate
+complete sections. No cloud model was invoked.
+
+<a id="fix-0392"></a>
+
+## FIX-0392 — 2026-12-26 — Let Simple finish long responses in bounded sections
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0281](#fix-0281), [FIX-0378](#fix-0378),
+[FIX-0391](#fix-0391).
+
+### Problem
+
+Simple had no way to deliver a long response when a single model call was
+insufficient. Repeated text, malformed decisions and nested JSON could
+otherwise look like an answer or consume unbounded retries.
+
+### What was wrong
+
+The original grammar selected a lookup or a complete answer. A single
+malformed reply terminated progress. The first revision also put too much
+guidance ahead of document retrieval and could exceed small contexts.
+
+### How it was fixed
+
+Share one decision loop between managed and direct Simple. Accept a single
+nonempty string field. Allow an additional complete section when a later
+turn remains, or one correction for an invalid decision. Preserve only
+accepted text, join it verbatim and reject repeated sections and repeated
+searches. Keep the turn limit. Size prompts for the available reply,
+prioritize unread evidence and present a safe explanation on failure.
+
+### Design principle enforced or reconstructed
+
+The application owns answer structure and acceptance. The OS owns physical
+attempts. Each additional step must fit the original task limits.
+
+### Verification
+
+Cases covered malformed and duplicate keys, empty sources, bounded lookup,
+section replay, failure during checkpoint publication, repeated sections,
+small requests and prepared wire sizes. Under the same 640-token ceiling,
+inspected IQ1, Mis5 Nano Ultra and Rebel AllExperts warehouse answers passed
+19 independent examples each. A final response can still have an incorrect
+assertion or language choice.
+
+<a id="fix-0393"></a>
+
+## FIX-0393 — 2026-12-26 — Leave room for a visible reply on compatible local models
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0281](#fix-0281), [FIX-0391](#fix-0391),
+[FIX-0392](#fix-0392).
+
+### Problem
+
+A small local output allowance could be consumed completely without any
+visible answer. Six attempts in an initial Mis5 workload produced zero
+visible bytes.
+
+### What was wrong
+
+The local endpoint counted reasoning toward the output limit. A smaller
+requested final answer did not necessarily reduce that hidden consumption.
+
+### How it was fixed
+
+Allow a positive reasoning token hint on explicitly local Chat Completions
+endpoints. Omit it by default. Bound it against the selected reply size.
+Account for the field and its changing width during before-send request
+sizing. Leave native and cloud behavior unchanged.
+
+### Design principle enforced or reconstructed
+
+Only opt in when the endpoint supports the extension. A planning hint cannot
+increase a caller's output cap or change the actual authorization.
+
+### Verification
+
+Tests exercised omitted, invalid, unsupported and variable limits. With a
+128-token hint on a 640-token reply, Mis5 completed the warehouse task
+including a successful shorter recovery. This is evidence for the tested
+local profile. It does not establish that every compatible server obeys the
+hint.
+
+<a id="fix-0394"></a>
+
+## FIX-0394 — 2026-12-26 — Release a worker at a verified retry checkpoint
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0282](#fix-0282), [FIX-0283](#fix-0283),
+[FIX-0345](#fix-0345), [FIX-0387](#fix-0387), [FIX-0391](#fix-0391).
+
+### Problem
+
+A Top request could wait through both a stopped provider attempt and its
+automatic retries. Backoff consumed a worker even when the provider had
+already returned a confirmed failure.
+
+### What was wrong
+
+The scheduler originally observed only the enclosing model step. The OS
+could retry inside it before the dispatcher saw another safe boundary. A
+paused retry could also accrue wait credit.
+
+### How it was fixed
+
+Offer a checkpoint from the OS only after a failed attempt with known
+effects and confirmed termination. Transfer the sole eligible worker back to
+admission and guard the waiting process against new effects. Keep its role,
+deadline, owner and retry intent. Reattach through a new capacity check,
+respecting the timer, pause, cancellation and recovery holds. Give the
+scheduler control over the order of eligible work.
+
+### Design principle enforced or reconstructed
+
+A retry is a new physical attempt. Its authorization, worker and cost must
+be checked again. The original active or uncertain execution keeps its
+protections.
+
+### Verification
+
+Controlled cutoff and service-error runs with one and two workers changed
+the observed order from two batch attempts followed by Top to batch, Top,
+batch. Abrupt exits either side of reattachment checked replay of both kinds
+of failure. Pause, resume, cancellation and delay cases passed. A long call
+without a confirmed boundary can still block the lane.
+
+<a id="fix-0395"></a>
+
+## FIX-0395 — 2026-12-26 — Explain submission, waits and retry costs from durable evidence
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0292](#fix-0292), [FIX-0317](#fix-0317),
+[FIX-0352](#fix-0352), [FIX-0382](#fix-0382), [FIX-0391](#fix-0391),
+[FIX-0394](#fix-0394).
+
+### Problem
+
+A batch snapshot could show conflicting sent flags, an unexplained retry and
+a token total larger than the reply cap. An estimated step finish looked
+like a final answer time. A worker could not tell whether a completed
+response had been tested.
+
+### What was wrong
+
+The saved process row can lag the attempt ledger. A successful earlier
+request and a later unresolved handoff can coexist. The original report also
+combined confirmed use, estimates and reservations.
+
+### How it was fixed
+
+Read one committed snapshot. Reconcile objective and process submission
+evidence using earlier verified receipts, including confirmed cutoffs.
+Separate the pending attempt. Describe the selected or candidate model,
+dependency, slot position, local time, retry type, fallback limit and
+automatic progress where known. Distinguish reported tokens, estimates and
+active reservations. Preserve the last selected route on newly finished
+tasks. Show retry history in the workspace.
+
+### Design principle enforced or reconstructed
+
+Every status statement must identify the scope of its evidence. A step
+estimate cannot promise a final answer and a completed model call cannot
+certify the contents.
+
+### Verification
+
+A warehouse operator read two live status snapshots without source access.
+The user could identify the retry and chose to wait, but could not explain
+cumulative usage or earlier submission. Follow-up tests with a held recovery
+verified both flags, the breakdown, failure count, unverified final answer
+and model label. The targeted accounting and status run passed 29 cases.
+
+<a id="fix-0396"></a>
+
+## FIX-0396 — 2026-12-26 — Distinguish missing document reads from empty searches
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0352](#fix-0352), [FIX-0378](#fix-0378),
+[FIX-0392](#fix-0392), [FIX-0395](#fix-0395).
+
+### Problem
+
+An attachment-dependent task could finish without a lookup. The workspace
+omitted that distinction. One repair sequence also hid a real lookup after
+an earlier malformed decision.
+
+### What was wrong
+
+The monitor only published a nonempty count list. Its receipt scan stopped
+at the first missing index, although a correction can consume a turn without
+a read.
+
+### How it was fixed
+
+Check each bounded turn for a consumed lookup. Verify scope, receipt,
+capability, result and artifact before counting. Show an empty sequence as
+no recorded read, zero as no matches and unknown when evidence is missing.
+Retain only counts in completed batch status. Omit the field for unrelated
+work.
+
+### Design principle enforced or reconstructed
+
+Access to an attachment cannot establish that an agent used it. A search
+result cannot establish that its contents support the answer.
+
+### Verification
+
+A regression first returned an empty list after a repaired decision. It now
+reports the single verified excerpt. Other cases covered no file, no read, a
+zero match, a damaged artifact and privacy. The queued and completed
+follow-up paths passed in isolated Chromium. The IQ1 repeat retrieved the
+correct note but still missed the translation.
+
+<a id="fix-0397"></a>
+
+## FIX-0397 — 2026-12-26 — Distinguish a busy slot from a lost deadline before buying service
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0312](#fix-0312), [FIX-0358](#fix-0358),
+[FIX-0385](#fix-0385).
+
+### Problem
+
+Auto selected a paid model for a flexible task simply because another ready
+task needed the local model. In a two-job reproduction both could finish
+locally in eight seconds with a minute available.
+
+### What was wrong
+
+Ready-peer contention had precedence over billing even if the same slot
+could serve both in time. The first correction also stopped waiting for a
+suitable prepaid alternative that would leave the constrained slot free.
+
+### How it was fixed
+
+Index the latest tolerable start of each constrained peer. Compare each
+candidate's duration against that index and account for the last available
+worker. Preserve an allowance that both tasks cannot share. Rank real
+displacement before billing, then consider ordinary contention. A timely
+independent prepaid opening can still avoid taking another task's only
+route.
+
+### Design principle enforced or reconstructed
+
+Respect actual contention and deadlines without purchasing parallelism just
+to reduce an unconstrained queue. A second provider may compete for the same
+worker.
+
+### Verification
+
+Six of ten new two-task cases initially selected a paid route needlessly.
+After correction the cases cover exact and missed targets, absent deadlines,
+a strict send cutoff, two queue orders, one or two workers and metered
+denial. Restored the earlier out-of-order projection case. All 225 route,
+transport, quota and size cases passed with scripted providers. No paid
+calls occurred.
+
+<a id="fix-0398"></a>
+
+## FIX-0398 — 2026-12-26 — Reuse equivalent service openings across model aliases
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0315](#fix-0315), [FIX-0316](#fix-0316),
+[FIX-0332](#fix-0332), [FIX-0384](#fix-0384).
+
+### Problem
+
+A reset on a subscription shared by several models made the planner rescan
+the same queue for each alias. Eight aliases and 48 jobs required 8,327
+projection calls.
+
+### What was wrong
+
+The cached placement bound used a binding name even when those options
+consumed identical capacity and allowance at the same time.
+
+### How it was fixed
+
+Key the bound by account, physical pool, recovery time, token-window demand
+and reserve eligibility. Continue to isolate personal forecast exemptions.
+Compare duration and both hard time constraints before reusing a fit. Keep
+each model's own authorization and selection evidence.
+
+### Design principle enforced or reconstructed
+
+Share estimates only when the occupied resources are equivalent. Never share
+a grant or imply a model choice from a cached start.
+
+### Verification
+
+The alias regression now takes at most 96 projection calls for the same
+starts. A separate differential check matched full rescans on 1,774 jobs
+across 150 seeded queues. In an 11-route simulation with 256 varied
+requests, 1,000 historical attempts and 1,000 future tasks, median CPU time
+during a subscription reset fell from about 538 ms to 130 ms. This is a
+local planning benchmark, not provider latency.
+
+<a id="fix-0399"></a>
+
+## FIX-0399 — 2026-12-26 — Lead batch status with one line per objective
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0395](#fix-0395), [FIX-0396](#fix-0396).
+
+### Problem
+
+A school librarian could retrieve an urgent result before the rest of the
+batch finished. It took scanning many lines of accounting and process data
+to find the activity of each job.
+
+### What was wrong
+
+Every activity line was at the end of a detailed objective. Comparing
+multiple jobs required reading or filtering a large report.
+
+### How it was fixed
+
+Start ordinary and watch CLI reports with overview, in input order. Each
+line identifies the task and priority alongside the existing activity
+description. Rejected rows with no valid ID use their row number. Keep all
+details in the same committed snapshot. A single result request and the
+public inspection API retain their original shape.
+
+### Design principle enforced or reconstructed
+
+Give operators a short, trustworthy view of the whole queue without polling
+twice or including prompts and answers.
+
+### Verification
+
+The CLI assertion failed before the change. All 111 batch cases passed
+afterward, including result compatibility, watch and rejected rows. The
+librarian's three-job snapshot now starts with the three activity
+descriptions.
+
+<a id="fix-0400"></a>
+
+## FIX-0400 — 2026-12-26 — Investigate compiler lookup in an isolated stdio tool
+
+**Status**  Investigated
+
+Related work includes [FIX-0190](#fix-0190), [FIX-0273](#fix-0273).
+
+### Problem
+
+A custom tool found the installed C++ driver yet the child linker failed
+during a normal build.
+
+### What was wrong
+
+The compiler was launched without PATH. A Python executable search can apply
+a fallback path which does not also configure grandchildren of the selected
+executable.
+
+### Findings
+
+No implementation changed. With an empty environment the installed toolchain
+failed to locate ld. Supplying os.defpath only to the compiler resolved this
+example. Recorded guidance request #42.
+
+### Design principle enforced or reconstructed
+
+An extension can provide its necessary subprocess search path without
+passing the parent's credentials or environment to every MCP child.
+
+### Verification
+
+A tiny C++ program reproduced the issue both directly and in a local
+isolated stdio tool. The compiler-only path fixed it on this Linux host.
+Other toolchains may differ.
+
+<a id="fix-0401"></a>
+
+## FIX-0401 — 2026-12-26 — Distinguish a long MCP result preview from its complete artifact
+
+**Status**  Investigated
+
+Related work includes [FIX-0273](#fix-0273), [FIX-0277](#fix-0277).
+
+### Problem
+
+A custom agent parsed a preview of a successful MCP read as a complete JSON
+response. A larger object failed to parse.
+
+### What was wrong
+
+The preview ends at a byte boundary. The granted complete result remains
+separately available and is the input required by a structured consumer.
+
+### Findings
+
+No implementation changed. The scoped artifact reader returned the complete
+object in the reproduced cases. Filed #43 to request a convenience method
+for SDK clients. Stock Simple also rejects a stray query object where only
+the final reply is allowed. Raw text callers own the format checks for their
+domain.
+
+### Design principle enforced or reconstructed
+
+Keep resource bounds on previews and preserve caller-specific access checks
+on full artifacts. Text resembling a tool call cannot authorize another
+effect.
+
+### Verification
+
+A local peer verified four sizes including 8,191, 8,192 and 8,193 bytes.
+Separately used two application-level error responses and scripted text to
+check the raw and Simple paths, including a restart. The tests establish
+dispatch behavior. They do not establish how frequently a particular model
+will emit a query instead of prose.
+
+<a id="fix-0402"></a>
+
+## FIX-0402 — 2026-12-26 — Investigate arithmetic, translation and generated tests on local profiles
+
+**Status**  Investigated
+
+Related work includes [FIX-0392](#fix-0392), [FIX-0395](#fix-0395),
+[FIX-0396](#fix-0396).
+
+### Problem
+
+Normal operators saw a wrong delivery percentage, repeated English in a
+bilingual sign and generated tests that failed despite a correct inventory
+allocation function.
+
+### What was wrong
+
+In each confirmed reproduction the recorded prompt contained the necessary
+facts. The model produced the incorrect text inside a complete answer. These
+observations do not identify a cause in the model or predict reliability
+across other tasks.
+
+### Findings
+
+No implementation changed for these content findings. Recorded #44 for
+Rebel's arithmetic, #45 for IQ1's bilingual answer and #46 for two models'
+generated assertions. A targeted operator correction repaired the two
+arithmetic examples in separate checks. No generated code was run by Simple
+or the scheduler.
+
+### Design principle enforced or reconstructed
+
+Report model-specific content problems separately from delivery, scheduling
+and permission failures. A valid response alone is insufficient evidence
+that code or calculations work.
+
+### Verification
+
+Independent synthetic cases used the same tasks across IQ1, Mis5 and Rebel.
+Confirmed the original generated warehouse functions on 19 examples and the
+revisions on 24. Mis5 and Rebel revisions still failed one supplied
+assertion each. A focused request for the one faulty Mis5 assertion returned
+a correct line, verified separately on a QA copy.
+
+<a id="fix-0403"></a>
+
+## FIX-0403 — 2026-12-26 — Bound multiline retries and reject repeated answer endings
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0391](#fix-0391), [FIX-0392](#fix-0392),
+[FIX-0393](#fix-0393).
+
+### Problem
+
+A small revision to an existing 91-line file exceeded the same reply limit
+in three attempts. Shorter output guidance then recovered a complete section
+but two later sections replayed long passages from the preceding ones.
+
+### What was wrong
+
+A byte count did not identify a useful point for the model to end a section.
+Exact whole-section comparison missed repeated suffixes when the new section
+began with a short introduction.
+
+### How it was fixed
+
+Add a numeric line goal to smaller-response feedback for multipart
+protocols. Simple also supplies a first-section or continuation hint for
+long multiline input with a small known cap. Check for a substantial exact
+replay of the preceding ending near the join. Reject a repeated section
+through the existing one-correction path. Leave the budget, accepted text
+and effect semantics alone.
+
+### Design principle enforced or reconstructed
+
+Only complete decisions may form a longer answer. Do not splice out
+suspected duplicates or continue unboundedly. The replay check should be
+bounded and avoid common short boilerplate.
+
+### Verification
+
+The original Mis5 run stopped three times at 1,536 output tokens. With line
+guidance a retry completed a section. The assembled revision still repeated
+24 and 56 lines, motivating two new regressions. Both failed before and
+passed after adding the guard. The related direct and managed cutoff tests
+passed. Intentionally repeated long passages may now require rephrasing.
+Full-file repair on constrained hardware is still model dependent.
+
+<a id="fix-0404"></a>
+
+## FIX-0404 — 2026-12-26 — Distinguish accepted batch controls from confirmed stops
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0395](#fix-0395), [FIX-0399](#fix-0399).
+
+### Problem
+
+A producer cancelled an obsolete scheduled repeat before release. Its
+receipt still listed a queued task and the old next start. The next status
+snapshot correctly showed cancellation.
+
+### What was wrong
+
+The poller had not yet reconciled the latest control with the previous
+activity. A pause during an outstanding provider call can have the same gap.
+
+### How it was fixed
+
+Reflect the new intent immediately. A cancelling request no longer
+advertises a future start. Pausing during a call waits for a safe
+checkpoint. Preserve the original release, revision, receipt identity and
+any existing provider evidence. Label model submission so that a successful
+draft cannot be mistaken for a broadcast.
+
+### Design principle enforced or reconstructed
+
+A committed cancellation request does not prove an active operation stopped.
+A receipt describes its own decision, and the newest status describes the
+settled result.
+
+### Verification
+
+The producer's live example recorded zero model calls on the cancelled
+repeat. Offline tests reproduced both the stale start and a premature pause
+label before their fixes. All 232 batch, inbox, crash recovery and related
+policy tests passed.
+
+<a id="fix-0405"></a>
+
+## FIX-0405 — 2026-12-26 — Make waiting requests and binding owners traceable in Agent Monitoring
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0382](#fix-0382), [FIX-0395](#fix-0395),
+[FIX-0404](#fix-0404).
+
+### Problem
+
+An operator could only identify a slot owner by comparing pieces of a
+process name. A queued follow-up was hard to find in the running list.
+
+### What was wrong
+
+The workspace index distinguished active and queued turns but only exposed
+the latest active row and an aggregate count for monitoring. The OS link did
+not show the same short identifier.
+
+### How it was fixed
+
+Expose all active requests and a bounded preview of up to 64 waiting turns.
+Show the predecessor, scheduled start or current wait where known. Label the
+slot link with the matching short ID, preserve the existing detail page and
+show recorded output recovery on the selected request.
+
+### Design principle enforced or reconstructed
+
+A reader should be able to follow a request across monitors without assuming
+that a queued task occupies a provider slot. The preview must not affect
+admission or require fetching every detail page.
+
+### Verification
+
+The scripted UI pass completed with 219 passes and one expected failure. A
+new operations lead could follow the short ID, distinguish the queued item
+and explain the response recovery from the second set of captures.
+
+<a id="fix-0406"></a>
+
+## FIX-0406 — 2026-12-26 — Check a corrected task privately before resuming it
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0395](#fix-0395), [FIX-0404](#fix-0404).
+
+### Problem
+
+After pausing a clinic reminder past its start, a receptionist saw the new
+revision number but could not confirm the wording. They waited for the batch
+to finish to see an unrelated answer.
+
+### What was wrong
+
+The status stream correctly omitted task text. It gave no separate way to
+read the accepted input and did not advertise single-result inspection. The
+pause message omitted the original release time.
+
+### How it was fixed
+
+Add the mutually exclusive scheduler-status --input ID lookup. Read the
+current task and both revisions from the same owned snapshot after verifying
+its digest. Keep documents and prior drafts out of the result. Show the
+local earliest start or queue behavior when paused. Point to the two private
+lookups in the CLI overview.
+
+### Design principle enforced or reconstructed
+
+Default monitoring stays free of user content. A local operator can verify
+the exact text and use the observed control revision for an explicit resume
+without opening the journal or starting another owner.
+
+### Verification
+
+Four focused cases failed before the change and passed after it. Checked
+private reads and the unchanged public views, start times, expired pauses
+and input mismatches. Verified the accepted second revision of the live IQ1
+reminder and read the two independent library results while their follow-up
+was still pending.
+
+<a id="fix-0407"></a>
+
+## FIX-0407 — 2026-12-26 — Show actual slot bindings on direct-mode agent cards
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0382](#fix-0382), [FIX-0405](#fix-0405).
+
+### Problem
+
+An operations lead could identify the cloud owner from the OS view but could
+not distinguish three identically titled agents in the direct-mode list.
+
+### What was wrong
+
+The list showed bindings from scheduled process decisions. The direct host
+has no dispatcher and did not expose a binding for an active invocation.
+
+### How it was fixed
+
+Consume held and released reservation events along with request counters.
+Join held slots by process owner. Rebuild from current reservations on an
+event gap. Label the current owner alone and keep the direct-mode indicator
+specific to a slot hold.
+
+### Design principle enforced or reconstructed
+
+Direct debugging remains usable with the scheduler disabled. A selected
+route or another turn in the same chat cannot prove ownership or model
+receipt.
+
+### Verification
+
+Reproduced the missing label in direct Chromium. Both managed and direct
+runs then identified two local owners, one cloud owner and a separate
+waiting follower. The operations lead correctly identified the cloud owner
+and the gating request from the updated screen.
+
+<a id="fix-0408"></a>
+
+## FIX-0408 — 2026-12-26 — Assemble one bounded replacement for a long Simple revision
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0403](#fix-0403), [FIX-0402](#fix-0402).
+
+### Problem
+
+With a 1,536-token limit two profiles could each spend three full attempts
+copying a source file for a one-line change without delivering an answer.
+
+### What was wrong
+
+The section prompts still depended on stopping mid-file. A live short-form
+trial also showed that a model could copy a range without changing it.
+
+### How it was fixed
+
+For a clearly delimited long inline file and an explicit whole-text edit,
+offer one validated range replacement. Preserve untouched lines locally in
+the answer. Reject invalid and unchanged ranges and allow the existing
+correction turn. Keep full answers, chunks and all OS ceilings. No file is
+opened or modified.
+
+### Design principle enforced or reconstructed
+
+Assembly of accepted answer text belongs to the agent. The OS owns provider
+limits, journal recovery and request accounting. The application may neither
+splice a discarded reply nor claim semantic verification.
+
+### Verification
+
+The manual IQ1 range trial corrected one assertion after the unchanged range
+was flagged. The assembled fixture passed its 15 assertions and 24
+independent cases. Focused tests cover line endings, indentation-only
+changes, invalid ranges, extra context, a confirmed cutoff, correction and
+replay in both direct and managed mode. The reopened journal did not repeat
+any call.
+
+<a id="fix-0409"></a>
+
+## FIX-0409 — 2026-12-26 — Recognize an explicit full revision of a pasted document
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0408](#fix-0408), [FIX-0403](#fix-0403).
+
+### Problem
+
+An administrator supplied the complete handbook after a blank line and asked
+for a single change with the rest preserved. The detection rule missed that
+common paste format.
+
+### What was wrong
+
+The original path recognized a source heading or fenced block. Treating any
+paragraph break as a file would also capture ordinary conversation and
+multi-part input.
+
+### How it was fixed
+
+Recognize one unlabelled block only after an explicit request to change the
+full text and leave the rest unchanged. Retain the same line and output
+bounds. Keep prior exchanges, multiple blocks, documents and prerequisites
+on their existing paths.
+
+### Design principle enforced or reconstructed
+
+A narrowly identified inline revision can reuse supplied lines. It cannot
+imply a request to read a file or alter external state.
+
+### Verification
+
+A scripted positive case and six ambiguous inputs cover the boundary. Four
+hard exits around graph commits recovered the response without duplicate
+calls. IQ1 changed only line 13 of 28 and left a similar Friday entry
+untouched. The warehouse revision changed only the requested assertion in
+one attempt.
+
+<a id="fix-0410"></a>
+
+## FIX-0410 — 2026-12-26 — Make recurrence controls and plan times unambiguous
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0389](#fix-0389), [FIX-0390](#fix-0390),
+[FIX-0384](#fix-0384).
+
+### Problem
+
+A shift supervisor could read the cadence but could not tell whether Pause
+or Cancel stopped future work. A plan reset and a preview time also lacked a
+clear local zone.
+
+### What was wrong
+
+The same short button labels served both one-off work and a run with future
+repeats. The account summary omitted how a blocked subscription affects a
+draft.
+
+### How it was fixed
+
+Label the occurrence actions while repeats remain. Keep a distinct confirmed
+series cancellation. Show the display zone on preview and on observed plan
+readings. Describe eligible Auto alternatives and the route preview path
+when the subscription is unavailable.
+
+### Design principle enforced or reconstructed
+
+Controls communicate the scope the server will enforce. A plan observation
+describes an account, while only a route check can describe eligibility for
+a task.
+
+### Verification
+
+A second independent reading distinguished all three scopes and the
+displayed time. Browser tests verify direct and staged edits, the last
+occurrence, skipped starts, linked replies and a limited synthetic
+subscription. All 82 browser and scheduler recovery cases passed together.
+
+<a id="fix-0411"></a>
+
+## FIX-0411 — 2026-12-26 — Distinguish a waiting position from a running attempt
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0399](#fix-0399), [FIX-0395](#fix-0395),
+[FIX-0404](#fix-0404).
+
+### Problem
+
+A controller could read position 1 as service already in progress. An
+administrator wanted to resend while waiting for a receipt and could not
+place an earlier confirmation.
+
+### What was wrong
+
+The reader already had task-wide submission evidence, but cumulative retries
+cannot tell whether the current model call is a retry. A position in the
+waiting order does not prove a resource grant.
+
+### How it was fixed
+
+Identify the waiting list explicitly. Count current retries separately from
+historic ones. For a single pending call after a confirmed send, say whether
+it is a new step or another attempt. Show no-resend guidance for running
+requests and retain reconciliation instructions for uncertain operations.
+
+### Design principle enforced or reconstructed
+
+A process ticket, an attempted handoff and confirmed receipt are different
+events. Report the evidence with its original scope.
+
+### Verification
+
+Focused failure tests cover a cutoff, a pending recovery, an independent
+next step, multiple requests, delayed confirmation and a reconciliation
+hold. All six status cases passed. The controller and administrator each
+interpreted the changed wording correctly.
+
+<a id="fix-0412"></a>
+
+## FIX-0412 — 2026-12-26 — Investigate stale directions and allocation choices after a lookup
+
+**Status**  Investigated
+
+Related work includes [FIX-0402](#fix-0402), [FIX-0396](#fix-0396).
+
+### Problem
+
+In a museum revision local models retained an old floor or contradicted a
+walk-in rule. A library plan on Rebel could select too few copies or add a
+third table on revision.
+
+### What was wrong
+
+The recorded prerequisite contained the prior answer. A lookup in the
+originating task does not copy an attachment into its dependents. For the
+initial library assignment the excerpt itself contained every shelf and hold
+count.
+
+### Findings
+
+Confirmed the issue after the missing-read case was resolved. A more
+explicit constraint about table count and total copies produced the correct
+setup. The museum and library cases are tracked separately in GitHub issues
+#47 and #48. No scheduling or grant changes were justified.
+
+### Design principle enforced or reconstructed
+
+A successful effect or a matching lookup does not prove the semantic
+correctness of a completed answer.
+
+### Verification
+
+Inspected both the payloads and the final answers. The corrected desk task
+placed five books of each chosen title with 1, 5 and 3 usable copies
+remaining. The unmodified prompt still produced a wrong allocation on a
+subsequent run.
+
+<a id="fix-0413"></a>
+
+## FIX-0413 — 2026-12-26 — Investigate application-level tool errors and input allowances
+
+**Status**  Investigated
+
+Related work includes [FIX-0400](#fix-0400), [FIX-0401](#fix-0401).
+
+### Problem
+
+A custom client received a query-shaped reply after two tool errors. A
+separate large catalog reached its request allowance before inference.
+
+### What was wrong
+
+A successful tool transaction can carry an application error as data. An
+unrestricted model text response does not imply a further effect. The input
+envelope includes more than the catalog text and the conservative count can
+exceed a model-reported count.
+
+### Findings
+
+Reproduced the boundary with two local synthetic error receipts and a
+model-only answer. The raw client owns its answer grammar. Simple enforces
+its own grammar. A smaller catalog passed under the same allowance. No
+platform change or wider authority was needed.
+
+### Design principle enforced or reconstructed
+
+Separate application validation from execution evidence. Admission considers
+the full request and requires a trustworthy count to replace a conservative
+estimate.
+
+### Verification
+
+The scripted query-shaped response never issued a third call. The IQ1 and
+Rebel model-only trials returned prose with exactly two fixture lookups. A
+12,292-byte synthetic envelope was rejected against 12,000 and a 9,082-byte
+version fit. A valid provider count passed and malformed evidence fell back
+conservatively.
+
+<a id="fix-0414"></a>
+
+## FIX-0414 — 2026-12-26 — Keep the document lookup choice clear before sizing a reply
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0396](#fix-0396), [FIX-0392](#fix-0392),
+[FIX-0412](#fix-0412).
+
+### Problem
+
+A Simple request on Rebel returned a request to upload an attached library
+note. Asking to look up a named title produced the same reply.
+
+### What was wrong
+
+The new continuation prompt offered several JSON actions in the first
+decision and did not make a document's availability clear. With just the
+earlier opening prompt and the same runtime both tasks looked up the note.
+
+### How it was fixed
+
+Place a short conditional lookup instruction first and make the availability
+of the note explicit. For a retrieved note prefer verification against the
+user's request to copying instructions for a source file. Keep the response
+limit and continuation option.
+
+### Design principle enforced or reconstructed
+
+A model should be able to choose the authorized evidence operation before
+handling the size of its reply. The same turn and lookup ceilings still
+apply.
+
+### Verification
+
+The first prompt test initially failed, then passed. Three local paired
+comparisons issued the first lookup on both tasks. In the live finance case
+a single successful lookup produced the expected total. Incorrect library
+allocations are a separate result tracked in #48.
+
+<a id="fix-0415"></a>
+
+## FIX-0415 — 2026-12-26 — Remove valid example coordinates from a Simple replacement
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0408](#fix-0408), [FIX-0409](#fix-0409).
+
+### Problem
+
+When a document contained the same line in two contexts, a model replaced
+the wrong occurrence. With the intended lines named explicitly it copied an
+example coordinate and replaced part of an unrelated function.
+
+### What was wrong
+
+The example used valid decimal indices and the request appeared above a long
+numbered block. Syntactic validation alone could not tell that a valid range
+was copied from the instructions.
+
+### How it was fixed
+
+Use nonnumeric placeholders, request a context check for repeated text and
+put the requested change after the numbered original. Preserve the exact
+source outside the returned range, enforce the existing grammar and keep the
+original turn budget.
+
+### Design principle enforced or reconstructed
+
+An illustration of the protocol must not supply an executable range. Source
+text is data and a selected change remains an answer for the user to review.
+
+### Verification
+
+The old example and prompt order each failed two tests. Twelve targeted
+range and formatting cases passed after the changes. Two live Rebel
+requests, with and without line numbers, corrected only the intended
+assertion. Both matched the independent corrected file byte for byte. Its 15
+assertions and 24 additional checks passed. A second handbook test still
+changed only line 13.
+
+<a id="fix-0416"></a>
+
+## FIX-0416 — 2026-12-26 — Combine the shared account reset with provider recovery
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0386](#fix-0386), [FIX-0384](#fix-0384),
+[FIX-0397](#fix-0397).
+
+### Problem
+
+With a daily shared call cap exhausted, an earlier ten-second cooldown or
+provider reset could hide that the next prepaid call was unavailable until
+the following day.
+
+### What was wrong
+
+Only an immediately runnable route checked the shared ledger. The deadline
+comparison could then be based on an opening that no provider handoff could
+claim.
+
+### How it was fixed
+
+For a runnable option or a known projected recovery, compare the shared and
+provider limits. Preserve the later opening or the permanent refusal. Keep
+unconfirmed provider availability unknown. Reuse one call-count read per
+account and planning pass. Keep distinct estimates for token and price
+policies. The claim and debit still make fresh atomic checks.
+
+### Design principle enforced or reconstructed
+
+A route needs every applicable allowance at the same time. A planning
+optimization cannot extend authorization across a claim or handoff.
+
+### Verification
+
+Reproduced three wrong projections and tested each against earlier and later
+shared resets. The overlap tests passed with and without permission to
+spend. A second coordinator won the final call after planning and the old
+plan could not claim it. Verified token demands stayed distinct in both
+orders. A 128-request sweep fell from 128 reads to one. The combined routing
+suite passed 231 cases.
+
+<a id="fix-0417"></a>
+
+## FIX-0417 — 2026-12-26 — Show a scheduled task's prerequisites and loaded results
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0406](#fix-0406), [FIX-0399](#fix-0399),
+[FIX-0411](#fix-0411).
+
+### Problem
+
+An arts grants officer could see the planned summary time but had to search
+the journal view to learn whether it depended on the screening or an
+unrelated visitor question.
+
+### What was wrong
+
+The overview displayed only the current blocker. A future release took
+precedence over a dependency. The owner could view the accepted task but
+could not identify which pinned results the scheduler had read.
+
+### How it was fixed
+
+Include up to two prerequisite IDs, pinned revisions and current public
+states in the overview. Show unfinished ones first. On an explicit private
+input read, compare recorded dependency digests to the accepted parent
+revision and saved result. Report a missing or inconsistent receipt and
+exclude answer and attachment text.
+
+### Design principle enforced or reconstructed
+
+Separate source selection, host loading and actual provider submission. A
+caller must be able to audit a link without exposing all the linked results.
+
+### Verification
+
+New cases covered a scheduled row with a live then completed dependency,
+bounded multi-input status, a changed revision, a missing receipt, and
+mismatched or unexpected inputs. The grants officer identified the completed
+screening. The actual local follow-up used only that answer. Its total was
+correct and the original attachment and independent chair count were absent.
+
+<a id="fix-0418"></a>
+
+## FIX-0418 — 2026-12-26 — Distinguish a prose target from a source-code section limit
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0403](#fix-0403), [FIX-0414](#fix-0414).
+
+### Problem
+
+A museum editor requested 300–380 words. Two complete local replies joined
+to 250 words. A second attempt reached 257. A later reply repeated an entire
+48-word activity with literal newline escapes.
+
+### What was wrong
+
+A character target designed for code crowded out an ordinary prose response.
+The next decision saw only a trailing excerpt. A short repeated ending did
+not meet the existing six-line threshold.
+
+### How it was fixed
+
+For explicit opening English word targets, give a total and a remaining
+range when appropriate. Count the joined text before selecting the tail.
+Check for the exact replay of a varied closing paragraph, including
+double-escaped line breaks. Use the existing correction opportunity. Leave
+other text unchanged.
+
+### Design principle enforced or reconstructed
+
+Model length guidance is approximate. Never spend outside the approved
+allowance, silently add filler, splice an apparent duplicate or report a
+successful delivery as verified content.
+
+### Verification
+
+Six scripted replays failed before the fix and passed after it. Separate
+cases covered similar but different text, word boundaries inside a section,
+exact and ranged requests, reversed bounds and unrelated uses of the word
+count. GitHub issue #49 tracks length compliance.
+
+<a id="fix-0419"></a>
+
+## FIX-0419 — 2026-12-26 — Confirm a Simple continuation from its actual checkpoint
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0411](#fix-0411), [FIX-0417](#fix-0417).
+
+### Problem
+
+An editor understood the Top handoff but could not tell whether the draft
+had resumed from saved work. A malformed earlier result could also interrupt
+private prerequisite inspection.
+
+### What was wrong
+
+The overview distinguished new attempts from retries but did not consult the
+preceding committed transition. Private inspection assumed an intact parent,
+result and artifact object.
+
+### How it was fixed
+
+Match the decision intent, process and parent to the preceding consumed
+decision or lookup. Report confirmed continuations while running and when
+completed. Keep missing or inconsistent evidence unconfirmed. Do not read
+checkpoint text for this check.
+
+### Design principle enforced or reconstructed
+
+Every assertion about the state of a task should follow from a specific
+record in the same snapshot. A previously successful submission cannot
+confirm receipt of a new request.
+
+### Verification
+
+Two file-backed batch tests failed before and passed after the change. Both
+drafting and document lookup continued. A cutoff retry stayed distinct.
+Missing, mismatched and malformed records did not certify progress. The
+editor distinguished a continuation from a retry on a second review.
+
+<a id="fix-0420"></a>
+
+## FIX-0420 — 2026-12-26 — Protect a reachable Top target before a long provider call
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0388](#fix-0388), [FIX-0411](#fix-0411).
+
+### Problem
+
+An editor scheduled a Top question 26 seconds ahead with a 32-second
+turnaround. At 30 seconds per step the projection had the question finish
+four seconds late. The local reply actually finished on time. The scheduling
+risk was independently reproducible with controlled estimates.
+
+### What was wrong
+
+The short release guard only considered starts up to 15 seconds away. A
+second lane could be treated as sufficient regardless of its speed. An
+ordinary hold also used the next check time as the estimated start, omitting
+Top service.
+
+### How it was fixed
+
+Extend the guard up to one minute for a preventable miss on the last timely
+lane. Keep the existing imminent guard, ordinary target and earned service
+protections. Compare timestamps for ties. Separate the wake from the
+predicted start and finish of a held step.
+
+### Design principle enforced or reconstructed
+
+Preserve throughput unless the alternative order saves a real target or an
+imminent synchronous start. Never infer authority to interrupt a submitted
+effect from a time estimate.
+
+### Verification
+
+Tested single and independent lanes, infeasible targets, exact ties,
+fractional release times, aged jobs and cancellation. A sweep compared
+34,272 choices with both service orders. The guard extended 522 times with
+no mismatches or provider attempts. Timings measure only the guard. Final
+performance still depends on the provider.
+
+<a id="fix-0421"></a>
+
+## FIX-0421 — 2026-12-26 — Settle recovered endpoint replies under the original limits
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0391](#fix-0391), [FIX-0394](#fix-0394).
+
+### Problem
+
+After a disconnect, a completed Responses query over budget could leave the
+original provider slot occupied. A saved response over its token or byte
+limit could instead settle as successful.
+
+### What was wrong
+
+Resume caught a confirmed cutoff but omitted the exception for a fully
+generated over-budget reply. The receipt path also skipped the output checks
+normally performed between persistence and delivery.
+
+### How it was fixed
+
+Catch the confirmed budget violation in both ordinary and isolated recovery.
+Reuse the managed check for reported token usage and UTF-8 byte length on
+completed direct replies. Managed recovery still uses the original attempt's
+bound. Preserve usage, fail the result and release the slot without
+resubmission.
+
+### Design principle enforced or reconstructed
+
+A completed reply establishes a stop independently of its eligibility for
+delivery. Restart must preserve the same output constraints and must not
+grant a replacement request.
+
+### Verification
+
+Four failures reproduced across the provider lookup and retained artifact
+paths. Nine generic Resume cases passed after the change. A separate
+six-case offline run confirmed each replay makes zero new sends, at most one
+GET, releases the slot and leaves valid completions intact. The provider was
+simulated.
+
+<a id="fix-0422"></a>
+
+## FIX-0422 — 2026-12-26 — Distinguish a reply correction from an accepted writing checkpoint
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0418](#fix-0418), [FIX-0419](#fix-0419).
+
+### Problem
+
+In two local IQ1 trials an otherwise finished exhibit response lacked a
+final JSON delimiter. The next decision was described as a continuation, but
+the graph had retained only its need for a correction.
+
+### What was wrong
+
+The checkpoint link established the parent step without explaining whether
+Simple had accepted its content. A general formatting reminder did not
+reliably fix a repeated failure to close a long quoted field.
+
+### How it was fixed
+
+Mark the consumed transition when Simple first spends its correction
+allowance. Report that event separately from an OS retry or draft
+continuation. Give a specific missing-brace hint for JSON. A fresh, bounded
+prose correction without tools, documents, saved sections or edits can
+instead use an explicitly delimited final answer. Only complete, validated
+text is eligible.
+
+### Design principle enforced or reconstructed
+
+Never repair a partial response by appending guessed characters. Never treat
+a fresh writing correction as permission to invoke a tool or issue another
+generation outside the turn limit.
+
+### Verification
+
+The live monitor correctly identified one correction and zero retries.
+Fixtures covered completed JSON and delimited replacements, missing and
+repeated markers, ambiguous content, chunk and tool requests, plain
+questions and document boundaries. Two further live attempts returned valid
+first decisions over the requested word count. They did not exercise the
+corrected format. Issues #49 and #50 track the remaining model behavior.
+
+<a id="fix-0423"></a>
+
+## FIX-0423 — 2026-12-26 — Name the scheduled task while holding a provider slot
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0411](#fix-0411), [FIX-0420](#fix-0420).
+
+### Problem
+
+A print coordinator could determine that the original plan was unsent but
+found the phrase about keeping a checkpoint confusing.
+
+### What was wrong
+
+The reason omitted the task that would use the reserved lane and the time
+that justified the wait.
+
+### How it was fixed
+
+Include the forecast objective on the waiting ticket. Display its public ID
+if present in the same batch, with its scheduled start in the reader's zone.
+Retire the reference on the next selection and keep the original task text
+private.
+
+### Design principle enforced or reconstructed
+
+Explain idle capacity with the relevant queued task and time. A planning
+estimate does not imply a model was contacted.
+
+### Verification
+
+The timed regression failed before the reference was present. Eighteen cases
+then passed, including cancellation, tight windows and spare lanes. On a
+second read the coordinator understood when work would resume.
+
+<a id="fix-0424"></a>
+
+## FIX-0424 — 2026-12-26 — Reuse checked account evidence within one planning pass
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0398](#fix-0398), [FIX-0416](#fix-0416),
+[FIX-0420](#fix-0420).
+
+### Problem
+
+Large mixed queues spent most of a planning pass checking the same account
+openings for jobs with different prompt sizes.
+
+### What was wrong
+
+A change in a single request field invalidated the entire option, including
+immutable quota and service readings for routes already known to qualify.
+
+### How it was fixed
+
+Keep the individual route, budget, price and token checks. Reuse frozen
+evidence only for the same binding, output, cost, duration and reserve
+eligibility within one capacity snapshot. Future releases and reserve owners
+keep their own projections. Each placement keeps its own attempt. Refresh
+after a claim or a new provider reading. The transport checks the actual
+charge again.
+
+### Design principle enforced or reconstructed
+
+Matching evidence can save work. Only a fresh authorization at the send
+boundary can spend an allowance.
+
+### Verification
+
+The plan policy tests check different prompt sizes, current prices, reserve
+ownership, future starts and a refreshed Codex account within an open pass.
+In an offline differential exercise, 357,510 options in 3,600 seeded queues
+matched fresh evaluation. With 256 mixed jobs, eleven routes and 1,000
+entries each of prior and future work, the mean of two six-run CPU medians
+fell from 123–133 ms to about 74 ms on the test machine. This measures the
+complete planning pass with no providers.
+
+<a id="fix-0425"></a>
+
+## FIX-0425 — 2026-12-26 — Exercise the correction receipt at both sides of a crash
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0408](#fix-0408), [FIX-0419](#fix-0419),
+[FIX-0422](#fix-0422).
+
+### Problem
+
+The four hard-exit revision cases exited before reaching their intended stop
+after a checkpoint gained a correction marker.
+
+### What was wrong
+
+The test hook for advancing a checkpoint did not accept the new keyword. The
+ordinary path was covered, while the crash injection failed before the
+journal boundary.
+
+### How it was fixed
+
+Pass the marker through the hook, require the first decision alone to
+request correction and check both consumed records on two successive
+reopens.
+
+### Design principle enforced or reconstructed
+
+A crash test must prove where it stopped and which effects the recovered
+host used.
+
+### Verification
+
+All four before and after combinations failed with an unexpected keyword on
+the old hook. Each now exits at the intended checkpoint, reopens twice with
+three total attempts, one retry and exactly one correction. The 313-case
+admission, policy, routing, validation and recovery run passed.
+
+<a id="fix-0426"></a>
+
+## FIX-0426 — 2026-12-26 — Identify the tasks that prevent editing a scheduled input
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0404](#fix-0404), [FIX-0406](#fix-0406),
+[FIX-0417](#fix-0417).
+
+### Problem
+
+A user who found an error in a scheduled count before its start could not
+tell why a correction was refused, whether the original might still run or
+which notice would use it.
+
+### What was wrong
+
+The refusal combined a pinned prerequisite and a stale revision under one
+generic message. The separate input view showed only upstream receipts.
+
+### How it was fixed
+
+Name the first dependent and count any others in the refusal, distinguish
+paused work and point to the private input view. List direct consumers in
+acceptance order, including already cancelled links. If the recorded graph
+is incomplete, warn instead of displaying a partial list. Preserve the
+accepted input, its revision and the original send rules.
+
+### Design principle enforced or reconstructed
+
+A submitted follow-up must never silently change sources. A refused edit
+must tell the user what could still run without publishing private task
+text.
+
+### Verification
+
+A scheduled job with two direct consumers and a further descendant
+reproduced the ambiguous refusal. The operator test exercises both queued
+and paused responses, cancellation, direct edges and damaged records. A
+separate live-add fixture checks a dependent pinned to the second revision.
+
+<a id="fix-0427"></a>
+
+## FIX-0427 — 2026-12-26 — Keep a trailing success marker from erasing an endpoint failure
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0394](#fix-0394), [FIX-0421](#fix-0421),
+[FIX-0422](#fix-0422).
+
+### Problem
+
+A second closing chunk could turn a truncated response or a refusal into a
+completed answer. Two buffered formats could also deliver text accompanied
+by an unsupported native function request.
+
+### What was wrong
+
+Chat and Anthropic saved the last finish reason. Responses used only its
+closing payload. The buffered Chat and Gemini adapters did not reject every
+form of native function request that could accompany visible text.
+
+### How it was fixed
+
+Keep an explicit failure through redundant success metadata. Retain refusal
+evidence until the stream ends, including a Responses refusal event whose
+text is absent from the final body. Require a clean closing event and
+compatible payload before delivery. Treat a mixed native tool request as
+unusable output and never issue the tool.
+
+### Design principle enforced or reconstructed
+
+A recoverable answer needs positive completion evidence. Contradictory
+success metadata cannot authorize delivery.
+
+### Verification
+
+Six failing stream and mixed-output cases and four failing Responses event
+cases reproduced in the isolated HTTP fixtures. Twelve focused cases then
+passed, including refusal, retry and successful reply controls.
+
+<a id="fix-0428"></a>
+
+## FIX-0428 — 2026-12-26 — Distinguish hard plan limits from transient streamed errors
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0384](#fix-0384), [FIX-0421](#fix-0421),
+[FIX-0427](#fix-0427).
+
+### Problem
+
+A generic rate-limit field could hide exhausted credit. A temporary
+top-level stream error could instead stop recovery. A buffered error
+returned with a successful HTTP code could be passed through as an answer.
+
+### What was wrong
+
+Only HTTP 429 classified both structured error fields. Stream handling
+expected one nested shape. A failed buffered response could contain both
+text and an error object.
+
+### How it was fixed
+
+Read top-level and nested stream error fields. Give explicit account
+exhaustion precedence and allow only known temporary errors through the
+existing retry policy. Honor a prior refusal. Discard text on a structured
+failed reply and keep its token accounting when provided.
+
+### Design principle enforced or reconstructed
+
+Budget, consent and retry constraints follow the entire provider outcome,
+independent of transport framing.
+
+### Verification
+
+Six synthetic streamed failures and five buffered failures reproduced before
+these checks. The follow-up 26-case group passed. It includes ordinary
+temporary errors, exhausted quotas, conflicting success fields, mixed tool
+requests and terminal refusal controls.
+
+<a id="fix-0429"></a>
+
+## FIX-0429 — 2026-12-26 — Carry the scheduled edit warning through to the linked result
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0417](#fix-0417), [FIX-0426](#fix-0426).
+
+### Problem
+
+A user replaced a scheduled seed count and its public notice. The
+replacement ran immediately because it had no start time. The old notice
+result gave a generic error even though the overview identified the
+cancelled prerequisite.
+
+### What was wrong
+
+A replacement is a new request with its own release. The individual outcome
+path omitted the committed parent state used by the overview.
+
+### How it was fixed
+
+Remind users replacing a scheduled job to set release_at again. Explain a
+blocked result with the direct failed prerequisites and their pinned
+revisions from the same snapshot. Preserve the stored error and avoid
+opening any other task input or answer.
+
+### Design principle enforced or reconstructed
+
+Show the consequences of replacing work at the decision point. A read-only
+explanation must not rewrite earlier results.
+
+### Verification
+
+In the public CLI on Mis5, both obsolete jobs had zero provider attempts and
+the corrected notice used just its own source. Reopened the original failed
+notice on the same journal before and after the display change. The tester
+identified the cancelled revision and how to retain the scheduled start. The
+batch checks also cover a second-level dependent.
+
+<a id="fix-0430"></a>
+
+## FIX-0430 — 2026-12-26 — Validate each Responses message before accepting a completed wrapper
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0421](#fix-0421), [FIX-0427](#fix-0427),
+[FIX-0428](#fix-0428).
+
+### Problem
+
+A compatible adapter could return a completed response containing a message
+still being written or a conflicting cutoff or filter reason. Buffered and
+streamed calls delivered partial text as the answer.
+
+### What was wrong
+
+The normalizer inspected incomplete details only for an incomplete outer
+status. It then joined every text part without checking message status.
+Retrieval uses the same normalizer.
+
+### How it was fixed
+
+Give explicit refusal and output limit information priority over a completed
+wrapper. Check every message before assembling output. Preserve omitted
+status compatibility, usage and the original recovery budgets.
+
+### Design principle enforced or reconstructed
+
+Transport completion establishes that the response ended. The caller still
+needs a complete message and must respect a provider refusal.
+
+### Verification
+
+All eight buffered and streamed cases previously accepted partial output.
+All eight passed after the change, together with two retrieval checks on the
+original response identity. These are scripted HTTP tests. No remote
+provider was used.
+
+<a id="fix-0431"></a>
+
+## FIX-0431 — 2026-12-26 — Show pending offline controls alongside the committed task state
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0399](#fix-0399), [FIX-0404](#fix-0404),
+[FIX-0429](#fix-0429).
+
+### Problem
+
+In the interrupted seed pickup run, the first status lines appeared to
+promise automatic progress. A relief volunteer only found a previously
+submitted pause after scrolling to the end. A paused job could likewise
+prompt a redundant resume.
+
+### What was wrong
+
+The overview rendered the accepted task row alone. The inbox was read later
+for the detailed receipt list, without any association to the line shown for
+each task.
+
+### How it was fixed
+
+Group the pending actions in inbox order. Report up to two actions and a
+remaining count in the task line and in unfinished single-result lookups.
+Preserve the committed status and keep request IDs and private text out of
+the overview. Suppress conflicting automatic continuation and resume advice
+while a request is pending.
+
+### Design principle enforced or reconstructed
+
+A submitted command is distinct from an accepted state transition. The
+visible request and its confirmation should be easy to match.
+
+### Verification
+
+Two offline control tests reproduced the old omission. The six existing
+inbox cases and a new scheduled pause case passed. Replaying the original
+public snapshot with the changed summary let the same independent volunteer
+identify a pending pause immediately. The real IQ1 restart had already
+confirmed one applied control, no early sends and identical results on a
+second reopen.
+
+<a id="fix-0432"></a>
+
+## FIX-0432 — 2026-12-26 — Distinguish a finished prerequisite from a loaded result and label task cutoffs
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0417](#fix-0417), [FIX-0429](#fix-0429),
+[FIX-0431](#fix-0431).
+
+### Problem
+
+A market coordinator received correct results but did not know why the
+opening note had no receipt for an already completed stall assignment. The
+batch cutoff also appeared later than every accepted task cutoff.
+
+### What was wrong
+
+The raw receipt records loading into the dependent task. A completed parent
+can have no receipt while a second parent is pending. The CLI also showed
+the batch clock ahead of each individual deadline without saying which
+applied.
+
+### How it was fixed
+
+Keep receipt values and existing UTC fields. Explain waiting inputs for a
+valid unclaimed dependency set with no receipt. Add a timing line when a
+task window differs from the batch and refer to the individual rows if
+windows differ across tasks. Show the applicable local zone.
+
+### Design principle enforced or reconstructed
+
+Separate the completion of one task from a later task using its result.
+Label every clock by what it limits.
+
+### Verification
+
+Two new assertions reproduced the missing explanations. Six focused batch
+checks passed. Replayed the original market events through two waiting
+states and completion. The final batch state matched every saved record. The
+original coordinator correctly identified the clocks and the transition to
+loaded results.
+
+<a id="fix-0433"></a>
+
+## FIX-0433 — 2026-12-26 — Isolate plan availability from the developer’s PATH
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0384](#fix-0384), [FIX-0416](#fix-0416).
+
+### Problem
+
+Two offline scheduling checks chose the metered test double on a system
+without Codex. They expected a wait for the free subscription to recover.
+
+### What was wrong
+
+Simulating a plan did not simulate a usable client. The router also checks
+that it can launch the CLI. This second check still saw the host PATH.
+
+### How it was fixed
+
+Supply a test executable lookup when a subscription is meant to be
+available. A separate case presents a valid plan without an installed
+client. It checks rejection with no authorized alternatives, a qualifying
+local placement and a metered placement only when permitted. No provider
+call is needed.
+
+### Design principle enforced or reconstructed
+
+Treat usable credentials, plan evidence, the executable and spending
+permission as independent constraints. Control them individually in offline
+tests.
+
+### Verification
+
+With only /usr/bin and /bin on PATH the previous plan and compatibility
+checks had two failures in 80 cases. All 81 cases passed with the added
+coverage. The production routing policy did not change.
+
+<a id="fix-0434"></a>
+
+## FIX-0434 — 2026-12-26 — Explain a running task in the single-result view
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0395](#fix-0395), [FIX-0399](#fix-0399),
+[FIX-0431](#fix-0431), [FIX-0432](#fix-0432).
+
+### Problem
+
+A volunteer checking an urgent request before it finished saw a raw record
+without the overview’s explanation. The operator could read the last send
+and task limits but could not tell what the remaining time allowed.
+
+### What was wrong
+
+The overview reconciled process state with the attempt ledger. The running
+result path projected the saved row and only recalculated a message for
+pending controls. The CLI showed dates without explaining why they differed.
+
+### How it was fixed
+
+Build a live result and its status line from one read transaction. Filter
+the debit scan to the selected objective, show the explanation first and
+read only relevant task states for context. A damaged neighbor is
+unconfirmed. Completed results keep their existing shape. For an earlier
+send limit, explain that replies already in flight may still arrive.
+
+### Design principle enforced or reconstructed
+
+An operator inspecting one task needs the same evidence as the operator
+following all tasks. Avoid reading another task’s private answer to explain
+an active request.
+
+### Verification
+
+Reproduced the missing status with an active endpoint and the unexplained
+interval with a shorter send window. Checked live and waiting rows, privacy,
+completed output, mixed limits, a malformed linked record and a
+first-in-line caller. Across 85 recorded batches, all 4,872 active
+inspections agreed with the overview, including 644 with outstanding calls.
+The counts include repeated inspections of recorded transitions. Additional
+tests cover pending offline controls.
+
+<a id="fix-0435"></a>
+
+## FIX-0435 — 2026-12-26 — Commit the selected process with its start
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0411](#fix-0411), [FIX-0423](#fix-0423),
+[FIX-0434](#fix-0434).
+
+### Problem
+
+An active model request could briefly appear first in line for the same slot
+while waiting for a response.
+
+### What was wrong
+
+Starting a step committed running status and retained the last waiting
+projection. A new handoff could already be present before the next poll
+replaced the previous candidate, queue position and predicted start.
+
+### How it was fixed
+
+Save the selected process snapshot in the start publication, after admission
+and before driving the process. When reading older journals with this
+ordering, hide the superseded waiting details without claiming that the
+candidate was selected. The attempt ledger still determines submission
+certainty.
+
+### Design principle enforced or reconstructed
+
+Publish a change of ownership with the evidence that supports it. Neither a
+grant nor the status of a previous operation confirms delivery of the
+current request.
+
+### Verification
+
+Reproduced the stale projection in a two-task single-slot test and at event
+97 of the local market run. The regression checks each start publication. A
+retained waiting projection loses its rank, candidate and estimate on a
+running task. Replayed records keep the original state and issue no new
+requests.
+
+<a id="fix-0436"></a>
+
+## FIX-0436 — 2026-12-26 — Keep provider capacity held after malformed streaming events
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0421](#fix-0421), [FIX-0427](#fix-0427),
+[FIX-0428](#fix-0428), [FIX-0430](#fix-0430).
+
+### Problem
+
+A gateway returning a string instead of a choice or delta could leave the OS
+reporting confirmed termination. Some empty containers could also let a
+later stop marker validate an incomplete prefix.
+
+### What was wrong
+
+The decoder called object methods before checking nested types. An attribute
+error escaped the usual malformed-stream path. Treating any false value as
+an empty object could hide a lost field.
+
+### How it was fixed
+
+Require object-shaped choices, deltas, content blocks and response
+envelopes, and a list for chat choices. Validate chat text and completion
+reason types even for false or empty values. Keep optional absent or null
+fields, empty text and usage-only frames compatible. A wrong shape raises a
+stream fault before any text is delivered. The existing uncertain-execution
+path holds capacity through restart.
+
+### Design principle enforced or reconstructed
+
+A decoding failure establishes no fact about remote execution. Retry only on
+known-safe evidence. Keep the original reservation until termination has
+been independently verified.
+
+### Verification
+
+A simulated text delta reproduced confirmed_stopped with zero held slots.
+Six of seven malformed frame cases failed before the first change. Five
+additional cases with a non-text content field or invalid finish reason
+could still deliver a prefix. All twelve now pass with one effect, no saved
+answer and a held slot after reopening. Valid empty and null text, a null
+closing delta and a separate usage frame still deliver the complete answer.
+No provider was used.
+
+<a id="fix-0437"></a>
+
+## FIX-0437 — 2026-12-26 — Show the task target and scheduled prerequisite in local time
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0432](#fix-0432), [FIX-0434](#fix-0434),
+[FIX-0435](#fix-0435).
+
+### Problem
+
+The market desk could see that an opening note was waiting for unloading. It
+needed the queue overview to find the unloading time, then a UTC field to
+find the target for the draft.
+
+### What was wrong
+
+Prerequisite names and states did not include release times. The target
+remained in raw fields, and the focused result lacked the overview's
+formatted cutoff.
+
+### How it was fixed
+
+Display the earliest future start beside each visible queued prerequisite at
+the pinned revision. Use the reader's time zone. Omit malformed or ambiguous
+clocks. Label a distinct earlier target as soft and indicate when it has
+passed. Give the focused unfinished result its own task and send cutoff
+line, without expanding completed results.
+
+### Design principle enforced or reconstructed
+
+Help readers distinguish eligibility, desired completion and binding limits
+in the same view. A passed target does not end authority, and a
+prerequisite's earliest start does not predict delivery.
+
+### Verification
+
+Reproduced both missing labels. Tests cover active and completed tasks,
+later release, an expired target, malformed values, revision mismatch, a
+target clipped to expiry, and different task limits. The coordinator
+correctly identified which clock applied to which request in the replay. The
+recorded 91-batch comparison covered 5,154 active inspections.
+
+<a id="fix-0438"></a>
+
+## FIX-0438 — 2026-12-26 — Explain paused handoffs and the expiry of later runs
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0389](#fix-0389), [FIX-0410](#fix-0410),
+[FIX-0437](#fix-0437).
+
+### Problem
+
+A shift supervisor knew how to skip a handoff but could not tell whether a
+pause needed a manual resume or which later shifts might still run. The
+schedule preview showed starts for later runs and only the first expiry. A
+confirmed pause could still show a notice saying it was requested.
+
+### What was wrong
+
+Later entries in the preview carried start dates only. A generic toast
+described the request even after the host applied it. A paused turn showed
+its desired finish without the time limit and the preview separated catch-up
+behavior from the projected dates.
+
+### How it was fixed
+
+Project the next and last expiry using the same shifted occurrence and
+workspace allowance as the owner. Show local dates, explain that projections
+assume on-time activation and distinguish closing a tab from an offline
+host. Show a paused request’s expiry, explain manual resume and what happens
+to later runs. Confirm an applied pause while keeping the checkpoint warning
+for work still pausing.
+
+### Design principle enforced or reconstructed
+
+Use the host’s schedule calculations. Distinguish a desired finish from a
+limit, an applied pause from a pending change and a paused run from the rest
+of a series.
+
+### Verification
+
+Four new checks first reproduced the gaps, then passed across the mobile
+browser and both Toronto spring clock cases. The workspace, calendar and
+browser suite passed 147 checks after supplying the isolated fixture
+imports. A further failing pause check now verifies the confirmation,
+projected expiry and absence of a repeated resume instruction. Four focused
+checks passed on the resulting build. No live provider was contacted.
+
+<a id="fix-0439"></a>
+
+## FIX-0439 — 2026-12-26 — Retain the display time zone on a paused request
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0410](#fix-0410), [FIX-0438](#fix-0438).
+
+### Problem
+
+A supervisor could read the start and expiry after pausing a recurring
+handoff, but had to guess which local clock applied.
+
+### What was wrong
+
+The transcript appended its zone to the scheduled state only. Once the
+request was paused, it rendered its own dates without that label.
+
+### How it was fixed
+
+Label the displayed time zone once beside paused request times, including
+the projected expiry. The request’s stored time zone, recurrence and service
+limits are unchanged.
+
+### Design principle enforced or reconstructed
+
+Keep the clock reference with the dates that inform a scheduling decision,
+across changes of state.
+
+### Verification
+
+Reproduced the absent time zone under Chromium. The new check and three
+adjacent calendar and control cases passed. A reviewer reading the 390-pixel
+screenshot identified the exact Toronto deadline and could distinguish the
+two cancellation scopes.
+
+<a id="fix-0440"></a>
+
+## FIX-0440 — 2026-12-26 — Distinguish a serial coding worker’s edit from external activity
+
+**Status**  Investigated
+
+Related work includes [FIX-0233](#fix-0233).
+
+### Problem
+
+During a serial repository run, integration can stop with a warning about
+the user changing their checkout even when the agent’s worker was the only
+writer.
+
+### What was wrong
+
+The coding controller can revisit the checkout comparison after its active
+worker writes and before that worker is joined. The changed files then trip
+the preservation guard. This was reproduced with the original application on
+c2125fc.
+
+### Findings
+
+No implementation changed. The result and ordering control are tracked in
+[issue 53](https://github.com/demonking-mw/polyinference/issues/53). The
+investigation does not establish a safe general way to attribute concurrent
+edits to one owner.
+
+### Design principle enforced or reconstructed
+
+A serial scheduling limit does not give permission to discard unrelated
+edits. Preserve the checkout guard while determining who owned the change.
+
+### Verification
+
+The original in-place serial waiting test failed on disk and passed with
+faster temporary storage. The clean-branch ordering control allowed the
+assigned worker to write a.py before the controller resumed. It reproduced
+the same exception without a second writer. No real user repository was
+involved.
+
+<a id="fix-0441"></a>
+
+## FIX-0441 — 2026-12-26 — Verify which public search provider Auto selects
+
+**Status**  Investigated
+
+Related work includes [FIX-0221](#fix-0221), [FIX-0413](#fix-0413).
+
+### Problem
+
+For a public Simple task with no supplied documents, the selected provider
+differs from the documented anonymous Exa default when the setting is unset
+or Auto.
+
+### What was wrong
+
+The Simple branch in _search_selection chooses the ChatGPT alias in both
+cases. The Research branch follows the documented choice. Both search
+selection functions match c2125fc exactly.
+
+### Findings
+
+No implementation changed. [Issue
+54](https://github.com/demonking-mw/polyinference/issues/54) records the
+mismatch for the search owner to resolve. Explicit choices selected their
+named provider.
+
+### Design principle enforced or reconstructed
+
+Search policy and enrollment belong to the caller and search integration.
+Keep that selection independent of model bracket placement.
+
+### Verification
+
+An offline matrix covered two designs, four provider choices, public or
+project inputs, documents present or absent, and automatic search permitted
+or suppressed. Only the two Simple defaults differed in 64 combinations.
+Both remain expected failures in test_automatic_public_search_uses_exa. No
+enrolled account or external search was used.
+
+<a id="fix-0442"></a>
+
+## FIX-0442 — 2026-12-26 — Separate the legacy UI test wait from application completion
+
+**Status**  Investigated
+
+Related work includes [FIX-0382](#fix-0382).
+
+### Problem
+
+The scripted UI worker routing check can report a timeout despite the saved
+job reaching completion and the repository containing the expected edit.
+
+### What was wrong
+
+The finished helper in tests/test_ui.py stops polling after 60 seconds. The
+scripted run may require longer to complete its durable steps. The polling
+limit does not establish an endpoint failure.
+
+### Findings
+
+No implementation changed. [Issue
+55](https://github.com/demonking-mw/polyinference/issues/55) records the two
+failures. The production deadline, test wait and route assertions remain
+intact.
+
+### Design principle enforced or reconstructed
+
+Check application completion and the observer’s deadline independently.
+Preserve the assertions about route selection and actual work.
+
+### Verification
+
+The original 32,000-token fixture hit the polling limit on two ordinary-disk
+runs under concurrent test load. The saved jobs completed after 60.177 and
+60.476 seconds from creation. Both had the expected file contents and no
+saved run or reporting error. With memory-backed temporary fixtures both
+output settings passed. The timing difference alone does not isolate a
+single cause of the slowdown.
+
+<a id="fix-0443"></a>
+
+## FIX-0443 — 2026-12-26 — Wait for a valid queue target after the first send
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0289](#fix-0289), [FIX-0362](#fix-0362),
+[FIX-0366](#fix-0366).
+
+### Problem
+
+Immediately after sending a new chat, the composer could show Queue while
+pressing Enter had no effect. A user had to infer whether the follow-up had
+been sent.
+
+### What was wrong
+
+The first receipt was enough to promote the accepted work to Top. The queue
+operation also needed an invocation and revision from the next chat index.
+Before that poll arrived the disabled control already advertised Queue and
+the hint invited a new submission.
+
+### How it was fixed
+
+Show Updating and explain that the next draft stays in the composer. Keep
+typing and Top available. Offer Queue once the index identifies the work.
+Never send a draft automatically when the refresh completes.
+
+### Design principle enforced or reconstructed
+
+Describe the action that is available now. Keep the scope of a confirmed
+receipt separate from the preconditions for a second submission.
+
+### Verification
+
+The original managed Chromium test timed out waiting for a second send in
+the full suite and in isolation. Holding the first index after admission
+exposed Queue on the disabled control. The new regression and the original
+managed and direct cases passed after the change. They verify draft
+retention, two submissions, the target and the transition back to Agent
+Monitoring with scripted inference.
+
+<a id="fix-0444"></a>
+
+## FIX-0444 — 2026-12-26 — Distinguish accepted work from a follow-up draft
+
+**Status**  Implemented and tested
+
+Related work includes [FIX-0443](#fix-0443), [FIX-0289](#fix-0289).
+
+### Problem
+
+A receiving clerk could tell a draft was waiting, yet the empty history
+label suggested that the original review might never have arrived. The Top
+confirmation gave no count of affected requests.
+
+### What was wrong
+
+The previous text described context selection while the chat was loading. It
+did not reflect the receipt already in hand. A chat-wide promotion named
+neither the chat scope nor the number of requests covered in everyday
+language.
+
+### How it was fixed
+
+Show the accepted request separately from the unsent draft. Explain that
+earlier replies are excluded from the draft. Top now reports how many
+unfinished requests have that priority in this chat, including those already
+at Top. A running step may finish first. No change to admission, saved
+requests or priority order.
+
+### Design principle enforced or reconstructed
+
+Report receipt, execution and draft state separately. Count the work covered
+by a control without inferring when a provider will finish.
+
+### Verification
+
+Three Chromium checks failed on the old labels. The new cases cover first
+acceptance and promotion of one and two requests. All eight secondary checks
+passed at 360 and 1,280 pixels, including a temporary index failure and a
+completion between polls. The same independent reviewer could then identify
+the accepted request and unsent draft without mistaking a receipt for
+evidence of execution.

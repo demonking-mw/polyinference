@@ -9,7 +9,7 @@ The local test runner hosts fresh runs, project selection and inspection without
 | [src/polyinference/ui_workspace.py](../../src/polyinference/ui_workspace.py) | Role-aware catalog, Send/Queue/Steer validation and shared or legacy journal inspection. |
 | [src/polyinference/ui_workspace_host.py](../../src/polyinference/ui_workspace_host.py) | Workspace-owned coordinator, kernel, deadlines, queue promotion, settled-process cleanup and progress projection. |
 | [src/polyinference/ui_workspace_store.py](../../src/polyinference/ui_workspace_store.py) | Durable root ID, immutable acknowledgements, waiting inputs, Steer reservations and deduplicated completion projection. |
-| [ui-workspace.html](../../src/polyinference/ui-workspace.html), [ui-workspace.css](../../src/polyinference/ui-workspace.css), [ui-workspace.js](../../src/polyinference/ui-workspace.js) | Responsive chat, drafts, attachments, reply rendering, workspace-wide OS Monitoring and invocation-specific Agent Monitoring. |
+| [ui-workspace.html](../../src/polyinference/ui-workspace.html), [ui-workspace.css](../../src/polyinference/ui-workspace.css), [ui-workspace.js](../../src/polyinference/ui-workspace.js) | Responsive chat, drafts, attachments, reply rendering, workspace-wide OS Monitoring, running agents and invocation details. |
 | [src/polyinference/agent/endpoint_probe.py](../../src/polyinference/agent/endpoint_probe.py) | Application-owned artifact-only 64-token endpoint probe using ordinary OS grants/accounting, without coding services or Git. |
 | [src/polyinference/ui_repository.py](../../src/polyinference/ui_repository.py) | Filesystem/project picker, new/nested project observations and suggested checks. |
 
@@ -109,10 +109,38 @@ original checkpoint. It checks the operation, tool, process, send window
 and result delivery before clearing the provisional uncertainty error.
 
 `GET /api/workspace/os` reads the workspace-wide observation independently
-of the selected reply or invocation. Recent requests link to Agent Monitoring,
-which joins the selected chat turn with its process and attempt records.
+of the selected reply or invocation. Each binding's `running_processes` joins
+held inference slots with running processes and their live invocation owners
+in the journal. A shared journal requires an explicit process owner. Waiters,
+unconfirmed execution and retained holds stay out of this list. A binding
+link opens the specific invocation and process without assuming its role.
+
+Agent Monitoring uses the workspace index's active invocation per chat,
+its waiting count and the compact `queued_invocations` preview. This works
+beyond the paged history and avoids polling per-agent detail endpoints
+for the whole list. Managed mode keeps all active drivers visible and
+previews up to 64 queued turns across chats. Ordinary turns take precedence
+in this list, then the nearest scheduled starts. The preview order has no
+effect on priority or admission. The full calendar is paged separately.
+The short invocation ID on a slot link refers to this same request. Selecting
+a row joins the selected chat turn with its process and attempt records.
+With scheduling off, the shared host uses reservation changes and the
+process owner record to label held slots on active rows. It removes released
+slots and rebuilds from the reservation journal if events have a gap.
+It does not infer a slot from a model preference or a queued sibling.
 The request summary and execution timeline distinguish the agent's outcome
 from individual operation success. Missing records limit the diagnosis.
+Expand **Automatic retries** to see which earlier attempt stopped, the
+confirmed reason, the next attempt and its outcome. A shorter-response
+retry keeps the same output cap. The view uses recorded operation IDs
+within the selected invocation and never includes discarded reply text.
+When Simple exhausts recovery at a confirmed output limit, the workspace
+shows a fixed failure message with a suggestion to request a smaller section.
+An invalid or repeated section that cannot be corrected has a separate message.
+No partial answer or provider diagnostic is included in that message.
+The scripted Chromium tests in `tests/test_ui_workspace_browser.py` exercise
+both host modes, simultaneous slot owners, queueing, keyboard navigation,
+history paging and live completion.
 
 The workspace selects `ScheduledHost` when scheduling is enabled.
 It supplies model Auto selection, per-step invocation, timing controls and
@@ -122,7 +150,17 @@ or send. The authenticated loopback handlers delegate read-only decisions to
 `GET` and `POST /api/workspace/scheduler`. Operator controls require the observed
 root and a turn revision. The scheduler annotates model choices with billing
 class and disambiguates duplicate labels by binding. Expand a route in
-preview or monitoring to inspect its quality bracket. Completed summaries
+preview or monitoring to inspect its quality bracket and any observed
+Codex plan usage windows. The account panel includes the reader's time
+zone and the effect of a missing or exhausted window on Auto and pins.
+The model picker shows named quality tiers.
+Repeats require a finite occurrence count or **Until cancelled**. A schedule
+edit changes timing for an eligible future occurrence and later repeats.
+The preview distinguishes the display zone from the series zone.
+Controls name the occurrence when later repeats remain. Cancelling a
+series also requires confirmation.
+The scheduler validates the observed revision and protects claimed and
+dependent work. Completed summaries
 use the finish time. The full receipt keeps submission, scheduled start and
 per-step projections separate. An Auto badge shows the current service level.
 The calendar passes a custom elapsed interval in whole minutes. For an early

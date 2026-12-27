@@ -52,6 +52,10 @@ workspace input. Choosing one clears public search when scheduling is enabled.
 
 Press **Enter** to submit or **Shift+Enter** for a new line. An idle chat
 offers **Send**. During a running turn, **Queue** creates a separate request.
+Right after the first send, **Updating…** can appear while the chat loads.
+**Last request accepted** means the host received the request. The agent
+may still be waiting to start. You can type a follow-up while you wait.
+It stays in the composer until you press **Queue** or **Send**.
 For a correction to the running turn, use **Steer this request** when
 available. Keep the same agent and models and enter text alone. If the turn
 finishes too soon, restore the unapplied text as a draft and decide whether
@@ -87,7 +91,9 @@ reselect the files before sending.
 1. Leave each role on **Auto** to consider compatible configured providers
    or pin a specific destination. The choices distinguish subscriptions
    from metered routes, even for the same model. Auto can use metered
-   service where authorized. Open **••• Options → Preview request** to
+   service where authorized. The default quality labels are **Small worker**
+   for local models and Luna, **Solid worker** for Sol, and **Frontier** for
+   Astra. Open **••• Options → Preview request** to
    inspect eligible routes, billing and quality brackets without sending
    the task to a provider. Preview checks configuration.
    Full input, account, credential and live capacity checks happen at dispatch.
@@ -98,7 +104,9 @@ reselect the files before sending.
    outstanding turns. If the message is still being sent, **Top pending**
    applies to that chat once Send is confirmed. Use **Confirm send** in
    the same tab if the receipt was lost. A rejected message does not promote
-   the next draft. With no outstanding turns, Top sets the next draft to Top.
+   the next draft. The confirmation counts the unfinished requests in this
+   chat that have Top priority. With no outstanding turns, Top sets the
+   next draft to Top.
    Earlier Top requests get first access to a contested resource. An active
    generation finishes its current step before yielding. A future start, a
    pause, a required reply or a budget limit still applies.
@@ -106,24 +114,36 @@ reselect the files before sending.
    **Earliest start** and optionally **Desired finish**. If you need an answer
    by 09:00, let work start earlier and choose a finish target with enough
    time to review the reply. A target is a planning estimate. For repeating
-   work choose the interval and total count,
-   including the first occurrence. **Custom interval** accepts 1–24 hours or
+   work choose the interval. Under **Ends**, choose **After a set number of
+   runs** (2–366 occurrences including the first) or **Until cancelled**.
+   **Custom interval** accepts 1–24 hours or
    1–1,440 minutes between planned starts. For three eight-hour shifts choose
    8 hours and 3 occurrences. During a clock change, Daily keeps the local
    time while a 24-hour interval keeps the elapsed time. **Preview** shows
-   which occurrence the time limits cover, the next start, and the last
-   planned start when it differs from the next.
+   the next start and projected expiry, plus the last pair for a finite
+   series when it differs from the next. These estimates assume on-time
+   starts. You can close the browser. Keep the computer running the
+   workspace awake. If it misses several starts, only the latest due
+   occurrence can start when the host returns, subject to its limits.
    Each occurrence reuses the accepted input
    and attachments. Check the filenames in **Schedule** or **Preview**.
    The copies you send stay fixed even when you change a file on disk or
    update another chat. To replace them, cancel the old request including
-   any remaining repeats, attach the new files and submit again. **Cancel**
-   affects only the selected occurrence. **Cancel series** also withdraws
-   its future repeats. The chat records which action took effect.
-   Select **Apply to draft**. Verify the start and desired finish beside
-   the message before you press **Send** or **Queue**. A desired finish can
+   any remaining repeats, attach the new files and submit again.
+   **Cancel occurrence** skips only the selected run. **Cancel series**
+   withdraws this run and future repeats. The chat records the action.
+   Check **Times shown in** on the preview. If the series uses a different
+   time zone, the preview lists both. Select **Apply to draft**. Verify the
+   start and desired finish beside the message before you press **Send**
+   or **Queue**. A desired finish can
    also stand alone for work that may start immediately. The pending reply
    shows the target while the request is open.
+   To change an accepted schedule, choose **Edit schedule** on the next
+   eligible future occurrence. Changes apply from that occurrence onward.
+   The prompt, attachments and model choices stay the same. A claimed
+   occurrence or one pinned by a follow-up keeps its original schedule.
+   If the schedule changed while you were editing, reopen it and review
+   the current dates before saving.
 4. Under **Hard limits**, **Stop new sends** still allows an earlier reply to
    arrive. **Hard expiry** closes the objective. Neither control recalls a
    request already sent. Preview shows the earlier of the chosen expiry and
@@ -133,7 +153,17 @@ reselect the files before sending.
    its position, next event, time estimates, quota windows, route choices,
    usage and holds. **Next check** in the chat is a chance to reconsider
    the route. Earlier requests may still need the same allowance. Open a
-   model route to see when the scheduler checked it. A rolling window can
+   model route to see when the scheduler checked it. With Codex plan
+   monitoring configured, **Scheduled work** shows a **Codex CLI** summary
+   before the first send. It groups models sharing one plan. Check the
+   reading time, percentage used and reset time for each reported window.
+   The zone next to **Checked** applies to the displayed reset times.
+   When the plan blocks new calls, Auto can use another eligible model,
+   including a local one. An explicit model pin stays in effect. Open
+   **Schedule → Preview** in chat to check the routes for a draft.
+   **Waiting for current plan limits** means the host needs a new reading
+   before it can use that subscription. **Preview** and the OS route details
+   show the evidence used for each route. A rolling window can
    regain allowance one charge at a time. Fixed and monthly windows reset
    at a boundary. Availability excludes protected quota. A reset cannot
    free a slot still occupied by an active call. The estimated start and
@@ -149,7 +179,8 @@ reselect the files before sending.
    the page buttons for more than 75 matches. **Reported tokens** are counts
    from the provider. **Reserved tokens** cover pending calls. Completed calls
    without a count show a separate estimate.
-   Agent Monitoring follows one invocation. When you return to either monitor,
+   Agent Monitoring opens a list of running agents. Choose a row for one
+   invocation. When you return to either monitor,
    scheduler controls reappear after the host supplies a fresh snapshot.
    **Step wait** excludes time
    before the next step is ready, including waits for a previous answer.
@@ -163,8 +194,10 @@ reselect the files before sending.
    waits stop when the request window closes. **Age** includes downtime
    until the host discovers that the request has expired.
    **Document matches by lookup** shows how many excerpts each local read
-   returned for a finished Simple or Research turn. A successful lookup can
-   return zero matches. Check that the request uses words from the text.
+   returned for a finished Simple or Research turn. **No document lookup
+   recorded** means no read was recorded as consumed by that turn. A
+   successful lookup can return zero matches. Check that the request uses
+   words from the text. A match alone cannot establish that the answer is correct.
    **Since scheduled start** measures time from the
    occurrence’s start through completion or now, including downtime. A dash
    means there is no reliable estimate. Successful
@@ -172,8 +205,14 @@ reselect the files before sending.
 
 Use **Pause** or **Cancel** on an outstanding turn. A request in progress
 can take until its next safe checkpoint to stop. Use **Resume** to continue
-within the original deadline. Cancelling one occurrence leaves later ones in
-place. Cancel the series to stop future occurrences. If the host skipped
+within the original deadline. On a repeat, **Pause occurrence** and
+**Resume occurrence** apply to this run. A pause requires manual resume.
+Check the projected expiry and its time zone on the paused message.
+If the run expires, later runs can proceed. If the host catches up after
+missing several starts, an unclaimed paused request can advance to the
+latest due occurrence and stay paused. Check its number and start before
+resuming. Cancelling one occurrence leaves later ones in place.
+Cancel the series to stop future occurrences. If the host skipped
 a missed occurrence, check the new occurrence number before retrying an old
 control. **Edit queued request** is available before the input has been
 claimed or referenced by a follow-up. A corrected repeat carries that text
@@ -229,13 +268,33 @@ Filter the sidebar by chat title. The ring uses the running agent's color.
 The number counts confirmed inference and outbound MCP requests for that
 prompt and resets for the next prompt. Use **Copy reply** to copy an answer.
 
+- **Agent Monitoring** lists running agents across all chats. **Waiting
+  requests** includes agents between steps and a preview of queued work.
+  A follow-up shows the earlier request holding the chat. A future task
+  shows its scheduled time. For large calendars, use the link below the
+  list to open the remaining requests in **OS Monitoring**.
+  A running card shows its active binding when known. In direct mode,
+  **slot held** means the OS recorded a reservation. This does not confirm
+  receipt at the provider.
+  The list refreshes automatically. Select a row to see the request, then
+  choose **Back to all agents** to return. Use **Invocation** and
+  **Open invocation** to inspect an older or finished turn.
+  **Older invocations** loads more history.
 - **View processes** under a reply opens that invocation in **Agent
   Monitoring**. Check the request outcome first. All recorded operations
   can succeed while the request fails. Expand **Request details and context**
   for the submitted prompt, previous exchange, model choices and identifiers.
   Open **Execution timeline** or select a process in the sortable table to
-  inspect attempts and recorded errors.
-- **OS Monitoring** covers the whole workspace. Use **Inspect latest issue**
+  inspect attempts and recorded errors. Expand **Automatic retries** when
+  present to see the triggering failure, model and result of each retry.
+  A confirmed output cutoff can prompt a shorter response under the same
+  limit. **Recovered automatically** means a retry succeeded and the
+  request completed. Review the answer for correctness.
+- **OS Monitoring** covers the whole workspace. The Local and Cloud binding
+  cards list the running processes holding inference slots. The **Inspect
+  request** link includes the short ID from Agent Monitoring. Select the
+  card's process to open its exact step. A waiting request or an
+  unconfirmed hold can exist without a running process. Use **Inspect latest issue**
   or expand **Recent requests** to open a specific request. Check capacity,
   reservations, waiters, process and operation counts, provider-reported
   tokens and resource holds. MCP holds identify the pool and owner. Missing

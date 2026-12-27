@@ -1338,6 +1338,14 @@
                 "files": []
               },
               {
+                "id": "scheduler-chat-actions-20261225",
+                "title": "Agent tasks, recurring actions and linked chats",
+                "doc": "docs/temporary/proposals/2026-12-25-scheduler-chat-actions.md",
+                "files": [
+                  "docs/temporary/proposals/2026-12-25-scheduler-chat-actions.html"
+                ]
+              },
+              {
                 "id": "request-lifecycle-20261224",
                 "title": "Request history and safe restart",
                 "doc": "docs/temporary/proposals/2026-12-24-request-lifecycle-recovery.md",

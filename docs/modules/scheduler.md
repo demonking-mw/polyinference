@@ -10,7 +10,7 @@ The standard workspace and `run-agents` launch one coordinator over one state di
 
 With a plain configuration, reopening the same workspace in direct mode also allows an independent chat while a managed request remains queued. The composer explains why the earlier conversation needs the scheduler and preserves the draft while switching chats. Confirm an outstanding receipt before attempting a new submission. Reload the browser after a host mode change.
 
-Each journal has one writer. Use one coordinator for all demand sharing the same physical capacity or subscription, or partition those limits conservatively across coordinators. Separate directories cannot discover shared credentials, other machines or an external consumer. A path, role or display name cannot attest a physical device.
+Each journal has one writer. Use one coordinator for demand sharing physical capacity. Independent coordinators on the same machine under the same OS user can share a fixed account budget as described below. Separate directories cannot discover shared credentials, other machines or an external consumer. A path, role or display name cannot attest a physical device.
 
 The one-shot host waits through known quota and cooldown timers for work that is already due. If the remaining work needs a fresh account observation or offline reconciliation, it reports the wait on standard error, preserves the queue and releases the workspace. It first drains active processes, including readers waiting for a worker, and keeps independent eligible work running. Refresh the observation or resolve the hold with verified evidence and reopen under the original cutoff. A continuous host stays available for updates.
 
@@ -200,7 +200,30 @@ The workspace saves unsent drafts in this tab's session storage under the worksp
 
 A new batch records both UTC and elapsed deadlines when it opens. The workspace saves both at activation. A clock adjustment cannot grant extra runtime to those jobs. An activated job with an unrecognizable elapsed clock, such as after a machine reboot, closes to fresh work. Holds on earlier sends survive. A future workspace occurrence has no elapsed clock until it activates. Earlier receipts that recorded only an absolute limit still use that UTC limit.
 
-In the workspace, schedule one occurrence or 2–366 occurrences in a named zone. Daily, weekday, weekly, monthly and first-Monday schedules use the original wall time. A custom interval measures elapsed time between intended starts. Set `repeat` to `"interval"` and `interval_minutes` to an integer from 1 through 1,440. For example, use 480 for eight-hour shifts. A clock change can shift the displayed hour. Only this repeat type accepts an interval. Start, time zone, occurrence count, files, relative windows and the same limit on catch-up apply to both kinds of series. Missed occurrences are coalesced to the latest due one. Deterministic successor IDs prevent duplicates even across interruption. If a receipt ID belongs to another submission, the next occurrence takes the next deterministic ID. Coalescing a previously acknowledged receipt to a later shift advances its control revision, so a delayed Cancel cannot stop that newer shift. A future occurrence without a tighter deadline starts its runtime allowance once on activation. Pauses and restarts cannot renew it. The ordinary waiting queue holds 64 turns. The calendar admits up to 4,096 live scheduled turns and keeps each slot through activation, pause and succession. A later independent turn can proceed before a future chat head.
+In the workspace, schedule one occurrence or choose a repeat rule with a start and named time zone. Set `count` to 2–366 including the first run, or set `until_cancelled` to true and omit the count. Daily, weekday, weekly, monthly and first-Monday schedules use the original wall time. A custom interval measures elapsed time between intended starts. Set `repeat` to `"interval"` and `interval_minutes` to an integer from 1 through 1,440. For example, use 480 for eight-hour shifts. A clock change can shift the displayed hour. Only this repeat type accepts an interval.
+
+An open series has a null `remaining` value. Zero ends a series. Preview shows the next start and omits the final start for open series. Each run reuses the accepted input, attachments, route permissions and relative windows. Every handoff still needs the usual capacity and quota checks. The host coalesces missed starts to the latest due one, using elapsed intervals or a calendar search bounded by the outage. A skipped occurrence still counts toward the total. Deterministic successor IDs prevent duplicates even across interruption. If a receipt ID belongs to another submission, the next occurrence takes the next deterministic ID. Coalescing a previously acknowledged receipt to a later shift advances its control revision, so a delayed Cancel cannot stop that newer shift. A future occurrence without a tighter deadline starts its runtime allowance once on activation. Pauses and restarts cannot renew it. The ordinary waiting queue holds 64 turns. The calendar admits up to 4,096 live scheduled turns and keeps each slot through activation, pause and succession. A later independent turn can proceed before a future chat head.
+
+**Edit schedule** shows the first affected occurrence. It changes the unclaimed future run in place when no dependent has pinned it. A claimed, activated or pinned run keeps its existing timing. If it has a successor, the host stages the edit for that successor and later runs. Select **Once** to end after the first affected run. A new count starts with that run. The history and occurrence numbers stay intact. Changing timing preserves the input revision, files, pause state and priority.
+
+While repeats remain, **Cancel occurrence** skips the current run and
+**Cancel series** withdraws the rest as well. **Pause occurrence** holds
+the current request. A normal successor has its own controls. Catch-up can
+advance an unclaimed paused request across missed starts while preserving
+the pause. Refresh its occurrence and revision before sending a control.
+If the current run expires, a later run can still proceed. A confirmed
+pause shows the projected expiry in the viewer’s time zone and still
+requires a manual resume.
+An executing step may first need to reach a safe checkpoint.
+
+The preview shows the reader's time zone and any different calendar zone.
+`next_expires_at` and `last_expires_at` project the corresponding windows
+when there is a next or last start. They assume on-time activation and use
+the earlier of the shifted explicit expiry and the workspace time limit.
+The host sets the actual runtime allowance on activation. An explicit
+deadline never moves because activation was late.
+
+For API clients, use `preview_schedule` and `reschedule` on `POST /api/workspace/scheduler`. Send the observed `state_root_id`, turn `id`, `revision`, `series_revision`, `occurrence`, and `effective_occurrence` from `schedule_target.occurrence`, with a fresh 32-character lowercase hexadecimal `request_id`. Supply the replacement timing in `scheduling`, including a future start and any limits to keep. The writer validates the scope again and stores the receipt and change together on the turn. Repeat the exact save with the same request ID after a lost response. A stale edit returns a conflict. Old finite receipts start at series revision 1. Reopen edited or open-ended schedules with a host that supports these fields.
 
 For unchanged future turns the host checks the next start time instead of sorting them again for each active step. An edit or control invalidates that entry. Startup rebuilds the index from the journal. Protected quota forecasts still include the future turns.
 
@@ -216,7 +239,77 @@ Mixed batches let ready drivers present their first steps together for up to one
 
 * `auto` begins at Mid. Ten seconds of accumulated occupied service demote sustained work one tier. A short burst up to two seconds followed by a confirmed blocking read promotes one tier. Queue delays, polling and the duration of the remote read earn no boost.
 * Explicit Low, Mid and High stay fixed. Soft targets boost near-deadline work. Every 30 eligible seconds earn one aging increment. Pauses freeze credit, including dormant tickets when the next batch owner commits an offline pause. The owning store saves the clocks for each unserved process with the pause or resume receipt. Recovery can restore a later model step even if the control never reached a live driver. Within a tier the policy rotates agents and then the agent's objectives. Each gets one offer before a parallel branch from that same group can take a second place. An offer still needs a usable worker and route.
-* Top is explicit, including promotions after Send or a synchronous program declaration. Eligible Top work runs in order of promotion or initial Top submission. A busy provider may still hold an earlier request. Yield at the next safe step. An uninterrupted stream of Top work can delay asynchronous work indefinitely. Monitoring shows requests, pending suspension and confirmed state separately.
+* Top is explicit, including promotions after Send or a synchronous program declaration. Eligible Top work runs in order of promotion or initial Top submission. A busy provider may still hold an earlier request. Yield at the next safe step. The default policy offers one checkpoint to the oldest eligible ordinary contender after eight Top grants, or after 120 eligible seconds and a Top bypass. Waiting for a blocked route never grants a slot. A provider call already in flight may exceed the soft target. Monitoring shows requests, pending suspension and confirmed state separately.
+
+A scheduled Top step can reserve the last suitable lane in the final
+15 seconds before release when a new ordinary call would run across it.
+The scheduler looks up to 60 seconds ahead when an explicit Top target
+would be missed in that order, reserving the lane would meet it and
+ordinary work would still fit its own window. A separate timely lane or
+a shorter ordinary step lets useful work continue. The next check is at
+release. The waiting step's estimated start includes expected Top service.
+Cancellation and changes in capacity trigger reevaluation. These estimates
+cannot stop a call already submitted or promise an exact finish.
+
+An ordinary model request can also yield between a confirmed failure and
+an automatic retry. The default scheduler gives up the worker during
+backoff and lets Top compete at this boundary. The original process keeps
+its model binding. The router checks capacity and charges each physical
+attempt separately. A held retry cannot offer service before the original
+timer, and a user pause freezes its eligibility clock. An uncertain or
+active provider call retains its reservation.
+
+### When another task needs the same route
+
+Auto can keep a local slot free for a task that has no other eligible
+model. It first considers whether the other task could still finish on
+time after using that slot in sequence. For example, two four-second jobs
+with a minute of slack can share one local model. Their overlap alone
+does not justify a paid request. An expiring opportunity, a deadline
+or the last remaining allowance may change that choice. A second provider
+still needs a worker. If using it would also miss the other task's target,
+it provides no scheduling benefit for that target.
+
+When a subscription reopens, aliases that use the same account and physical
+pool may share an estimate for the next service opening. The comparison
+keeps different eligible reserves, token-window demands and reset times
+separate. Each candidate retains its own model, duration and send window.
+The estimate gives no authority to make a call.
+
+Within one planning pass, jobs with different prompt sizes may reuse the
+same account reading after their individual eligibility and budget checks.
+Each keeps its own token estimate. A new claim or observation invalidates
+the snapshot. The runtime checks the actual request again before sending.
+
+### Plan evidence and shared caps
+
+For native Codex CLI models, use one account and pool for the aliases of a subscription. Set `"codex_plan": true` on that account, and use `["codex","app-server"]` as the endpoint command. The workspace, background runner and batch host start one read-only monitor per distinct command. The monitor in `scheduler/routing/codex_plan.py` checks subscription login and reads `account/rateLimits/read` at startup and at least once per minute, sooner at reset. Missing, invalid or stale evidence suspends that route, with a retry after 20 seconds. The monitor sends no inference prompt. Offline preview never launches the CLI.
+
+All reported Codex primary and secondary windows must allow use. A fully consumed window prevents a grant through the latest applicable reset. A new reading must authorize the next call. Percentages are provider usage figures, never a count of requests. Inspect the observation time, percentages and reset times in the route details. An explicit provider or model requirement remains binding. With Auto, an eligible alternative can serve instead. Once a soft target has passed, prefer an eligible unmetered option that can still start within its sending window. An explicitly chosen metered binding or a paid-only route set remains eligible.
+
+Unless the operator supplies a different bracket, local models and Luna use bracket 1 (Small worker), Sol uses 2 (Solid worker), and Astra uses 3 (Frontier). Terra is excluded. Configure the models as named routes. A plan observation cannot register new endpoints or change accepted destination permissions.
+
+For a fixed aggregate limit, give each participating account an identical `"shared_cap":{"key":"team-plan","seconds":86400,"max_calls":100}` object. Optional `max_tokens` and `max_microusd` require verified attempt bounds for token and paid usage. Periods align to the Unix epoch. `scheduler/routing/shared.py` serializes debits under `~/.local/state/polyinference/account-caps` before each transport, including retries. Policies sharing a key must agree. A changed policy or unavailable ledger cannot open new spending authority. Even after a crash the full reserved amount remains charged until renewal. This conservative ceiling covers participating hosts sharing that state directory. It cannot constrain other applications or machines. Live route checks include it. An offline preview has no runtime ledger.
+
+Concurrent hosts can preview the shared limit without waiting for a writer.
+When a provider cooldown, subscription limit or other quota also applies,
+the earliest projected recovery is the later known opening. Unknown
+provider evidence stays unknown. A planning pass can reuse one read for
+calls sharing a count-only policy. Token and cost limits also distinguish
+the proposed charge. This projection gives no authority to spend.
+At dispatch, a provisional reservation keeps another host from also
+claiming the last call. An unused claim returns its allowance on release
+or after 30 seconds if the owner disappears. It grants no permission to
+send. The final transaction checks the current allowance and converts the
+claim to a debit. Expired claims must still pass that transaction. Each
+write allows up to 250 ms of SQLite lock contention. The scheduler rechecks
+the sending window and billing period before transport. A failure after
+the debit can consume that allowance even if no request left the machine.
+Include that margin when scheduling close to a cutoff.
+
+The managed and direct Simple graphs can request complete answer sections and a final section within their existing turn allowance. The runtime retries confirmed cutoffs within configured recovery bounds. An exhausted limit produces a visible failure. A partial generation never becomes a completed answer. Finish old work with its original source and settings before adopting changed graph pins. Keep historical journals separate.
+
+The [plan monitor](../../src/polyinference/scheduler/routing/codex_plan.py) handles the CLI, and the [shared cap ledger](../../src/polyinference/scheduler/routing/shared.py) owns cross-workspace debits. Exercise both with `python -m pytest tests/scheduler/test_plan_policy.py`.
 
 Slack subtracts ready demand due at or before a soft target on the tightest known resource. The policy considers workers, account limits and physical pools. It allows 90 seconds for subsequent steps plus half the observed 75th percentile, capped at another 120 seconds. With this adjustment the policy adds one credit at 180 seconds of slack, three at 120 seconds and six at 60 seconds. At 60 seconds Mid also gets one credit, and up to 120 seconds of earlier eligible waiting time carries forward. A sequential continuation gets two credits without compounding. Parallel siblings from the same objective share their ordinary tier without the continuation bonus. Aging can overtake these bounded boosts.
 
@@ -226,7 +319,7 @@ Per binding, the ledger uses up to 15 successful, settled calls from the precedi
 
 Switching away from a monitor suspends its polling. On return, the scheduler waits for the first fresh snapshot before showing the previous selection, filters and controls. The monitor estimates a single step from known wake times, admission order, current slot owners and configured route durations. It suppresses a forecast if an owner has overrun, a hold has no known release, or the estimate would fall outside the applicable window. A running step without a reliable finish time is labelled “Still running · finish time unknown” in its details. The monitor removes this label after the step finishes. An internal expiry timer never predicts availability. Quota waiters can wake together even when only one will regain access. The projection tracks earlier work in service order across account limits, physical pools and the host’s worker limit. A cooldown timer and a credible next start can differ. A recovery probe needs its account to itself. Only the first 16 projected waits in a pass receive a forecast. When all routes are busy, the earliest check can precede the most likely service opening. The estimate compares known recoveries using the finish target, billing and price. Forecasts cannot make claims. Each route shows a snapshot of limits at evaluation, available units after protection, the next known rolling charge expiry or a fixed renewal, and any next check separately. Age includes scheduled and dependency delays. Step wait begins at readiness. Workflow totals sum the time each branch waited until its own grant. Parallel waits can exceed elapsed age. Eligible wait excludes time paused and a replayed step adds no second interval. Provider attempt success and task success are separate. On finished Simple and Research turns with attached documents, **Document matches by lookup** lists the number of excerpts from each committed local read in order. The same file may match more than once. A zero is a verified empty result. Unknown means evidence could not be verified. The monitor retains only the counts, omits queries and excerpts, and makes no claim about relevance. The optional title display reuses the tab’s sidebar data. It sends no prompts to the monitoring endpoint. The monitor receives a complete snapshot, filters locally and displays 75 rows per page. Reported tokens count provider evidence only. Reserved tokens cover unresolved handoffs. Completed calls missing a provider count retain an estimate for accounting. The total `tokens` field remains the sum of all three categories.
 
-An automatically generated future or withdrawn occurrence can follow an answered occurrence in the same chat. The composer offers the last completed reply from that series as an explicit context choice. Pending turns in Chat identify linked replies. For a repeat the label includes the selected occurrence. The expanded monitor shows both the number and the linked ID prefix. After a failed refresh the managed composer leaves linked drafts editable and withholds new sends until it can check the selection. Pending receipts remain confirmable. Preview and acceptance recheck the series, previous identity, input revision and selected occurrence. A new ordinary tail invalidates the old choice. If the last turn failed before starting because a linked shift was skipped, the composer can offer the completed replacement on that same receipt. Select it explicitly for a new message. The failed request remains linked to its original shift. API clients should include the observed integer `scheduling.included_occurrence` (1–366) only when linking to a recurring reply. Earlier clients can omit it when no shifts were skipped on that receipt. If a selected shift is skipped, refresh the chat and choose again. A queued link never moves to the replacement shift. For legacy links following a skip, the host requires evidence that the new shift was already due at first receipt or had completed before the follow-up was accepted.
+An automatically generated future or withdrawn occurrence can follow an answered occurrence in the same chat. The composer offers the last completed reply from that series as an explicit context choice. Pending turns in Chat identify linked replies. For a repeat the label includes the selected occurrence. The expanded monitor shows both the number and the linked ID prefix. After a failed refresh the managed composer leaves linked drafts editable and withholds new sends until it can check the selection. Pending receipts remain confirmable. Preview and acceptance recheck the series, previous identity, input revision and selected occurrence. A new ordinary tail invalidates the old choice. If the last turn failed before starting because a linked shift was skipped, the composer can offer the completed replacement on that same receipt. Select it explicitly for a new message. The failed request remains linked to its original shift. API clients should include the observed positive integer `scheduling.included_occurrence` (which can exceed 366) only when linking to a recurring reply. Earlier clients can omit it when no shifts were skipped on that receipt. If a selected shift is skipped, refresh the chat and choose again. A queued link never moves to the replacement shift. For legacy links following a skip, the host requires evidence that the new shift was already due at first receipt or had completed before the follow-up was accepted.
 
 If the required reply becomes impossible, the scheduler fails its unstarted dependents, including indirect ones, before offering their reserved quota to other work. A repeated follow-up always refers to the same reply. Its unused repeats end with that failure. Pausing a prerequisite leaves the dependency in place. An operation already under way keeps its settlement checks.
 

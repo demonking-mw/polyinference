@@ -244,6 +244,22 @@ def test_wait_estimates_follow_the_slot_never_the_expiry(settings, monkeypatch, 
         ws.close()
 
 
+def test_agent_list_bounds_a_full_calendar_and_keeps_ordinary_followups():
+    from polyinference.scheduler.controls import MAX_SCHEDULED, MAX_WAITING, WorkspaceControls
+
+    base = now() + timedelta(days=1)
+    calendar = [{"id": str(i), "status": "queued",
+                 "scheduling": {"release_at": (base + timedelta(minutes=i)).isoformat()}}
+                for i in reversed(range(MAX_SCHEDULED))]
+    normal = [{"id": "normal", "status": "queued"}]
+    visible = WorkspaceControls.waiting_window(calendar + normal)
+    assert len(visible) == MAX_WAITING
+    assert visible["normal"]["status"] == "queued"
+    assert visible["0"] == {"status": "scheduled", "release_at": base.isoformat()}
+    assert str(MAX_SCHEDULED - 1) not in visible
+    assert calendar[-1]["status"] == "queued"
+
+
 def test_secondary_local_monitor_uses_the_actual_bound_and_location(settings, monkeypatch):
     async def generate(client, *_args, **_kwargs):
         return answer(client, client.endpoint.model)
@@ -398,12 +414,40 @@ def test_preview_uses_the_actual_series_clock_across_dst(settings, repeat, inter
         ws.close()
 
 
+@pytest.mark.parametrize("managed", [False, True])
+@pytest.mark.parametrize("failure", ["output limit", "invalid or repeated section"])
+def test_exhausted_simple_cutoff_shows_safe_reason(settings, monkeypatch, managed, failure):
+    if not managed:
+        monkeypatch.setenv("POLYINFERENCE_SCHEDULER", "off")
+    calls = []
+
+    async def generate(client, messages, max_output, **_kwargs):
+        calls.append(messages)
+        if failure == "invalid or repeated section":
+            return {"text": '{"chunk":"private repeated answer"}', "model": client.endpoint.model}
+        raise IncompleteGeneration(answer(client, "private incomplete answer"), "length", max_output)
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    ws = Workspace(settings)
+    try:
+        message = body(ws, "Generate a large program")
+        if not managed:
+            message.pop("scheduling")
+        key = ws.start(message)["id"]
+        wait_for(lambda: ws.chat(key)[0]["status"] == "failed")
+        row = ws.chat(key)[0]
+        assert failure in row["error"] and "private" not in row["error"]
+        assert not row["answer"] and len(calls) == 3
+    finally:
+        ws.close()
+
+
 def test_successful_lookups_can_still_end_without_an_agent_answer(settings, monkeypatch):
     decisions = []
 
     async def generate(client, messages, *_args, **_kwargs):
         decisions.append(str(messages))
-        return {"text": '{"lookup":"retest.txt"}', "model": client.endpoint.model}
+        return {"text": json.dumps({"lookup": f"retest.txt {len(decisions)}"}), "model": client.endpoint.model}
 
     monkeypatch.setattr(HTTPInference, "generate", generate)
     ws = Workspace(settings)
@@ -418,6 +462,45 @@ def test_successful_lookups_can_still_end_without_an_agent_answer(settings, monk
         assert result["document_matches"] == [0, 0, 0]
         assert "retest.txt" not in json.dumps(result)
         assert "The list now preserves zero." not in json.dumps(result)
+    finally:
+        ws.close()
+
+
+@pytest.mark.parametrize("attached", [True, False])
+def test_monitor_distinguishes_unread_documents_from_no_documents(settings, monkeypatch, attached):
+    async def generate(client, messages, *_args, **_kwargs):
+        return {"text": '{"final":"unverified notice"}', "model": client.endpoint.model}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    ws = Workspace(settings)
+    try:
+        docs = {"update.txt": "Garden window"} if attached else {}
+        key = ws.start(dict(body(ws, "Revise the notice"), documents=docs))["id"]
+        wait_for(lambda: ws.chat(key)[0]["status"] == "completed")
+        result, = ws.host.call(ws.host.monitor)["items"]
+        if attached:
+            assert result["document_matches"] == []
+        else:
+            assert "document_matches" not in result
+        assert not any(s in json.dumps(result) for s in ("Garden", "update.txt", "Revise the notice"))
+    finally:
+        ws.close()
+
+
+def test_monitor_keeps_lookup_after_an_invalid_model_decision(settings, monkeypatch):
+    replies = iter(['{"final":{}}', '{"lookup":"garden"}', '{"final":"notice"}'])
+
+    async def generate(client, messages, *_args, **_kwargs):
+        return {"text": next(replies), "model": client.endpoint.model}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    ws = Workspace(settings)
+    try:
+        key = ws.start(dict(body(ws, "Revise the notice"), documents={"update.txt": "Garden window"}))["id"]
+        wait_for(lambda: ws.chat(key)[0]["status"] == "completed")
+        result, = ws.host.call(ws.host.monitor)["items"]
+        assert result["attempts"] == 3
+        assert result["document_matches"] == [1]
     finally:
         ws.close()
 

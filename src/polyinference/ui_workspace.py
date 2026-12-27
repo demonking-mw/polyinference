@@ -19,7 +19,9 @@ from functools import partial
 
 from . import scheduler_enabled
 from .config import RuntimeConfig
+from .general_agents.graphs import SimpleDecisionError
 from .general_agents.os_v1 import (
+    ModelOutputLimit,
     _automatic_search,
     program_ref,
     run_v1,
@@ -111,6 +113,10 @@ def process_view(row, spec, effects, lanes, live):
         backend = result.get("actual_backend") or {}
         attempted = effect.get("attempted_backend") or result.get("extensions", {}).get(
             "polyinference/attempted-backend", {})
+        links = request.get("extensions") or {}
+        recovery = links.get("runtime/output-retry")
+        transport = links.get("runtime/model-retry")
+        cutoff = (result.get("extensions") or {}).get("polyinference/incomplete-generation") or {}
         attempts.append({
             "id": request.get("operation_id"), "kind": request.get("payload", {}).get("kind"),
             "state": effect.get("state"), "at": request.get("created_at"),
@@ -120,6 +126,9 @@ def process_view(row, spec, effects, lanes, live):
             "session": backend.get("provider_session_ref"),
             "confirmed": bool(backend),
             "error_kind": (result.get("error") or {}).get("code"),
+            "output_limit": cutoff.get("max_output_tokens"),
+            "retry_of": (transport or recovery or {}).get("previous_operation_id"),
+            "retry_kind": "transport" if transport else "output" if recovery else None,
         })
     step = spec.get("entry_point") or row["role"] or row["process_id"]
     prefix, _, index = step.partition("-")
@@ -330,7 +339,7 @@ class Workspace:
     def ordered_runs(self):
         return sorted(self.runs.values(), key=lambda row: (row.get("sequence", 0), row["created_at"], row["id"]))
 
-    def _summary(self, rows):
+    def _summary(self, rows, visible):
         tail = rows[-1]
         active = next((row for row in rows if row["status"] == "running"), None)
         waiting = [row for row in rows if row["status"] in {"queued", "claimed", "blocked"}]
@@ -340,9 +349,16 @@ class Workspace:
                 "tail_status": tail["status"],
                 "admission_revision": sum(bool(row.get("shared")) for row in rows),
                 "active_invocation_id": active["id"] if active else None,
+                "active_title": " ".join(active.get("text", "").split())[:72] if active else None,
                 "executing_agent_id": active["agent"] if active else None,
                 "status": displayed["status"], "reason": displayed.get("error"),
                 "queued_count": len(waiting), "progress_invocation_id": displayed["id"],
+                # Keep outstanding work visible even past the history page.
+                # Use the same short titles as the invocation picker.
+                "queued_invocations": [
+                    {"id": row["id"], "agent": row["agent"], **visible[row["id"]],
+                     "title": " ".join(row.get("text", "").split())[:72] or row["title"]}
+                    for row in waiting if row["id"] in visible],
                 "completed_requests": displayed.get("completed_requests", 0),
                 "partial_progress": not displayed.get("shared"),
                 "revision": digest(canonical([displayed["id"], displayed["status"], displayed.get("completed_requests", 0),
@@ -355,7 +371,8 @@ class Workspace:
             if offset is None:
                 raise KeyError(before)
             rows = rows[offset:]
-        page = [{key: row[key] for key in ("id", "chat_id", "title", "agent", "status", "created_at")}
+        page = [{**{key: row[key] for key in ("id", "chat_id", "title", "agent", "status", "created_at")},
+                 "turn_title": " ".join(row.get("text", "").split())[:72] or row["title"]}
                 for row in rows[:100]]
         return {"runs": page, "before": page[-1]["id"] if len(rows) > 100 else None}
 
@@ -371,14 +388,27 @@ class Workspace:
     def _index(self):
         with self.lock:
             chats = {}
-            for run in self.ordered_runs():
+            ordered = self.ordered_runs()
+            for run in ordered:
                 chats.setdefault(run["chat_id"], []).append(run)
-            summaries = [self._summary(rows) for rows in sorted(chats.values(), key=lambda rows: (
-                rows[-1].get("sequence", 0), rows[-1]["created_at"]), reverse=True)]
-            active_ids = [run["id"] for run in self.ordered_runs() if run["status"] == "running"]
             managed = bool(self.host and self.host.managed)
+            waiting = [row for row in ordered if row["status"] in {"queued", "claimed", "blocked"}]
+            visible = (self.host.waiting_window(waiting) if managed else
+                       {row["id"]: {"status": row["status"]} for row in waiting})
+            summaries = [self._summary(rows, visible) for rows in sorted(chats.values(), key=lambda rows: (
+                rows[-1].get("sequence", 0), rows[-1]["created_at"]), reverse=True)]
+            active_ids = [run["id"] for run in ordered if run["status"] == "running"]
             if managed:
                 self.host.project_chats(summaries)
+            elif self.host:
+                # Never infer a live binding from the selected model. A
+                # queued follow-up in this chat owns none of these slots.
+                held = {}
+                for owner, binding in self.host.held_slots.values():
+                    held.setdefault(owner, set()).add(binding)
+                for summary in summaries:
+                    if names := held.get(summary["active_invocation_id"]):
+                        summary["held_bindings"] = sorted(names)
             return {"agents": self.catalog(), "chats": summaries, "api_version": 2,
                     "state_root_id": self.host.store.root_id if self.host else None,
                     "host_error": self.host.error if self.host else None,
@@ -692,7 +722,9 @@ class Workspace:
             outcome = {"status": "completed", "answer": result["answer"], "artifact": result["artifact"]}
         except Exception as exc:
             log.warning("Workspace invocation %s failed (%s)", run_id, type(exc).__name__)
-            outcome = {"status": "failed", "error": "The agent could not finish. Check Agent Monitoring for details."}
+            outcome = {"status": "failed", "error": ModelOutputLimit.message if isinstance(exc, ModelOutputLimit) else
+                       SimpleDecisionError.message if isinstance(exc, SimpleDecisionError) else
+                       "The agent could not finish. Check Agent Monitoring for details."}
         with self.lock:
             final = {**row, **outcome, "finished_at": now().isoformat()}
             try:
@@ -765,7 +797,8 @@ class Workspace:
     def inspect_os(self):
         """Project the workspace's OS records without selecting an invocation."""
         with self.lock:
-            active_ids = [run["id"] for run in self.ordered_runs() if run["status"] == "running"]
+            running = {run["id"]: run["agent"] for run in self.ordered_runs() if run["status"] == "running"}
+            active_ids = list(running)
             active = next(iter(active_ids), None)
             runs = sorted((run.copy() for run in self.runs.values()), key=lambda run: run["created_at"], reverse=True)
         current = (self.host.config if self.host and self.host.managed and not self.host.error else self.config
@@ -776,7 +809,7 @@ class Workspace:
             endpoint = getattr(self.config, name)
             lane.update(location=endpoint.inference_location, subscription=endpoint.protocol == "codex_app_server",
                         simulated_local=self.sim_haiku and name == "local", retained_held=0,
-                        reported_tokens=0, unreported_attempts=0, latest_run=None)
+                        reported_tokens=0, unreported_attempts=0, latest_run=None, running_processes=[])
         processes, effects = Counter(), Counter()
         holds, unresolved, unavailable = [], [], []
         native_totals = {}
@@ -801,10 +834,19 @@ class Workspace:
             journals += 1
             owners = {key.removeprefix("workspace/process-owner/"): value["id"]
                       for key, value in snapshot["records"].items() if key.startswith("workspace/process-owner/")}
+            # The role's configured binding may differ from the slot actually
+            # held. A shared journal's newest invocation is never proof of ownership.
+            slots = {hold["process_id"]: hold["binding"] for hold in view["holds"] if hold["binding"]}
             for row in view["processes"]:
                 processes[row["status"]] += 1
                 if lane := lanes.get(row["binding"]):
                     lane["latest_run"] = lane["latest_run"] or owners.get(row["id"], run_id)
+                owner = owners.get(row["id"]) if shared else run_id
+                lane = lanes.get(slots.get(row["id"]))
+                if lane and owner in running and row["category"] == "running" and not row["unconfirmed"]:
+                    lane["running_processes"].append({
+                        "id": row["id"], "name": row["name"], "run_id": owner, "agent": running[owner],
+                    })
             for previous in view["lanes"]:
                 lane = lanes[previous["name"]]
                 if shared:

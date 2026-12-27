@@ -10,6 +10,7 @@ parts are still open.
 - [MCP cancellation recovery across restarts](2026-12-24-mcp-cancellation-recovery.md)
 - [Process-only scheduler and OS resource distribution (proposed)](2026-11-08-standalone-scheduler-design.md)
 - [Combined scheduler requirements and December 25 decisions](2026-12-15-scheduler-design-requirements.md)
+- [Agent tasks, recurring actions and linked chats](2026-12-25-scheduler-chat-actions.md)
 - [Plan: develop in the user's actual repository](2026-10-19-in-place-repository-plan.md)
 - [Optional OS context handling and memory compaction](2026-10-20-optional-os-context-proposal.md)
 - [Proposed OS input/output overflow safety](2026-10-20-os-overflow-proposal.md)
