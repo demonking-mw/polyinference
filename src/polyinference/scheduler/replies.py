@@ -4,7 +4,7 @@ import json
 
 from ..contracts import ArtifactRef, CapabilityCall, ModelQuery, OperationRequest, OperationResult
 from ..primitives import canonical, operation_fingerprint
-from ..runtime.inference import CompletedBudgetExceeded, IncompleteGeneration
+from ..runtime.inference import recovered_limit_error
 from .routing.ledger import Attempt, Ledger
 
 
@@ -109,14 +109,7 @@ def _evidence(runtime, request):
 
     # The OS writes the artifact before enforcing output bounds. Check the
     # exact grant here, including caller-selected sizes on hosted providers.
-    usage, limit = response.get("usage") or {}, attempt.output_limit
-    emitted = usage.get("output_tokens", usage.get("completion_tokens", usage.get("outputTokens")))
-    failure = None
-    if limit is not None and type(emitted) is int and emitted > limit:
-        failure = CompletedBudgetExceeded(response, limit, scope="provider_response")
-    elif len(response["text"].encode()) > request.limits.max_output_bytes:
-        failure = IncompleteGeneration(response, "response_byte_limit", limit)
-    return response, failure
+    return response, recovered_limit_error(response, attempt.output_limit, request.limits.max_output_bytes)
 
 
 async def recover_replies(runtime):

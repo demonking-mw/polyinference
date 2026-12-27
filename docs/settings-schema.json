@@ -343,6 +343,19 @@
             "default": null,
             "title": "Readonly Snapshot Root"
           },
+          "reasoning_budget_tokens": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reasoning Budget Tokens"
+          },
           "reasoning_effort": {
             "default": "medium",
             "enum": [
@@ -2267,6 +2280,19 @@
             ],
             "default": null,
             "title": "Readonly Snapshot Root"
+          },
+          "reasoning_budget_tokens": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reasoning Budget Tokens"
           },
           "reasoning_effort": {
             "default": "medium",

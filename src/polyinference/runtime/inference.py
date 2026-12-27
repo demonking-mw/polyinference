@@ -41,6 +41,26 @@ class EndpointError(RuntimeError):
     pass
 
 
+def _exhausted_quota(detail):
+    for key in ("code", "type"):
+        if detail.get(key) in ("insufficient_quota", "billing_hard_limit_reached"):
+            return detail[key]
+    return None
+
+
+def _provider_failure(detail):
+    """Only supplied error fields can authorize a provider retry."""
+    if exhausted := _exhausted_quota(detail):
+        return "quota_exhausted", exhausted
+    codes = (detail.get("code"), detail.get("type"))
+    for code in codes:
+        if code in ("rate_limit_error", "rate_limit_exceeded"):
+            return "rate_limit", code
+        if code in ("overloaded_error", "api_error", "server_error"):
+            return "service_unavailable", code
+    return "request_rejected", codes[0] or codes[1]
+
+
 def model_unavailable(message, code=None, status=None):
     """Classify provider diagnostics, never generated model response text."""
     text = str(message or "").lower()
@@ -54,7 +74,7 @@ def model_unavailable(message, code=None, status=None):
     code = str(code or "").lower()
     if status in {401, 403} or code in {"unauthorized", "badrequest", "contextwindowexceeded",
             "sessionbudgetexceeded", "usagelimitexceeded", "cyberpolicy", "misalignmentpolicyviolation",
-            "toomanydenials", "sandboxerror"}:
+            "toomanydenials", "sandboxerror", "billing_hard_limit_reached"}:
         return False
     if any(word in text + " " + code for word in ("quota", "permission", "unauthorized", "authentication",
                                                   "api key", "not found", "does not exist", "access denied")):
@@ -76,7 +96,8 @@ class ProviderError(EndpointError):
             "provider_message": provider_message, "request_id": request_id,
             "retry_after_ms": retry_after_ms, "submitted": submitted,
             "fault_scope": ({"invalid_request": "input", "authentication": "account", "permission": "account",
-                             "rate_limit": "account", "service_unavailable": "endpoint", "connection": "endpoint",
+                             "rate_limit": "account", "quota_exhausted": "account",
+                             "service_unavailable": "endpoint", "connection": "endpoint",
                              "admission": "resource"}
                             .get(category, "operation")),
         }
@@ -92,6 +113,10 @@ class ModelResponseError(EndpointError):
         super().__init__(message)
         self.response = {**response, "error": message}
         self.diagnostics = diagnostics
+        if diagnostics.get("reason") in {"refusal", "quota_exhausted", "request_rejected"} or diagnostics.get("stop_reason") in {
+            "refusal", "content_filter", "SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "RECITATION", "cancelled",
+        }:
+            self.retryable = False
 
 
 class UnknownExecution(EndpointError):
@@ -132,6 +157,17 @@ class CompletedBudgetExceeded(EndpointError):
         self.diagnostics = {"category": "budget_violation", "usage_scope": scope,
                             "max_output_tokens": maximum, "provider_id": response.get("provider_id"),
                             "final_response_complete": True}
+
+
+def recovered_limit_error(response, max_output, max_bytes):
+    """Validate an already completed reply without granting another call."""
+    usage = response.get("usage") or {}
+    emitted = usage.get("output_tokens", usage.get("completion_tokens", usage.get("outputTokens")))
+    if max_output is not None and type(emitted) is int and emitted > max_output:
+        return CompletedBudgetExceeded(response, max_output, scope="provider_response")
+    if len(response["text"].encode()) > max_bytes:
+        return IncompleteGeneration(response, "response_byte_limit", max_output)
+    return None
 
 
 @dataclass(eq=False)
@@ -400,6 +436,9 @@ class HTTPInference:
                     .get(status, "service_unavailable" if status >= 500 else "request_rejected"))
         if status not in {401,403} and model_unavailable(detail_message, detail.get("code") or detail.get("type")):
             category = "model_unavailable"
+        code = detail.get("type") or detail.get("code")
+        if status == 429 and (exhausted := _exhausted_quota(detail)):
+            category, code = "quota_exhausted", exhausted
         if status in {400, 413, 422} and any(t in detail_message for t in ("context length", "context window", "too many tokens", "prompt is too long")):
             category = "input_overflow"
         retry_after = None
@@ -413,7 +452,7 @@ class HTTPInference:
                 pass
         return ProviderError(
             f"Endpoint HTTP {status}", category=category, status=status,
-            provider_code=self.sanitize(detail.get("type") or detail.get("code")),
+            provider_code=self.sanitize(code),
             provider_message=self.sanitize(detail.get("message")),
             request_id=self.sanitize(response.headers.get("request-id") or response.headers.get("x-request-id")),
             retry_after_ms=retry_after,
@@ -464,6 +503,8 @@ class HTTPInference:
                 "max_tokens": max_output,
                 "stream": False,
             }
+        if budget := endpoint.reasoning_budget_for(max_output):
+            payload["reasoning_budget_tokens"] = budget
         if max_output is None:
             # Native/cloud callers delegate per-call token policy to the provider.
             payload.pop("max_tokens", None)
@@ -620,12 +661,13 @@ class HTTPInference:
                 if not stream.terminal:
                     raise UnknownExecution("Stream ended without a terminal event",
                                            cause="missing_terminal", stage=stage)
+                if stream.refused:
+                    raise self.response_error("Provider declined the request", stream.body, response, "refusal")
                 if stream.error is not None:
-                    code = self.sanitize(stream.error.get("type") or stream.error.get("code"))
-                    raise ProviderError("Provider stream ended with an error", category=(
-                        "service_unavailable" if code in {"overloaded_error", "api_error", "server_error"}
-                        else "rate_limit" if code == "rate_limit_error" else "request_rejected"), provider_code=code,
-                        provider_message=self.sanitize(stream.error.get("message")))
+                    category, code = _provider_failure(stream.error)
+                    raise ProviderError("Provider stream ended with an error", category=category,
+                                        provider_code=self.sanitize(code),
+                                        provider_message=self.sanitize(stream.error.get("message")))
                 return stream.body
             try:
                 return json.loads(b"".join(chunks))
@@ -694,6 +736,9 @@ class HTTPInference:
             content = candidate.get("content") or {}
             blocks = content.get("parts", []) if isinstance(content, dict) else []
             stop_reason = candidate.get("finishReason")
+            feedback = body.get("promptFeedback")
+            if isinstance(feedback, dict) and feedback.get("blockReason"):
+                reason = "refusal"
             metadata = body.get("usageMetadata") or {}
             if isinstance(metadata, dict) and isinstance(metadata.get("totalTokenCount"), int):
                 usage = {"total_tokens": metadata["totalTokenCount"]}
@@ -716,6 +761,11 @@ class HTTPInference:
     def normalize(self, body, max_output, http_response):
         endpoint = self.endpoint
         incomplete_reason = None
+        if body.get("error") and isinstance(body["error"], dict):
+            # Some compatible providers report a failed job inside HTTP
+            # 200. Preserve reported usage without delivering partial text.
+            reason, _ = _provider_failure(body["error"])
+            raise self.response_error("Provider reported a failed request", body, http_response, reason)
         if endpoint.protocol == "gemini":
             candidate = body.get("candidates", [{}])[0]
             if candidate.get("finishReason") == "MAX_TOKENS":
@@ -726,11 +776,11 @@ class HTTPInference:
                     + self.sanitize(str(candidate.get("finishReason", body.get("promptFeedback")))),
                     body, http_response, "stop_reason",
                 )
-            text = "".join(
-                p.get("text", "")
-                for p in candidate.get("content", {}).get("parts", [])
-                if not p.get("thought")
-            )
+            parts = candidate.get("content", {}).get("parts", [])
+            if any(p.get("functionCall") is not None for p in parts):
+                raise self.response_error("Unexpected client tool calls: use the agent's typed action grammar",
+                                          body, http_response, "unexpected_content")
+            text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
             metadata = body.get("usageMetadata")
             body["usage"] = (
                 {"total_tokens": metadata["totalTokenCount"],
@@ -765,16 +815,27 @@ class HTTPInference:
                     )
                 )
         elif endpoint.protocol == "responses":
-            if (body.get("status") == "incomplete"
-                    and (body.get("incomplete_details") or {}).get("reason") == "max_output_tokens"):
+            # Compatible endpoints can wrap a truncated message in a
+            # completed envelope. Require agreement before delivering text.
+            status = body.get("status")
+            details = body.get("incomplete_details") or {}
+            if details.get("reason") == "content_filter":
+                raise self.response_error("Provider declined the request", body, http_response, "refusal")
+            if status in ("completed", "incomplete") and details.get("reason") == "max_output_tokens":
                 incomplete_reason = "max_output_tokens"
-            elif body.get("status") != "completed":
-                raise self.response_error("Non-complete response: " + str(self.sanitize(body.get("status"))),
+            elif status != "completed" or details:
+                raise self.response_error("Non-complete response: " + str(self.sanitize(status)),
                                           body, http_response, "stop_reason")
             output = body.get("output", [])
+            if any(part.get("type") == "refusal" for item in output if item.get("type") == "message"
+                   for part in item.get("content", [])):
+                raise self.response_error("Provider declined the request", body, http_response, "refusal")
             if any(item.get("type") in {"function_call", "custom_tool_call"} for item in output):
                 raise self.response_error("Unexpected client tool calls: use the agent's typed action grammar",
                                           body, http_response, "unexpected_content")
+            if not incomplete_reason and any(item.get("type") == "message" and item.get("status", "completed") != "completed"
+                                             for item in output):
+                raise self.response_error("Provider returned an unfinished message", body, http_response, "stop_reason")
             text = "".join(
                 part.get("text", "")
                 for item in output
@@ -790,7 +851,9 @@ class HTTPInference:
                   and (self.require_completion_metadata or choice.get("finish_reason") is not None)):
                 raise self.response_error("Non-complete generation: " + str(self.sanitize(choice.get("finish_reason"))),
                                           body, http_response, "stop_reason")
-            if choice["message"].get("tool_calls"):
+            if choice["message"].get("refusal"):
+                raise self.response_error("Provider declined the request", body, http_response, "refusal")
+            if choice["message"].get("tool_calls") or choice["message"].get("function_call") is not None:
                 raise self.response_error("Client tool calls are not native completed jobs",
                                           body, http_response, "unexpected_content")
             text = choice["message"].get("content")

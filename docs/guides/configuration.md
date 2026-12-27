@@ -70,6 +70,15 @@ specialist→cloud bindings; capability manifests do not advertise browser/MCP/s
 `supports_temperature` and `reasoning_effort` remain inside local/cloud. The integrated program requires
 fresh state.
 
+Some local Chat Completions servers count internal reasoning and visible
+text against the same reply limit. If the server supports
+`reasoning_budget_tokens`, you can add that positive integer to an endpoint
+with `"protocol": "chat"` and `"inference_location": "local"`. For example,
+128 is a test setting for a 640-token reply. The adapter requests at most
+half the selected reply allowance for reasoning, with a one-token minimum.
+The server enforces this optional setting. The total reply limit stays
+unchanged. Leave the field absent on servers without this extension.
+
 `max_review_reads` defaults to 16 total source ranges per senior invocation, with at most eight per
 proposal. Every planner message includes current read/correction allowances and planning/process limits;
 explicit values and saved configurations retain their original limits.

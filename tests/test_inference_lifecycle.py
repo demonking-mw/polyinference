@@ -6,10 +6,27 @@ import httpx
 import pytest
 from test_model_retries import install, setup
 
+from polyinference.config import Endpoint
 from polyinference.contracts import Feature
 from polyinference.primitives import operation_fingerprint
 from polyinference.runtime.inference_stream import SSEDecoder
 from polyinference.runtime.kernel import UncertainEffect
+
+
+def test_local_reasoning_budget_is_opt_in_and_keeps_the_original_reply_limit():
+    local = dict(protocol="chat", model="fixture", inference_location="local")
+    ordinary = Endpoint(**local)
+    assert "reasoning_budget_tokens" not in ordinary.model_dump()
+    assert ordinary.reasoning_budget_for(640) is None
+    bounded = Endpoint(**local, reasoning_budget_tokens=128)
+    assert bounded.reasoning_budget_for(640) == 128
+    assert bounded.reasoning_budget_for(160) == 80
+    assert bounded.reasoning_budget_for(None) is None
+    for invalid in ({"inference_location": "cloud"}, {"inference_location": None},
+                    {"protocol": "responses"}, {"reasoning_budget_tokens": False},
+                    {"reasoning_budget_tokens": 0}):
+        with pytest.raises(ValueError):
+            Endpoint(**{**local, "reasoning_budget_tokens": 128, **invalid})
 
 
 def policy(request, additional=0, replace=False):
@@ -184,6 +201,66 @@ def test_legacy_endpoint_and_public_error():
     assert WriteScopeError is LegacyError
 
 
+@pytest.mark.parametrize(("protocol", "broken"), [
+    ("chat", {"choices": [{"delta": "a plain string"}]}),
+    ("chat", {"choices": ["truncated block"]}),
+    ("chat", {"choices": [{"delta": []}]}),
+    ("chat", {"choices": {}}),
+    ("chat", {"choices": [{"delta": {"content": 0}}]}),
+    ("chat", {"choices": [{"delta": {"content": {}}}]}),
+    ("chat", {"choices": [{"delta": {"content": []}}]}),
+    ("chat", {"choices": [{"delta": {"content": False}}]}),
+    ("chat", {"choices": [{"delta": {}, "finish_reason": []}]}),
+    ("anthropic", {"type": "content_block_delta", "index": 0, "delta": "raw text"}),
+    ("anthropic", {"type": "message_delta", "delta": "end_turn"}),
+    ("responses", {"type": "response.output_text.delta", "response": "invalid envelope"}),
+])
+async def test_unreadable_stream_part_never_confirms_termination(tmp_path, protocol, broken):
+    from polyinference.runtime.kernel import KernelRuntime
+
+    rt, request = await setup(tmp_path, protocol=protocol, model_call_retries=2,
+                              endpoint_options={"lifecycle": {}, "max_inflight": 1})
+    chunks = [encoded([broken])]
+    if protocol == "chat":
+        # Even a later success marker must not publish a prefix that lost
+        # a structured event, or establish that a dropped connection ended.
+        chunks.insert(0, encoded([{"choices": [{"delta": {"content": "incomplete"}}]}]))
+        chunks.append(encoded([{"choices": [{"delta": {}, "finish_reason": "stop"}]}]) + b"data: [DONE]\n\n")
+    await streamed(rt, request, chunks)
+    try:
+        with pytest.raises(UncertainEffect):
+            await rt.execute(request)
+        for reopened in (False, True):
+            if reopened:
+                await rt.close()
+                rt = await KernelRuntime(rt.config).open()
+            assert rt.uncertain() == ["summary"] and rt.admission["local"].active == 1
+            assert len(rt.records.scan("effect/")) == 1
+            assert not rt.records.get("effect/summary")[1].get("result")
+            assert not rt.records.get("allocation/summary")[1]["settled"]
+    finally:
+        await rt.close()
+
+
+async def test_stream_still_accepts_optional_deltas_and_usage_only_frames(tmp_path):
+    rt, request = await setup(tmp_path, protocol="chat", endpoint_options={"lifecycle": {}})
+    wire = encoded([
+        {"choices": [{"delta": {"content": None, "role": "assistant"}, "finish_reason": None}]},
+        {"choices": [{"delta": {"content": ""}}]},
+        {"choices": [{"delta": {"content": "ready"}}]},
+        {"choices": [{"delta": None, "finish_reason": "stop"}]},
+        {"choices": [], "usage": {"total_tokens": 6}},
+    ]) + b"data: [DONE]\n\n"
+    await streamed(rt, request, [wire])
+    try:
+        result = await rt.execute(request)
+        assert result.state == "succeeded"
+        assert json.loads(rt.artifacts.read(result.output_refs[0]))["text"] == "ready"
+        assert not rt.uncertain() and rt.admission["local"].active == 0
+    finally:
+        await rt.close()
+
+
 @pytest.mark.parametrize("protocol", ["chat", "responses"])
 async def test_other_streaming_protocols_require_terminal_evidence(tmp_path, protocol):
     from test_model_retries import body
@@ -200,6 +277,207 @@ async def test_other_streaming_protocols_require_terminal_evidence(tmp_path, pro
         result = await rt.execute(request)
         assert result.state == "succeeded"
         assert json.loads(rt.artifacts.read(result.output_refs[0]))["text"] == "ready"
+    finally:
+        await rt.close()
+
+
+@pytest.mark.parametrize("protocol", ["chat", "anthropic"])
+@pytest.mark.parametrize("refused", [False, True])
+async def test_trailing_success_chunk_cannot_erase_limit_or_refusal(tmp_path, protocol, refused):
+    rt, request = await setup(tmp_path, protocol=protocol, endpoint_options={"lifecycle": {}})
+    calls = []
+
+    async def handler(_):
+        calls.append(1)
+        text = "cut short" if len(calls) == 1 else "finished"
+        if protocol == "chat":
+            chunks = [{"choices": [{"delta": {"content": text}}]}]
+            if len(calls) == 1:
+                chunks.append({"choices": [{"delta": {}, "finish_reason": "content_filter" if refused else "length"}]})
+            chunks.extend([{"choices": [{"delta": {}, "finish_reason": "stop"}]},
+                           {"choices": [], "usage": {"total_tokens": 11}}])
+            wire = encoded(chunks) + b"data: [DONE]\n\n"
+        else:
+            chunks = events(text)
+            if len(calls) == 1:
+                chunks.insert(-2, {"type": "message_delta",
+                                   "delta": {"stop_reason": "refusal" if refused else "max_tokens"}})
+            wire = encoded(chunks)
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=Chunks([wire]))
+
+    await install(rt, request, handler)
+    try:
+        result = await rt.execute(request)
+        if refused:
+            assert result.state == "failed" and not rt.records.scan("model-retry/")
+        else:
+            assert result.state == "succeeded"
+            assert json.loads(rt.artifacts.read(result.output_refs[0]))["text"] == "finished"
+        assert await rt.execute(request) == result
+        assert len(calls) == (1 if refused else 2)
+        assert not rt.uncertain()
+    finally:
+        await rt.close()
+
+
+@pytest.mark.parametrize("event", ["incomplete", "failed", "refusal.delta", "refusal.done"])
+async def test_response_stream_preserves_negative_evidence_against_completed_body(tmp_path, event):
+    from test_model_retries import body
+    rt, request = await setup(tmp_path, protocol="responses", endpoint_options={"lifecycle": {}})
+    calls = []
+
+    async def handler(_):
+        calls.append(1)
+        result = body("responses", "partial" if len(calls) == 1 else "finished")
+        chunks = []
+        terminal = "completed"
+        if len(calls) == 1:
+            if event.startswith("refusal"):
+                chunks.append({"type": "response." + event, "delta": "declined", "refusal": "declined"})
+            else:
+                terminal = event
+                if event == "incomplete":
+                    result["incomplete_details"] = {"reason": "max_output_tokens"}
+        chunks.append({"type": "response." + terminal, "response": result})
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=Chunks([encoded(chunks)]))
+
+    await install(rt, request, handler)
+    try:
+        result = await rt.execute(request)
+        if event.startswith("refusal"):
+            assert result.state == "failed" and len(calls) == 1
+        else:
+            assert result.state == "succeeded" and len(calls) == 2
+            assert json.loads(rt.artifacts.read(result.output_refs[0]))["text"] == "finished"
+        assert not rt.uncertain()
+    finally:
+        await rt.close()
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("fault", ["incomplete", "in_progress", "max_output_tokens", "content_filter"])
+async def test_completed_envelope_never_publishes_an_unfinished_message(tmp_path, streaming, fault):
+    from test_model_retries import body
+    rt, request = await setup(tmp_path, protocol="responses", endpoint_options={"lifecycle": {}} if streaming else {})
+    calls = []
+
+    async def handler(_):
+        calls.append(1)
+        result = body("responses", "cut short" if len(calls) == 1 else "whole")
+        result["output"][0]["status"] = "completed"
+        if len(calls) == 1:
+            if fault in ("incomplete", "in_progress"):
+                result["output"][0]["status"] = fault
+                result["output"][:0] = body("responses", "accepted prefix")["output"]
+            else:
+                result["incomplete_details"] = {"reason": fault}
+        if streaming:
+            wire = encoded([{"type": "response.completed", "response": result}])
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=Chunks([wire]))
+        return httpx.Response(200, json=result)
+
+    await install(rt, request, handler)
+    try:
+        reply = await rt.execute(request)
+        if fault == "content_filter":
+            assert reply.state == "failed" and len(calls) == 1
+        else:
+            assert reply.state == "succeeded" and len(calls) == 2
+            assert json.loads(rt.artifacts.read(reply.output_refs[0]))["text"] == "whole"
+        assert rt.records.get("effect/summary")[1]["result"]["state"] == "failed"
+        assert rt.records.get("budget/process/research")[1]["reserved_or_used"] == len(calls) * 11
+        assert not rt.uncertain()
+    finally:
+        await rt.close()
+
+
+@pytest.mark.parametrize("status", ["completed", "incomplete"])
+async def test_retrieved_responses_check_each_message_before_delivery(tmp_path, status):
+    from test_model_retries import body
+
+    from polyinference.runtime.inference import ModelResponseError
+
+    rt, request = await setup(tmp_path, protocol="responses")
+    reads = []
+
+    async def handler(http):
+        reads.append((http.method, http.url.path.split("/")[-1]))
+        result = body("responses", "saved text")
+        result["output"][0]["status"] = status
+        return httpx.Response(200, json=result)
+
+    await install(rt, request, handler)
+    try:
+        retained = {"provider": {"response_id": "fixture-id"}}
+        lookup = rt.clients["local"].recover_operation(request, retained)
+        if status == "completed":
+            assert (await lookup)["text"] == "saved text"
+        else:
+            with pytest.raises(ModelResponseError) as failure:
+                await lookup
+            assert failure.value.response["text"] == ""
+            assert failure.value.response["usage"] == {"total_tokens": 11}
+        assert reads == [("GET", "fixture-id")]
+    finally:
+        await rt.close()
+
+
+@pytest.mark.parametrize("protocol,error,refusal,retry", [
+    ("chat", {"error": {"type": "rate_limit_error", "code": "insufficient_quota"}}, False, False),
+    ("anthropic", {"error": {"code": "billing_hard_limit_reached", "type": "rate_limit_error"}}, False, False),
+    ("chat", {"error": {"type": "rate_limit_error"}}, False, True),
+    ("responses", {"type": "error", "code": "server_error"}, False, True),
+    ("responses", {"type": "error", "code": "rate_limit_exceeded"}, False, True),
+    ("chat", {"error": {"type": "overloaded_error"}}, True, False),
+    ("anthropic", {"error": {"type": "api_error"}}, True, False),
+    ("responses", {"error": {"type": "server_error"}}, True, False),
+    ("chat", {"type": "error", "error": "opaque error string"}, False, False),
+])
+async def test_final_stream_error_retries_only_confirmed_transient_failures(tmp_path, protocol, error, refusal, retry):
+    from test_model_retries import body
+    rt, request = await setup(tmp_path, protocol=protocol, endpoint_options={"lifecycle": {}}, model_call_retries=1)
+    calls = []
+
+    async def handler(_):
+        calls.append(1)
+        if len(calls) == 1:
+            first = {"chat": {"choices": [{"delta": {"refusal": "declined"}}]},
+                     "anthropic": {"type": "message_delta", "delta": {"stop_reason": "refusal"}},
+                     "responses": {"type": "response.refusal.delta", "delta": "declined"}}[protocol]
+            wire = encoded([first, error] if refusal else [error])
+        elif protocol == "chat":
+            wire = encoded([{"choices": [{"delta": {"content": "ready"}, "finish_reason": "stop"}]}])
+            wire += b"data: [DONE]\n\n"
+        elif protocol == "responses":
+            wire = encoded([{"type": "response.completed", "response": body("responses", "ready")}])
+        else:
+            wire = encoded(events("ready"))
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=Chunks([wire]))
+
+    await install(rt, request, handler)
+    try:
+        result = await rt.execute(request)
+        assert result.state == ("succeeded" if retry else "failed")
+        assert await rt.execute(request) == result
+        assert len(calls) == 1 + int(retry) and not rt.uncertain()
+        if not retry:
+            assert not result.error.retryable_after_reconciliation
+            assert not rt.records.scan("model-retry/")
+    finally:
+        await rt.close()
+
+
+async def test_streamed_refusal_with_partial_text_never_retries_or_delivers(tmp_path):
+    rt, request = await setup(tmp_path, protocol="chat", endpoint_options={"lifecycle": {}})
+    wire = encoded([
+        {"choices": [{"delta": {"content": "partial"}}]},
+        {"choices": [{"delta": {"refusal": "declined"}, "finish_reason": "stop"}]},
+    ]) + b"data: [DONE]\n\n"
+    await streamed(rt, request, [wire])
+    try:
+        result = await rt.execute(request)
+        assert result.state == "failed" and not result.error.retryable_after_reconciliation
+        assert not rt.records.scan("model-retry/")
     finally:
         await rt.close()
 
@@ -277,7 +555,12 @@ async def test_endpoint_probe_is_bounded_and_has_no_git_or_tools(tmp_path, monke
         records.db.close()
 
 
-async def test_late_reconciliation_never_delivers_discarded_answer(tmp_path):
+@pytest.mark.parametrize("late", ["settle", "saved-overage", "observed-overage"])
+async def test_late_reconciliation_never_delivers_discarded_answer(tmp_path, late, monkeypatch):
+    from polyinference.primitives import canonical
+    from polyinference.runtime.inference import CompletedBudgetExceeded
+    from polyinference.runtime.processes import request_resume
+
     rt, request = await setup(tmp_path, endpoint_options={"lifecycle": {}, "max_inflight": 2})
     request = policy(request, replace=True)
     calls = []
@@ -288,7 +571,27 @@ async def test_late_reconciliation_never_delivers_discarded_answer(tmp_path):
     await install(rt, request, handler)
     try:
         chosen = await rt.execute(request)
-        await rt.settle_recovered_model(request, {"text": "discarded", "model": "fixture", "usage": {"total_tokens": 11}})
+        response = {"text": "discarded", "model": "fixture", "usage": {"total_tokens": 11}}
+        if late == "settle":
+            await rt.settle_recovered_model(request, response)
+        else:
+            limit = rt.config.token_limits("researcher").output_tokens
+            response["usage"] = {"total_tokens": limit + 1, "output_tokens": limit + 1}
+            if late == "saved-overage":
+                ref = rt.artifacts.put(canonical(response), request.scope)
+                rt.records.put_once("model-response/summary", {"response_ref": ref.model_dump(mode="json")})
+            else:
+                async def recover(original, retained):
+                    raise CompletedBudgetExceeded(response, limit, scope="provider_response")
+
+                monkeypatch.setattr(rt.clients["local"], "recover_operation", recover)
+            intent = request_resume(rt.records, text="Continue", request_id="after-replacement")
+            await rt.prepare_resume(intent)
+            await rt.prepare_resume(intent)
+            effect = rt.records.get("effect/summary")[1]
+            assert effect["state"] == "failed"
+            assert effect["result"]["error"]["code"] == "CompletedBudgetExceeded"
+            assert effect["result"]["usage"][0]["value"] == limit + 1
         assert not rt.uncertain(include_isolated=True) and rt.admission["local"].active == 0
         assert await rt.execute(request) == chosen
         assert len(calls) == 2

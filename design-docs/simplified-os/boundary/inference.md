@@ -39,14 +39,26 @@ compaction helpers remain separate. Live and saved node prompts label their
 origin and expose original/native observations separately. Prepared bytes and
 dispatch markers never establish remote receipt, termination or hidden state.
 
-Confirmed output cutoffs and detectable completed overages use bounded OS
-smaller-response recovery under the declared protocol. Feedback is remeasured;
+Confirmed output cutoffs may use bounded OS smaller-response recovery under
+the declared protocol. A completed local token overage is a terminal
+`CompletedBudgetExceeded`. A smaller visible size suggestion takes the actual
+attempt's token allowance into account without changing it. Only the caller
+can declare and assemble complete sections. Feedback is remeasured;
 new intents are charged without rewriting original failures. Unknown termination
 requires reconciliation; native jobs with brokered effects are not blindly
 replayed. Generic feedback preserves the caller's declared protocol and asks for
 smaller visible response content, including for plain-text callers (FIX-0085).
 Native hard generation-token limits remain unsupported and can be made
 a pre-submission rejection through the strict enforcement requirement.
+
+The Responses adapter validates all returned messages before delivery,
+including after retrieval. An explicit unfinished message or incomplete
+details take precedence over a completed wrapper. Only the provider's
+output-limit reason establishes a cutoff. A content filter stops recovery.
+
+A malformed streaming event can interrupt a local reader while the
+provider is still working. Without termination evidence, preserve the
+hold across restart. A malformed field cannot certify a complete prefix.
 
 The agent still owns block semantics, canonical memory, grammar correction,
 meaningful task/output units and acceptance. The coding agent separately retains

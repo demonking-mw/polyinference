@@ -31,6 +31,10 @@ validation. Lookup failures and unknown status preserve uncertainty. Resume boun
 polling to the original deadline and at most 30 seconds per operation. Synchronous
 chat/Anthropic/Gemini requests without recoverable handles, and unknown native jobs,
 do not gain automatic termination proof. No new generation is submitted by lookup.
+The same reply limit check applies after a lookup and when reopening a
+saved response. A completed, over-budget reply is a known failure. Resume
+can release its slot without delivering text or making another model call.
+Managed recovery checks the selected route's original output allowance.
 terminal_call is the cancellation-safe invocation helper for opt-in operation-aware
 HTTP adapters: retrieve terminal evidence even when cancellation handling raises.
 Default HTTP/native invocations retain their original path. The application-owned
@@ -52,6 +56,24 @@ helpers and kernel-created primary/fallback clients share the canonical defaults
 ## Principles to preserve
 
 - Known-unsubmitted, confirmed stopped and unknown execution are distinct facts.
+- A rate limit or temporary outage can use bounded retries. An explicit
+  `insufficient_quota` or `billing_hard_limit_reached` code stops the request
+  on HTTP 429, a structured provider error in HTTP 200 or a stream error.
+  A failed response with reported usage retains those counts. Recognized
+  structured refusals and policy stops also end the request.
+- A later success marker cannot erase a streamed cutoff or refusal. The
+  chat and Responses adapters preserve refusal evidence without copying
+  the refusal text. A closing event must still establish termination.
+  A malformed choice, delta or message block ends the local read with
+  termination unknown. Partial output stays private and the reservation
+  stays held across restart. Check the type of chat text and completion
+  reasons before treating empty values as absent. Chat accepts empty or
+  null text, a null closing delta and a separate usage-only frame.
+  In Responses, a completed wrapper cannot override incomplete details or
+  an unfinished message in the output list. The same check applies on
+  retrieval. A provider may omit an individual message status.
+  A reply mixed with an unsupported client function request must be
+  rejected before any text can become an agent decision.
 - Incomplete/unusable output retains diagnostics/usage; native invalid output is distinct from provider/RPC rejection, without application recovery policy.
 - Native permissions and observed source views matter more than prompt promises.
 - Cloud AgentJob timeout behavior follows cloud_agent_timeout_interrupt: default false disables native stdio/proxy endpoint interruption; the kernel warns once and retains the same live task. True enforces the endpoint timeout. Original deadlines/cancellation remain hard.
@@ -82,6 +104,16 @@ Provider setup (`docs/guides/providers.md`) · Runtime boundary (`design-docs/si
 After a fix/feature, update this guide and all affected docs/settings/navigation,
 then record actual verification in `development-docs/FIXES.md`.
 Follow documentation maintenance (`docs/maintenance.md`) in the same task.
+
+## Local reasoning budgets
+
+With an explicit local Chat Completions endpoint, an operator can opt in to
+`reasoning_budget_tokens`. The request includes the smaller of the configured
+value and half its selected output allowance, rounded down with a one-token
+minimum. A provider can use that budget to leave space for the response.
+The overall output cap and per-attempt reservation remain unchanged. Managed
+request sizing counts the additional numeric field before granting a lane.
+This extension is omitted by default. Native cloud effort settings are separate.
 
 ## Integrated reliability branch (2026-10-26)
 

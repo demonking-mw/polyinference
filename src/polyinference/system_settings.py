@@ -88,6 +88,8 @@ class Endpoint(OSSettings):
     brokered_tools: bool = default("Endpoint", "brokered_tools")
     inference_location: Literal["local", "cloud"] | None = default("Endpoint", "inference_location")
     supports_temperature: bool = default("Endpoint", "supports_temperature")
+    reasoning_budget_tokens: Annotated[int, Field(strict=True, gt=0)] | None = Field(
+        default=default("Endpoint", "reasoning_budget_tokens"), exclude_if=lambda value: value is None)
     reasoning_effort: Literal["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] = default("Endpoint", "reasoning_effort")
     retry_model: RetryModel | None = Field(default=default("Endpoint", "retry_model"), exclude_if=lambda value: value is None)
     input_token_count_path: Annotated[str, Field(pattern=r"^/(?:[A-Za-z0-9_-]+/)*(?:input_tokens|count_tokens)$")] | None = Field(
@@ -105,6 +107,9 @@ class Endpoint(OSSettings):
 
     @model_validator(mode="after")
     def distinct_retry_model(self):
+        if self.reasoning_budget_tokens is not None and (
+                self.protocol != "chat" or self.inference_location != "local"):
+            raise ValueError("A reasoning token budget requires an explicitly local chat endpoint")
         if self.input_token_count_path and self.protocol in {"codex_app_server", "codex_proxy"}:
             raise ValueError("Native hidden context cannot be measured by a raw input counter")
         if self.retry_model and self.retry_model.model == self.model:
@@ -112,6 +117,13 @@ class Endpoint(OSSettings):
         if self.retry_model and self.protocol == "codex_proxy":
             raise ValueError("Model fallback requires a direct provider or app-server adapter")
         return self
+
+    def reasoning_budget_for(self, max_output):
+        """Opt-in local chat hint, bounded by half the selected reply size."""
+        if (self.protocol == "chat" and self.inference_location == "local"
+                and self.reasoning_budget_tokens and max_output):
+            return min(self.reasoning_budget_tokens, max(1, max_output // 2))
+        return None
 
     @property
     def physical_location(self):
