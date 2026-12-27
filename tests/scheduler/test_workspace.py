@@ -11,7 +11,7 @@ import pytest
 
 from polyinference.config import Endpoint, RuntimeConfig
 from polyinference.primitives import now
-from polyinference.runtime.inference import HTTPInference, ProviderError
+from polyinference.runtime.inference import HTTPInference, IncompleteGeneration, ProviderError
 from polyinference.runtime.model_retries import ModelRetries
 from polyinference.scheduler.__main__ import serve
 from polyinference.scheduler.observations import routes
@@ -509,6 +509,110 @@ def test_cloud_result_overtakes_blocked_local_without_worker_starvation(settings
         assert calls == ["near", "far", "near"]
     finally:
         gate.set()
+        ws.close()
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+@pytest.mark.parametrize("failure", ["length", "outage"])
+def test_top_at_settled_retry_checkpoint(settings, monkeypatch, workers, failure):
+    gate, calls = threading.Event(), []
+
+    async def generate(client, messages, max_output, **_kwargs):
+        marker = "rush" if "rush order" in str(messages) else "batch"
+        calls.append(marker)
+        if len(calls) == 1:
+            assert await asyncio.to_thread(gate.wait, 8)
+            if failure == "length":
+                raise IncompleteGeneration({"text": "draft", "model": client.endpoint.model}, "length", max_output)
+            raise ProviderError("outage", category="service_unavailable")
+        return answer(client, marker)
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    ws = Workspace(settings.model_copy(update={"max_workers": workers, "model_call_retries": 1,
+                                               "model_retry_delay_ms": 0}))
+    try:
+        batch = ws.start(body(ws, "batch order", "low"))["id"]
+        wait_for(lambda: calls)
+        top = ws.start(body(ws, "rush order", "top"))["id"]
+        wait_for(lambda: ws.host.call(lambda: len(ws.host.dispatcher.waiting) == 1))
+        assert calls == ["batch"]
+        gate.set()
+        wait_for(lambda: all(ws.chat(key)[0]["status"] in {"completed", "failed"} for key in (top, batch)))
+        assert calls == ["batch", "rush", "batch"]
+        assert ws.chat(top)[0]["answer"] == "rush" and ws.chat(batch)[0]["answer"] == "batch"
+        assert not ws.inspect_os()["holds"]
+    finally:
+        gate.set()
+        ws.close()
+
+
+def test_retry_backoff_releases_the_only_worker_and_preserves_timer(settings, monkeypatch):
+    calls = []
+    delay = 1700
+
+    async def generate(client, *_args, **_kwargs):
+        calls.append((client.endpoint.model, monotonic()))
+        if len(calls) == 1:
+            raise ProviderError("outage", category="service_unavailable")
+        return answer(client, client.endpoint.model)
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    ws = Workspace(settings.model_copy(update={"model_call_retries": 1, "model_retry_delay_ms": delay}))
+    try:
+        batch = ws.start(body(ws, "background summary", "low"))["id"]
+        wait_for(lambda: ws.host.call(lambda: bool(ws.host.runtime.records.scan("model-retry/"))))
+        view = wait_for(lambda: (s if (s := ws.chat(batch)[0]["scheduling"]).get("next_event") else None),
+                        timeout=1.1)
+        assert view["status"] == "waiting" and "retry" in view["reason"]
+        assert ws.host.call(lambda: [row["state"] for _, _, row in
+                                     ws.host.runtime.records.scan("process-residency/")]) == ["awaiting_retry"]
+        other = ws.start(body(ws, "quick answer", "top", binding="cloud"))["id"]
+        wait_for(lambda: ws.chat(other)[0]["answer"] == "far")
+        wait_for(lambda: ws.chat(batch)[0]["answer"] == "near")
+        assert [model for model, _ in calls] == ["near", "far", "near"]
+        assert calls[1][1] - calls[0][1] < delay / 1000 <= calls[2][1] - calls[0][1]
+        assert ws.host.call(lambda: len(ws.host.runtime.records.scan("scheduler/service/"))) == 2
+        assert not ws.inspect_os()["holds"]
+    finally:
+        ws.close()
+
+
+@pytest.mark.parametrize("action", ["pause", "cancel"])
+def test_controls_while_retry_has_yielded_its_worker(settings, monkeypatch, action):
+    calls = []
+
+    async def generate(client, *_args, **_kwargs):
+        calls.append(client.endpoint.model)
+        if len(calls) == 1:
+            raise ProviderError("outage", category="service_unavailable")
+        return answer(client, client.endpoint.model)
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    ws = Workspace(settings.model_copy(update={"model_call_retries": 1, "model_retry_delay_ms": 1600}))
+    try:
+        batch = ws.start(body(ws, "revise stock"))["id"]
+        wait_for(lambda: "retry" in ws.chat(batch)[0]["scheduling"]["reason"])
+        pid = ws.host.call(lambda: next(iter(ws.host.dispatcher.waiting)))
+        with pytest.raises(ValueError, match="retry owner"):
+            ws.host.call(ws.host.runtime.processes.admit, pid)
+        control(ws, batch, action)
+        if action == "pause":
+            wait_for(lambda: ws.chat(batch)[0]["scheduling"]["status"] == "paused")
+            frozen = ws.chat(batch)[0]["scheduling"]["eligible_seconds"]
+        else:
+            wait_for(lambda: ws.chat(batch)[0]["status"] == "cancelled")
+        other = ws.start(body(ws, "independent", "top", binding="cloud"))["id"]
+        wait_for(lambda: ws.chat(other)[0]["answer"] == "far")
+        assert calls == ["near", "far"]
+        if action == "pause":
+            assert ws.chat(batch)[0]["scheduling"]["eligible_seconds"] == frozen
+            control(ws, batch, "resume")
+            wait_for(lambda: ws.chat(batch)[0]["answer"] == "near")
+            assert calls == ["near", "far", "near"]
+        assert not ws.host.call(lambda: bool(ws.host.dispatcher.waiting or ws.host.dispatcher.active))
+        assert not ws.host.call(lambda: bool(ws.host.runtime.model_retries.tasks))
+        assert not ws.inspect_os()["holds"]
+    finally:
         ws.close()
 
 
