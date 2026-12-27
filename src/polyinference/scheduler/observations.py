@@ -12,6 +12,7 @@ from ..primitives import canonical, digest
 from .routing.ledger import reset
 from .timing import parse_time, wait_end
 
+TOP_HOLD = "Waiting for scheduled Top work to start"
 PROJECTED_WAITS = frozenset({"account window", "scheduled quota reserve", "provider cooldown",
                              "provider retry delay", "account observation in future"})
 
@@ -55,11 +56,11 @@ def step_estimates(dispatcher, job, active, waiting, at):
         return (release.isoformat() if release and at < release < job.cutoff else None), None
     if active:
         start = active.admitted
-    elif job.position and job.reason in PROJECTED_WAITS:
+    elif job.position and (job.reason in PROJECTED_WAITS or job.reason == TOP_HOLD):
         # A check may only make room for an earlier contender.
-        if not waiting.quota_estimate:
+        if not waiting.wait_estimate:
             return None, None
-        start, finish = waiting.quota_estimate
+        start, finish = waiting.wait_estimate
         if start <= at or start >= ticket.deadline or finish > job.window(ticket.step)[3]:
             return None, None
         return start.isoformat(), finish.isoformat()
@@ -132,7 +133,9 @@ def document_matches(runtime, row):
         step = f"{kind}-{i}"
         saved = runtime.records.get(prefix + step)
         if not saved:
-            break
+            # A rejected Simple decision consumes a turn without opening
+            # a lookup. Its repair can still read on a later turn.
+            continue
         pid = f"ga-{key}.{agent}-tool-{step}"
         op = "ga-effect-" + pid
         try:
@@ -208,7 +211,7 @@ def details(row, item, attempts, at, *, previous=None):
         evidence = "No confirmed provider submission is available."
     else:
         evidence = "No provider handoff recorded."
-    if any(a.success for a in confirmed):
+    if any(a.success or a.submission_confirmed for a in confirmed):
         submitted = True
     return {**item, "age_seconds": round(age, 3), "sent": submitted, "evidence": evidence,
             "finished_at": row.get("finished_at"),

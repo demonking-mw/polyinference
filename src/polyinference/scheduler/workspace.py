@@ -92,6 +92,7 @@ class ScheduledHost(WorkspaceControls, WorkspaceHost):
                 self.runtime.processes.start_guard = self._permits_start
         await recover_replies(self.runtime)
         self.dispatcher = Dispatcher(self.runtime)
+        await self.dispatcher.router.start_monitor(self.dispatcher.wake)
         self.admission = Admission(self)
         self.top_order = max(((r.get("scheduling") or {}).get("top_order", 0)
                               for r in self.workspace.runs.values()), default=0)
@@ -368,7 +369,7 @@ class ScheduledHost(WorkspaceControls, WorkspaceHost):
 
     def _successor(self, row, *, sequence=None, at=None):
         previous = row.get("scheduling")
-        if not previous or not previous.get("remaining"):
+        if not previous:
             return
         settings = advance(previous)
         if not settings:
@@ -593,7 +594,9 @@ class ScheduledHost(WorkspaceControls, WorkspaceHost):
                         heads.add(chat)
                     continue
                 if planned(row):
-                    if self.dispatcher.router.needs_forecast and row["scheduling"]["priority"] in {"high", "top"}:
+                    s = row["scheduling"]
+                    if ((self.dispatcher.router.needs_forecast and s["priority"] in {"high", "top"})
+                            or (s["priority"] == "top" and not s["paused"])):
                         self._register(row)
                     self._future_starts[id] = parse_time(row["scheduling"]["release_at"])
                     continue
@@ -651,8 +654,13 @@ class ScheduledHost(WorkspaceControls, WorkspaceHost):
 
     def _scheduled_starts(self):
         for key, start in self._future_starts.items():
-            s = self.workspace.runs[key]["scheduling"]
-            yield start, s["top_order"] if s["priority"] == "top" and not s["paused"] else None
+            row = self.workspace.runs[key]
+            s = row["scheduling"]
+            order = s["top_order"] if s["priority"] == "top" and not s["paused"] else None
+            job = self.dispatcher.jobs.get(key)
+            prior = self.workspace.runs.get(row.get("included_run"))
+            ready = not prior or prior["status"] == "completed"
+            yield start, order, job.forecast_request if job and ready else None
 
     def _idle_until_change(self, at, generation):
         # Skip idle polling of an unchanged calendar. A new arrival, a
@@ -693,6 +701,7 @@ class ScheduledHost(WorkspaceControls, WorkspaceHost):
         await super()._drain()
         if self.dispatcher:
             self.dispatcher.closing = True
+            await self.dispatcher.router.stop_monitor()
         if self._uncertain_write:
             return
         for id, row in list(self.workspace.runs.items()):

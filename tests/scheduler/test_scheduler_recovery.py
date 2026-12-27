@@ -19,7 +19,7 @@ from polyinference.runtime.inference import HTTPInference
 from polyinference.runtime.kernel import KernelRuntime
 from polyinference.runtime.mcp_deadline import MCPDeadline
 from polyinference.scheduler.dispatch import Dispatcher, ManagedIO, open_managed, prepare_config
-from polyinference.scheduler.graphs import invoke
+from polyinference.scheduler.graphs import ManagedSaver, invoke
 from polyinference.scheduler.recovery import Recovery
 
 
@@ -244,6 +244,180 @@ def _bounded_retry(path, replies):
     caps = run.config.limits.model_copy(update={"max_model_calls": len(replies)})
     run.config = run.config.model_copy(update={"limits": caps})
     return run
+
+
+async def test_retry_handoff_requires_a_settled_unencumbered_process(tmp_path, monkeypatch):
+    run = _bounded_retry(tmp_path, [503, '{"final":"618"}'])
+    async with run.open() as io:
+        io.dispatcher.releases.watch(asyncio.Event(), [(now() + timedelta(seconds=20), 2)])
+        processes = io.runtime.processes
+        records = io.runtime.records
+        transition = processes.handover_retry
+        seen = []
+
+        def check(request, result, owner):
+            pid = request.scope.process_id
+            key = "process-residency/" + pid
+            before = records.get(key)
+            assert not transition(request, result, asyncio.current_task())
+            for edit in ({"effects": "unknown"}, {"execution_termination": "unknown"}, {"state": "uncertain"}):
+                assert not transition(request, result.model_copy(update=edit), owner)
+            get, scan = records.get, records.scan
+            for changed, fields in (
+                ("process/" + pid, {"owner_generation": request.owner_generation + 1}),
+                ("process-status/" + pid, {"cleanup_state": "uncertain"}),
+                ("process-status/" + pid, {"pending_operations": ["other"]}),
+                ("process-status/" + pid, {"cancellation_requested": True}),
+                ("process-control/" + pid, {"cancel_requested": True}),
+                ("effect/" + result.operation_id, {"result": None}),
+            ):
+                def read(name):
+                    if name == changed:
+                        rev, row = get(name) or (0, {})
+                        return rev, {**row, **fields}
+                    return get(name)
+
+                with monkeypatch.context() as patch:
+                    patch.setattr(records, "get", read)
+                    assert not transition(request, result, owner)
+            for changed, extra in (
+                ("permit/", {"process_id": pid}),
+                ("reservation/", {"process_id": pid, "state": "held"}),
+                ("reservation/", {"process_id": pid, "state": "waiting"}),
+                ("effect/", {"request": {"scope": {"process_id": pid}}, "state": "uncertain"}),
+                ("mcp/control/", {"process_id": pid, "state": "dispatch_intent"}),
+                ("mcp/pool/", {"holds": {"process/" + pid: "tool"}}),
+            ):
+                def rows(prefix):
+                    return [*scan(prefix), (prefix + "other", 1, extra)] if prefix == changed else scan(prefix)
+
+                with monkeypatch.context() as patch:
+                    patch.setattr(records, "scan", rows)
+                    assert not transition(request, result, owner)
+            assert records.get(key) == before
+            seen.append(pid)
+            return transition(request, result, owner)
+
+        monkeypatch.setattr(processes, "handover_retry", check)
+        assert (await invoke(io))["answer"] == "618"
+        assert len(seen) == 1 and len(run.calls) == 2
+
+
+def _short_revision(path, cutoff, remaining):
+    original = [f"Leave item {i} on the old shelf" for i in range(1, 45)]
+    task = "Change item 23 to the new shelf and return the complete text.\nOriginal file:\n" + "\n".join(original)
+    replies = ["truncated", json.dumps({"edit": "3-3\n" + original[2]}),
+               json.dumps({"edit": "23-23\nLeave item 23 on the new shelf"})]
+    run = Run(path, "simple", replies[-remaining:] if remaining else [])
+    run.cutoff = cutoff
+    pair = run.direct.local_token_limits.model_copy(update={"output_tokens": 640})
+    run.direct = run.direct.model_copy(update={"local_token_limits": pair})
+    run.config = prepare_config(run.direct)
+    original[22] = "Leave item 23 on the new shelf"
+    return run, task, "\n".join(original)
+
+
+def _exit_on_revision_commit(path, cutoff, step, after):
+    run, task, _ = _short_revision(path, cutoff, 3)
+    advance = ManagedSaver._advance
+
+    def crash(saver, head, immutable, *, correction=False):
+        if saver.pending and saver.pending["step"] == step:
+            assert len(run.calls) == (2 if step == "decide-0" else 3)
+            assert correction == (step == "decide-0")
+            if after:
+                advance(saver, head, immutable, correction=correction)
+            os._exit(78)
+        advance(saver, head, immutable, correction=correction)
+
+    async def drive():
+        async with run.open(inline_task=task, budget={"max_calls": 3}) as io:
+            ManagedSaver._advance = crash
+            await invoke(io)
+
+    asyncio.run(drive())
+
+
+@pytest.mark.parametrize("step", ["decide-0", "decide-1"])
+@pytest.mark.parametrize("after", [False, True])
+async def test_hard_exit_on_revision_reuses_each_authorized_effect(tmp_path, step, after):
+    cutoff = now() + timedelta(seconds=90)
+    child = multiprocessing.get_context("spawn").Process(
+        target=_exit_on_revision_commit, args=(tmp_path, cutoff, step, after))
+    child.start()
+    try:
+        child.join(20)
+        assert child.exitcode == 78
+    finally:
+        if child.is_alive():
+            child.kill()
+            child.join()
+    remaining = int(step == "decide-0")
+    run, task, expected = _short_revision(tmp_path, cutoff, remaining)
+    for _ in range(2):
+        async with run.open(inline_task=task, budget={"max_calls": 3}) as io:
+            assert (await asyncio.wait_for(invoke(io), 8))["answer"] == expected
+            assert len(run.calls) == remaining
+            consumed = {key.rsplit("/", 1)[-1]: receipt.get("correction", False)
+                        for key, _, receipt in io.runtime.records.scan(io.saver.prefix + "consumed/")}
+            assert consumed == {"decide-0": True, "decide-1": False}
+            attempts = io.dispatcher.router.ledger.snapshot()
+            assert len(attempts) == 3 and sum(a.retry for a in attempts) == 1
+            assert all(a.finished for a in attempts)
+            assert not io.runtime.uncertain()
+            assert all(r["state"] == "released" for _, _, r in io.runtime.records.scan("process-residency/"))
+
+
+def _interrupt_worker_handoff(path, replies, cutoff, limits, phase):
+    """Hard stop on either side of a worker handoff, before the next model send."""
+    run = _bounded_retry(path, replies)
+    run.cutoff = cutoff
+
+    async def drive():
+        async with run.open(**limits) as io:
+            # A future Top release makes the retry compete for its worker.
+            io.dispatcher.releases.watch(asyncio.Event(), [(now() + timedelta(seconds=20), 2)])
+            processes = io.runtime.processes
+            transition = getattr(processes, phase)
+
+            def leave(*args):
+                transition(*args)
+                state = io.runtime.records.scan("process-residency/")[0][2]["state"]
+                assert state == ("awaiting_retry" if phase == "handover_retry" else "resident")
+                assert len(run.calls) == 1
+                os._exit(74)
+
+            setattr(processes, phase, leave)
+            await invoke(io)
+
+    asyncio.run(drive())
+
+
+@pytest.mark.parametrize("phase", ["handover_retry", "reattach_retry"])
+@pytest.mark.parametrize("failure", [503, "truncated"])
+async def test_restart_during_retry_handoff_restores_exactly_one_send(tmp_path, phase, failure):
+    run = _bounded_retry(tmp_path, [failure, '{"final":"618"}'])
+    limits = dict(budget={"max_calls": 2}, stop_sending_at=now() + timedelta(seconds=30))
+    child = multiprocessing.get_context("spawn").Process(
+        target=_interrupt_worker_handoff, args=(tmp_path, run.replies, run.cutoff, limits, phase))
+    child.start()
+    try:
+        child.join(15)
+        assert child.exitcode == 74
+    finally:
+        if child.is_alive():
+            child.kill()
+            child.join()
+    run.replies = ['{"final":"618"}']
+    for _ in range(2):
+        async with run.open(**limits) as io:
+            assert (await asyncio.wait_for(invoke(io), 8))["answer"] == "618"
+            assert len(run.calls) == 1
+            attempts = io.dispatcher.router.ledger.snapshot()
+            assert len(attempts) == 2 and sum(a.retry for a in attempts) == 1
+            assert all(a.finished for a in attempts)
+            assert len(io.runtime.records.scan("scheduler/service/")) == 1
+            assert [row["state"] for _, _, row in io.runtime.records.scan("process-residency/")] == ["released"]
 
 
 def _exit_after_retry(path, replies, cutoff, limits):

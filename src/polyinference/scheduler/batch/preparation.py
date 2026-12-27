@@ -96,7 +96,12 @@ def wave(batch, ready, at):
     selected = []
     represented = Counter()
     extra = workers
-    for rank, key in enumerate(gate.policy.order(tuple(candidates))):
+    order = gate.policy.order(tuple(candidates))
+    # Keep at least one ordinary contender visible at the actual process
+    # gate. Otherwise every Top completion just prepares another Top driver
+    # and the bypass counter never sees the ordinary request.
+    ordinary = {c.process_id for c in candidates if c.level < 4}
+    for rank, key in enumerate(order):
         # An already presented request counts only at its own rank. A new
         # winner (including an earlier Top promotion) can displace it here.
         if key in gate.waiting:
@@ -113,4 +118,8 @@ def wave(batch, ready, at):
             continue
         selected.append(key)
         represented.update(paths[key])
+    if ordinary and not ordinary.intersection(selected) and not ordinary.intersection(gate.waiting):
+        # An extra contender must never hide the first viable Top path.
+        selected.append(next(k for k in order if k in ordinary))
+        space = max(0, space - 1)
     return resumed + selected + future[:space]

@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import NamedTuple
 
 from .controls import FIRST
-from .policy import Candidate, FeedbackPolicy, priority_level
+from .policy import AGING_LIMIT, Candidate, FeedbackPolicy, priority_level
 from .routing import RouteRequest
 from .timing import eligible_seconds, parse_time
 
@@ -94,6 +94,15 @@ class Admission:
         owner = self.host
         workers = owner.config.max_workers
         rows.sort(key=lambda row: _rank(row, at, owner.dispatcher._agent_turns))
+        # A process cannot earn worker turns if an endless stream of Top
+        # releases prevents its graph from reaching the process gate.
+        if rows[0]["scheduling"]["priority"] == "top":
+            aged = [(eligible_seconds(s["admission_wait"], at), i) for i, row in enumerate(rows)
+                    if (s := row["scheduling"]).get("admission_wait") and s["priority"] != "top"]
+            if aged:
+                age, index = max(aged, key=lambda pair: pair[0])
+                if age >= AGING_LIMIT:
+                    rows.insert(0, rows.pop(index))
         if owner.workspace.adapters:
             # Custom adapters can bypass graph admission. Retain their
             # original host concurrency contract.
@@ -137,8 +146,17 @@ class Admission:
         # sharing both the pool and account share these speculative places.
         represented = defaultdict(list)
         nodes = owner.dispatcher.router.nodes
+        # An ordinary turn has to reach the process gate before it can earn
+        # service during a continuous Top wave. Keep one contender visible,
+        # even if the current holder has the only usable model slot.
+        contender = any(r["scheduling"]["priority"] == "top" for r in rows)
+        contended = {"physical pool busy", "account concurrency"}
         for ticket in owner.dispatcher.waiting.values():
             job = ticket.job
+            if (job.level < 4 and not job.paused and not job.cancelled
+                    and (not ticket.decision or ticket.decision.state != "wait"
+                         or ticket.decision.reason in contended)):
+                contender = False
             if job.release_at and job.level == 4 and not job.paused and ticket.decision:
                 node = nodes[ticket.decision.binding]
                 represented[node.pool, node.account].append(job.top_order)
@@ -150,14 +168,15 @@ class Admission:
             role = FIRST[row["agent"]][0]
             route = role, row["models"][role]["binding"]
             independent = independent_slots > 0 and not row.get("search_tool")
-            if scheduled and space <= 0 and not (top and top_slots > 0 or independent):
+            offer = contender and not top
+            if scheduled and space <= 0 and not (top and top_slots > 0 or independent or offer):
                 self.pending_top |= top
                 skipped.add(route)
                 continue
             # A newer arrival on the same route cannot use a separate
             # immediate queue to jump older contenders outside this wave,
             # unless they need the held tool and it can run independently.
-            if not scheduled and route in skipped and not independent:
+            if not scheduled and route in skipped and not (independent or offer):
                 continue
             prior = owner.workspace.runs.get(row.get("included_run"))
             # The actual driver must report a missing dependency even if
@@ -169,12 +188,17 @@ class Admission:
                     node = nodes[wait.binding]
                     orders = represented[node.pool, node.account]
                     seats = min(workers, node.endpoint.max_inflight, node.limits.max_inflight or workers)
-                    if not scheduled or not top or sum(order < s["top_order"] for order in orders) >= seats:
+                    represented_top = sum(order < s["top_order"] for order in orders) >= seats
+                    if (not (offer and wait.reason in contended)
+                            and (not scheduled or not top or represented_top)):
                         self.pending_top |= scheduled and top
                         self.deferred[row["id"]] = wait
                         continue
-                    orders.append(s["top_order"])
+                    if top:
+                        orders.append(s["top_order"])
             chosen.append(row)
+            if not top:
+                contender = False
             independent_slots -= 1
             if scheduled:
                 space -= 1

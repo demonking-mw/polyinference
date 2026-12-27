@@ -11,6 +11,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from heapq import nsmallest
 from time import perf_counter
 from typing import Callable
 
@@ -19,9 +20,19 @@ from ..primitives import now
 from ..runtime.mcp_deadline import MCPDeadline
 from ..runtime.processes import ResidentCapacityFull
 from .managed import ManagedIO
-from .observations import PROJECTED_WAITS, step_estimates
+from .observations import PROJECTED_WAITS, TOP_HOLD, step_estimates
 from .parking import Parking
-from .policy import PRIORITIES, Candidate, FeedbackPolicy, Policy, after_step, priority_level, shared_slack
+from .policy import (
+    AGING_LIMIT,
+    PRIORITIES,
+    Candidate,
+    FeedbackPolicy,
+    Policy,
+    after_step,
+    priority_level,
+    relief_order,
+    shared_slack,
+)
 from .port import LeaseEnded, ProcessControl
 from .recovery import Recovery
 from .replies import recover_replies
@@ -37,6 +48,10 @@ TOP_CALLBACK_SECONDS = 0.05
 # Returning a reply can involve several durable journal writes. Allow
 # extra time only if a competing ordinary step can still meet its target.
 TOP_RETURN_SECONDS = 0.16
+# Give a scheduled synchronous call the last lane just before release.
+# Look farther ahead only to save an explicit, achievable soft target.
+TOP_GUARD_SECONDS = 15
+TOP_TARGET_LOOKAHEAD = 60
 
 
 class Releases:
@@ -45,6 +60,7 @@ class Releases:
     def __init__(self):
         self.alarm = None
         self.first_top = None
+        self.projections = []
         self.until = None
 
     def watch(self, wake, starts=()):
@@ -56,13 +72,17 @@ class Releases:
         self.wake = wake
         self.until = self.first_top = earliest = None
         self.top = []
-        for start, order in starts:
+        projections = []
+        for start, order, *model in starts:
             if earliest is None or start < earliest:
                 earliest = start
             if order is not None:
                 self.top.append((start, order))
+                if model and model[0] and model[0].start == start:
+                    projections.append((start, order, model[0]))
                 if self.first_top is None or start < self.first_top:
                     self.first_top = start
+        self.projections = nsmallest(16, projections, key=lambda item: item[:2])
         if earliest is not None:
             delay = max(0, (earliest - now()).total_seconds())
             self.alarm = asyncio.get_running_loop().call_later(delay, wake.set)
@@ -219,11 +239,14 @@ class Ticket:
     replay: bool = False
     accounted: bool = False
     retry_at: datetime | None = None
-    quota_estimate: tuple[datetime, datetime] | None = None
+    wait_estimate: tuple[datetime, datetime] | None = None
+    protected_for: str | None = None
     started: bool = False
     revoked: bool = False
     yield_requested: bool = False
+    top_at_entry: int = 0
     blocked: bool = False
+    prior_service: float = 0
 
     def earned(self, at):
         return self.credit + (max(0, (at - self.since).total_seconds()) if self.since else 0)
@@ -282,10 +305,15 @@ class Dispatcher:
         self._order = 0
         self.last_latency_ms = 0.0
         self._agent_turns = {}
+        self._top_grants = self._last_relief = 0
         self._turn = 0
         self.control = ProcessControl(self)
         self.recovery.restore_workers()
         self.parking = Parking(self)
+        if (not self.control.manual and type(self.policy) is FeedbackPolicy
+                and isinstance(self.router, Router) and getattr(runtime, "model_retries", None)):
+            runtime.processes.retry_waiter = True
+            runtime.model_retries.checkpoint = self._retry_checkpoint
         runtime.process_control = self.control
         for key, _, row in self.records.scan("scheduler/agent/"):
             self._agent_turns[key.removeprefix("scheduler/agent/")] = row["turn"]
@@ -341,7 +369,7 @@ class Dispatcher:
         if paused is not None and job.paused != paused:
             job.paused = paused
             for ticket in (*self.waiting.values(), *self.active.values()):
-                if ticket.job is job and not ticket.started:
+                if ticket.job is job and (not ticket.started or ticket.admitted is None):
                     self._eligibility(ticket, first_wait=first_wait)
         if cancelled:
             job.cancelled = True
@@ -373,7 +401,7 @@ class Dispatcher:
             for record, _, ready in self.records.scan("scheduler/ready/" + prefix):
                 pid = record.removeprefix("scheduler/ready/")
                 ticket = self.active.get(pid) or self.waiting.get(pid)
-                if (ticket and ticket.started) or self.records.get("scheduler/service/" + pid):
+                if (ticket and ticket.started and ticket.admitted) or self.records.get("scheduler/service/" + pid):
                     continue
                 scope = self.records.get("scheduler/scope/" + pid)
                 if (scope and scope[1]["objective"] != id) or (ticket and ticket.job.id != id):
@@ -382,7 +410,10 @@ class Dispatcher:
                     0, {"credit": 0, "since": ready["at"]})
                 prior = (previous or {}).get(pid, saved)
                 credit = ticket.earned(at) if ticket else eligible_seconds(prior, at)
-                since = None if paused else max(at, parse_time(ready["at"])).isoformat()
+                resume = max(at, parse_time(ready["at"]))
+                if ticket and ticket.started and ticket.retry_at:
+                    resume = max(resume, ticket.retry_at)
+                since = None if paused else resume.isoformat()
                 yield pid, revision, {"ready_at": ready["at"], "credit": credit, "since": since}
 
     def _eligibility(self, ticket, *, restore=False, first_wait=None):
@@ -441,7 +472,7 @@ class Dispatcher:
                     waiting = waiting or step
                 if not step.accounted:
                     until = step.admitted or at
-                    wait += max(0, (until - step.ready_at).total_seconds())
+                    wait += max(0, (until - step.ready_at).total_seconds() - step.prior_service)
                     eligible += step.earned(until)
         status, reason = ("running", job.reason) if ticket else ("waiting", job.reason)
         if job.cancelled or job.paused:
@@ -458,10 +489,17 @@ class Dispatcher:
                                                for t in self.waiting.values()):
             reason = "Yielding at the next safe checkpoint for Top work"
         start, finish = step_estimates(self, job, ticket, waiting, at)
+        current = ticket or waiting
+        choice = current.decision if current and current.request and not current.replay else None
+        route = getattr(self.router, "nodes", {}).get(choice.binding) if choice else None
+        provider = ({"binding": route.name, "model": route.endpoint.model,
+                     "location": route.endpoint.inference_location, "selected": bool(ticket)}
+                    if route else None)
         return dict(status=status, reason=reason, priority=job.priority, effective_priority=PRIORITIES[job.level],
-                    binding=job.binding, position=job.position, sent=job.sent,
+                    binding=job.binding, position=None if ticket else job.position, sent=job.sent, provider=provider,
                     last_progress=job.last_progress.isoformat() if job.last_progress else None,
                     next_event=job.next_event.isoformat() if job.next_event else None,
+                    protected_for=waiting.protected_for if waiting and not ticket and reason == TOP_HOLD else None,
                     wait_seconds=round(wait, 3), eligible_seconds=round(eligible, 3),
                     estimated_start=start, estimated_finish=finish,
                     policy_ms=job.policy_ms)
@@ -539,7 +577,7 @@ class Dispatcher:
         return False, not job or job.priority in {"high", "top"}, self.forecast(at)
 
     def _refresh_prediction(self, job):
-        if not job.release_at or not job.future_role:
+        if not job.future_role or not (job.release_at or job.phase(job.future_role[1]).get("not_before")):
             return
         self._forecast = None
         job.forecast_request = None
@@ -572,7 +610,7 @@ class Dispatcher:
         demand = []
         for job in self.jobs.values():
             request = job.forecast_request
-            if not request:
+            if not request or not request.scheduled:
                 continue
             if request.start > at:
                 demand.append(request)
@@ -669,16 +707,61 @@ class Dispatcher:
             until = max(until, end)
         return until - at
 
+    def _protect_top(self, ticket, decision, plan, at, projections):
+        """Hold only a contested last slot. A submitted effect is never interrupted."""
+        if (not projections or not plan or self.draining or ticket.replay
+                or ticket.job.level == 4 or ticket.earned(at) >= AGING_LIMIT):
+            return None
+        selected = next(c for c in decision.candidates if c.binding == decision.binding)
+        busy = max(selected.estimated_seconds, selected.recent_p75_seconds or 0)
+        target = ticket.job.window(ticket.step)[1]
+        worker_full = self.parking.occupied() + 1 >= self.runtime.config.max_workers
+        for start, _, forecast in projections:
+            gap = (start - at).total_seconds()
+            if gap > TOP_TARGET_LOOKAHEAD or gap >= busy:
+                break
+            if gap <= 0 or forecast.objective_id == ticket.job.id:
+                continue
+            if forecast.cutoff and start >= forecast.cutoff:
+                continue
+            service_budget = (forecast.target - start).total_seconds() if forecast.target else None
+            early = gap > TOP_GUARD_SECONDS
+            if early and (service_budget is None or service_budget <= 0):
+                continue
+            # Forecast only from currently eligible routes. Recheck the real
+            # ticket on release, including its actual inputs and permissions.
+            cost = plan.contested_seconds(selected.binding, forecast, worker_full=worker_full,
+                                          service_budget=service_budget)
+            if cost is None:
+                continue
+            resume = start + timedelta(seconds=cost)
+            if forecast.expires and resume > forecast.expires:
+                continue
+            if early and not resume <= forecast.target < at + timedelta(seconds=busy + cost):
+                # Compare actual clock instants. Subtracting fractional
+                # release offsets can make a tie appear just late.
+                continue
+            finish = resume + timedelta(seconds=selected.estimated_seconds)
+            if finish < ticket.deadline and (not target or target <= at or finish <= target):
+                # The wake is the Top release. This ticket can only use
+                # that lane once the protected step is expected to finish.
+                ticket.wait_estimate = resume, finish
+                ticket.protected_for = forecast.objective_id
+                return start
+        return None
+
     def _select(self):
         at = self.clock()
         delay = 0.25
         candidates = []
+        delayed_top = []
         for pid, t in list(self.waiting.items()):
             job = t.job
             release = job.window(t.step)[0]
             stop = t.deadline
             job.position = None
             job.next_event = None
+            t.protected_for = None
             if t.future.done() or job.cancelled or job.window_closed(at, stop, sending=t.sending):
                 self.waiting.pop(pid)
                 self.control.changed()
@@ -692,14 +775,22 @@ class Dispatcher:
                 continue
             if job.paused or (release and release > at) or (t.retry_at and t.retry_at > at):
                 if not job.paused:
+                    if t.started and t.retry_at and t.retry_at > at:
+                        job.reason = "Waiting for the automatic model retry"
                     job.next_event = min((v for v in (release, t.retry_at) if v and at < v < stop), default=None)
                     if job.next_event:
                         delay = min(delay, (job.next_event - at).total_seconds())
+                    # The calendar stops watching a driver after setup. Its
+                    # first or later step can still have a future start.
+                    if (job.level == 4 and t.request and not t.replay and release and at < release < stop
+                            and (not t.retry_at or t.retry_at <= release)):
+                        delayed_top.append((release, job.top_order, t.request.model_copy(update={
+                            "priority": job.level, "reserve_eligible": True})))
                 continue
             if t.retry_at:
                 t.retry_at = None
                 self.control.changed()
-            if t.request:
+            if t.request and not t.started:
                 t.request = t.request.model_copy(update={
                     "priority": job.level, "reserve_eligible": job.priority in {"high", "top"},
                 })
@@ -713,6 +804,10 @@ class Dispatcher:
                 self.waiting[item.process_id].job.reason = "Waiting for other initial steps in the same batch"
         elif candidates:
             order = self._deadline_order(at, candidates)
+            rescue = set()
+            if type(self.policy) is FeedbackPolicy:
+                order, rescue = relief_order(candidates, order, self._top_grants, self._last_relief,
+                                             lambda pid: self.waiting[pid].top_at_entry)
             if len(order) != len(candidates) or set(order) != {c.process_id for c in candidates}:
                 raise ValueError("Policy must order each ready process exactly once")
             ready = tuple(self.waiting[p].request for p in order if self.waiting[p].request)
@@ -721,10 +816,12 @@ class Dispatcher:
             blocked = self.recovery.barrier()
             conflicts = self.recovery.conflicts()
             plan = self.router.plan(ready=ready, future=future) if hasattr(self.router, "plan") else None
-            for position, pid in enumerate(order, 1):
+            projections = self.releases.projections
+            if delayed_top:
+                projections = nsmallest(16, [*projections, *delayed_top], key=lambda item: item[:2])
+            for pid in order:
                 ticket = self.waiting[pid]
                 job = ticket.job
-                job.position = position
                 if self.control.manual and self.control.permitted != pid:
                     job.reason = "Awaiting a policy decision"
                     continue
@@ -737,7 +834,7 @@ class Dispatcher:
                 if self.parking.occupied() >= self.runtime.config.max_workers:
                     job.reason = "Waiting for a worker checkpoint"
                     continue
-                if (self._top_callbacks or due is not None) and not self.draining:
+                if (self._top_callbacks or due is not None) and not self.draining and pid not in rescue:
                     target = job.window(ticket.step)[1]
                     slack = (target - at).total_seconds() - job.duration if target else None
                     preparing = self._callback_delay(job, slack)
@@ -767,7 +864,7 @@ class Dispatcher:
                     if decision.state == "wait":
                         ticket.decision = decision
                         if plan and decision.reason in PROJECTED_WAITS:
-                            ticket.quota_estimate = plan.estimate_quota(request, decision)
+                            ticket.wait_estimate = plan.estimate_quota(request, decision)
                         if decision.wake_at:
                             delay = min(delay, (decision.wake_at - at).total_seconds())
                         continue
@@ -775,6 +872,13 @@ class Dispatcher:
                         error = TimeoutError if decision.state == "expired" else ValueError
                         ticket.future.set_exception(error(decision.reason))
                         self.waiting.pop(pid)
+                        continue
+                    if (pid not in rescue and type(self.policy) is FeedbackPolicy
+                            and (release := self._protect_top(ticket, decision, plan, at, projections))):
+                        ticket.decision = decision
+                        job.reason = TOP_HOLD
+                        job.next_event = release
+                        delay = min(delay, (release - at).total_seconds())
                         continue
                     try:
                         if plan:
@@ -803,10 +907,24 @@ class Dispatcher:
                 self.waiting.pop(pid)
                 ticket.admitted = at
                 self.active[pid] = ticket
+                if job.level == 4 and not ticket.replay:
+                    self._top_grants += 1
                 job.position = None
                 job.next_event = None
                 ticket.future.set_result(ticket)
                 self.control.changed()
+                if pid in rescue:
+                    self._last_relief = self._top_grants
+                    # Recompute the order before offering any additional worker.
+                    delay = 0
+                    break
+            # Queue ranks describe the remaining waiters. A grant or a
+            # rejection in this same pass has already left the queue.
+            if self.waiting:
+                pending = (self.waiting[pid] for pid in order if pid in self.waiting)
+                for position, step in enumerate(pending, 1):
+                    if step.job.position is None:
+                        step.job.position = position
         if self.waiting:
             if self._timer:
                 self._timer.cancel()
@@ -843,6 +961,7 @@ class Dispatcher:
         ticket = Ticket(job, pid, step, asyncio.get_running_loop().create_future(),
                         ready, request, pool)
         ticket.accounted = bool(saved and self.records.get("scheduler/service/" + pid))
+        ticket.top_at_entry = self._top_grants
         ticket.retry_at = self.control.restore_wait(pid)
         process = self.records.get("process/" + pid)
         ticket.replay = bool(process and process[1]["state"] == "completed")
@@ -877,7 +996,10 @@ class Dispatcher:
             if end and end < job.cutoff and job.window_closed(self.clock(), end, sending=False):
                 raise WindowClosed("Step expired before delivery")
         finally:
-            self.waiting.pop(pid, None)
+            if self.waiting.pop(pid, None) and not ticket.future.done():
+                # A retry is shielded from its driver's cancellation. Do not
+                # leave its separate waiter detached from the owning graph.
+                ticket.future.cancel()
             if job.forecast_request and request:
                 self._forecast = None
             if self.active.pop(pid, None):
@@ -887,8 +1009,45 @@ class Dispatcher:
             self.control.changed()
             self.wake()
 
-    async def _defer(self, ticket, retry=False):
-        """Give up the logical seat and provisional claim before residency."""
+    async def _retry_checkpoint(self, request, result, owner, not_before):
+        """An OS retry cannot monopolize a worker across settled provider calls."""
+        pid = request.scope.process_id
+        ticket = self.active.get(pid)
+        if (not ticket or not ticket.started or not ticket.request or ticket.replay
+                or self.closing or self.runtime.closing or ticket.job.cancelled
+                or self.runtime.dispatch_blocked()):
+            return
+        # Give the calendar and newly promoted chats a chance to present their tickets.
+        await asyncio.sleep(0)
+        delayed = not_before and not_before > self.clock()
+        if not (delayed or self.waiting or len(self.active) > 1 or ticket.job.paused
+                or self._top_callbacks or self.releases.first_top):
+            return
+        processes = self.runtime.processes
+        if self.active.get(pid) is not ticket or not processes.handover_retry(request, result, owner):
+            return
+        at = self.clock()
+        ticket.prior_service += max(0, (at - ticket.admitted).total_seconds())
+        ticket.credit = ticket.earned(ticket.admitted)
+        ticket.since = None if ticket.job.paused else max(at, not_before or at)
+        ticket.top_at_entry = self._top_grants
+        if result.actual_backend or result.extensions.get("polyinference/attempted-backend", {}).get("submitted"):
+            ticket.job.sent = True
+        await self._defer(ticket, not_before=not_before)
+        while True:
+            if ticket.job.cancelled or self.closing or self.runtime.closing or ticket.expired(self.clock()):
+                raise Cancelled("Retry stopped before worker reactivation")
+            if ticket.job.paused:
+                await self._defer(ticket)
+                continue
+            try:
+                processes.reattach_retry(pid, result.operation_id, owner)
+                return
+            except ResidentCapacityFull:
+                await self._defer(ticket, retry=True)
+
+    async def _defer(self, ticket, retry=False, not_before=None):
+        """Give up the logical seat and provisional claim while nonresident."""
         self.active.pop(ticket.pid)
         if ticket.request:
             self.router.settle(ticket.request)
@@ -898,7 +1057,7 @@ class Dispatcher:
                 self._refresh_prediction(job)
         if self.closing:
             raise asyncio.CancelledError
-        ticket.retry_at = self.clock() + timedelta(milliseconds=50) if retry else None
+        ticket.retry_at = self.clock() + timedelta(milliseconds=50) if retry else not_before
         ticket.admitted = None
         ticket.future = asyncio.get_running_loop().create_future()
         self.waiting[ticket.pid] = ticket
@@ -914,8 +1073,8 @@ class Dispatcher:
         key = "scheduler/service/" + ticket.pid
         if self.records.get(key):
             return
-        service = max(0, (at - ticket.admitted).total_seconds())
-        job.wait += max(0, (ticket.admitted - ticket.ready_at).total_seconds())
+        service = ticket.prior_service + max(0, (at - ticket.admitted).total_seconds())
+        job.wait += max(0, (ticket.admitted - ticket.ready_at).total_seconds() - ticket.prior_service)
         job.eligible += ticket.earned(ticket.admitted)
         effect = self.records.get("effect/ga-effect-" + ticket.pid)
         if ticket.request and effect:

@@ -10,6 +10,26 @@ from typing import Protocol
 PRIORITIES = ("auto", "low", "mid", "high", "top")
 AGE_SECONDS = 30.0
 SERVICE_QUANTUM = 10.0
+TOP_BURST = 8
+AGING_LIMIT = 120
+
+
+def relief_order(ready, order, grants, last_relief, entered):
+    """At most one service opportunity between Top bursts. Never grant a resource here."""
+    if grants == last_relief:
+        return order, set()
+    aged = []
+    for c in ready:
+        if c.level == 4:
+            continue
+        skipped = grants - max(last_relief, entered(c.process_id))
+        if skipped >= TOP_BURST or skipped > 0 and c.wait >= AGING_LIMIT:
+            aged.append(c)
+    if not aged:
+        return order, set()
+    aged.sort(key=lambda c: (-c.wait, c.last_agent_turn, c.last_thread_turn, c.sequence, c.process_id))
+    rescue = {c.process_id for c in aged}
+    return [c.process_id for c in aged] + [pid for pid in order if pid not in rescue], rescue
 
 
 def priority_level(priority: str, feedback: int = 0) -> int:

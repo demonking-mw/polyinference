@@ -460,6 +460,38 @@ def test_calendar_top_keeps_order_against_immediate_top_on_busy_route(settings, 
         assert calls == ["occupant", "independent", *older, "newest"]
 
 
+@pytest.mark.parametrize("busy", [False, True])
+def test_calendar_burst_includes_an_ordinary_step_before_top_wave_ends(settings, monkeypatch, busy):
+    entered, release = threading.Event(), threading.Event()
+    calls = []
+    urgent = [f"desk-{i:02}" for i in range(16)]
+
+    async def generate(client, messages, *args, **kwargs):
+        name = next(n for n in ["occupant", "ordinary", *urgent] if n in str(messages))
+        calls.append(name)
+        if name == "occupant":
+            entered.set()
+            assert await asyncio.to_thread(release.wait, 10)
+        return answer(client, "done")
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    with closing(Workspace(settings.model_copy(update={"max_workers": 2}))) as ws:
+        try:
+            if busy:
+                ws.start(body(ws, "occupant"))
+                assert entered.wait(5)
+            stamp = _later()
+            ids = [ws.start(body(ws, "ordinary", "low", release_at=stamp))["id"]]
+            ids += [ws.start(body(ws, name, "top", release_at=stamp))["id"] for name in urgent]
+            shift_clock(monkeypatch, minutes=2)
+            ws.host.call(ws.host._pump)
+        finally:
+            release.set()
+        wait_for(lambda: all(ws.runs[k]["status"] == "completed" for k in ids), timeout=25)
+        assert [x for x in calls if x in urgent] == urgent
+        assert calls.index("ordinary") - int(busy) == 8
+
+
 def test_top_wave_keeps_the_graph_activation_limit(settings, monkeypatch):
     async def generate(client, *_args, **_kwargs):
         return answer(client, "done")
