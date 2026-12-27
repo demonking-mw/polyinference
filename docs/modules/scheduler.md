@@ -20,6 +20,13 @@ A fixed CLI batch also returns if all active objectives are waiting on account e
 
 This manifest uses synthetic input, local placement, an explicit limit and a prerequisite. Use a config with the local binding available. The second invocation receives the first accepted answer as data. Both require their own acceptance by the caller.
 
+A batch dependency passes the named result only. The second program does
+not inherit the first prompt, attachments, tool access or hidden context.
+Carry any required assumptions into the result or supply them again in
+the next task. For example, a driver count by zone alone cannot determine
+how many drivers to move when six deliveries change zones. Include the
+capacity per driver in the next request.
+
 ```json
 [
   {
@@ -38,7 +45,146 @@ This manifest uses synthetic input, local placement, an explicit limit and a pre
 
 Use 1–256 rows including `--allow-add N` capacity. Each row is at most 1 MiB before tighter program limits. `--add-to BATCH_ID` takes a one-row array while the coordinator is still accepting work. Read the launch receipt on stderr. A repeated identity with changed input cannot replace an accepted receipt. A rejected row is reported separately. A dependency must complete at its required revision. A failed or cancelled prerequisite blocks its dependents. Preview, submission and protected-quota estimates follow known classifications through the dependency graph. A stricter preflight can reject a newly submitted route that a previous version accepted. Older accepted rows remain inspectable on an exact reopen and require a currently authorized route before any fresh send. A dependent invocation uses its own objective limits. For one shared objective budget across forks use a Workflow.
 
-Inspect `polyinference scheduler-status STATE`, `--watch` or `--result ID`. Use `polyinference scheduler-control STATE ACTION ID` with `pause`, `resume`, `cancel` or `set_priority --priority top`. Pass `--request-id` for safe repeats and `--revision` to compare the observed control revision. A stopped owner can receive up to 256 pending controls in its private inbox. Check their outcome when it restarts. The live-only `correct --revision N --task TEXT` compares the input revision and refuses already claimed or depended-on work. Status and monitoring omit raw prompts, tool arguments, provider URLs, credentials and account identifiers. Chat titles and explicit result lookups can contain user data.
+Inspect `polyinference scheduler-status STATE` or add `--watch`. Use `polyinference scheduler-control STATE ACTION ID` with `pause`, `resume`, `cancel` or `set_priority --priority top`. Pass `--request-id` for safe repeats and `--revision` to compare the observed control revision. A stopped owner can receive up to 256 pending controls in its private inbox. Check their outcome when it restarts. The live-only `correct --revision N --task TEXT` compares the input revision and refuses already claimed or depended-on work.
+
+When a paused task changes, check `polyinference scheduler-status STATE --input ID`
+in a private terminal. This reads the currently accepted task text and both
+revision numbers together. It omits attached documents and prior drafts.
+Use the returned **control revision** for `resume --revision N` to detect an
+intervening edit. Resuming after the scheduled start lets the task rejoin
+the queue, subject to dependencies, capacity and the original time limits.
+
+An accepted follow-up locks its source revision, even if the follow-up is
+later cancelled. A refused correction leaves the original task unchanged.
+Pause it before its start if you need time to check the draft. Use
+`--input ID` to see which tasks refer to it in `used_by`. These are direct
+links. A `dependency_warning` means the journal could not confirm the list.
+To replace an obsolete pair, cancel the old source and check the outcome.
+Submit the corrected task and its follow-up under new IDs in a fresh batch
+or add them to the current batch if it is still accepting work. To keep
+the original timing, supply `preferences.release_at` on the replacement.
+Otherwise it can run immediately. A blocked follow-up's `--result` names
+the failed prerequisite and its revision when the records are available.
+
+Use `--result ID` to read one completed answer without waiting for its peers.
+Routine status and monitoring omit raw prompts, tool arguments, provider
+URLs, credentials and account identifiers. Chat titles and explicit input
+or result lookups can contain user data.
+
+The CLI starts each status and watch report with `overview`, one line per task
+in manifest order. Look here first for the ID, priority and current activity.
+An invalid ID appears by row number. The detailed `objectives` list follows.
+While a task is active, `--result ID` starts with its own `status_line`.
+The next line gives that task’s cutoff and any earlier send limit.
+The status line names a distinct earlier soft target and the earliest
+future start of a visible queued prerequisite when its revision matches.
+The target never extends or shortens the task’s authorization.
+The result uses the same committed evidence as the overview, including the
+pending controls, selected provider and the task's inference counters.
+Linked tasks contribute their state without revealing their answers.
+An unreadable prerequisite is unconfirmed. Once the task finishes,
+the command returns its original result.
+
+When task limits differ from the overall batch, the CLI adds a `timing`
+line. The batch cutoff is an outer limit. A task can have an earlier
+`cutoff` and stop sending new model requests even sooner at
+`stop_sending_at`. That gap allows earlier calls to return before the
+task cutoff. Check individual rows when these times vary by task.
+The soft target is a scheduling preference. It grants no extra time.
+
+An offline pause, resume, cancellation or priority change appears next
+to the last committed state as **requested, awaiting host confirmation**.
+An unfinished `--result ID` shows the same warning. The first two requests
+appear in submission order, followed by a count if more are waiting.
+The owner checks each request against the control revision when it reopens.
+Check `controls.pending` for the full list and `controls.recent` for applied
+or rejected requests. Reuse the original request ID if delivery was unclear.
+
+A dependent task names the prerequisite and its pinned input revision
+alongside the current state. A scheduled row can therefore show a
+completed prerequisite and a future start together. For more than two
+inputs the overview shows two, with unfinished inputs first, and a count
+of the rest. See `depends_on` and `dependency_revisions` for the full list.
+Use `--input ID` on the dependent task to check which results the
+scheduler actually loaded. Each `prerequisites` entry gives a task ID,
+input revision and `result_receipt`. A value of `loaded` means the host
+recorded the expected result and input digests. Before a receipt exists
+the field says `not recorded`. Inconsistent receipts say `unconfirmed`.
+Before a queued task starts, `dependency_status` explains that its inputs
+are waiting to load, with the state of the named prerequisites. Even if one
+result is ready, the next task may need another result or have a future
+start time. A matching receipt establishes that it loaded the result. The model might
+still ignore it or fail before responding. A dependency supplies only the
+named result. An answer can quote its original attachments. The attachments
+themselves stay separate. Use `--result ID` to read the referenced answer.
+
+An applied control receipt records what the host accepted at that moment.
+For example, cancelling a scheduled repeat immediately removes its next
+start and shows `cancelling`. The original `release_at` stays in the history.
+The host records `cancelled` once the stop settles. An already active call
+can finish first. Pausing active work likewise shows `pausing` until a safe
+checkpoint. Replaying a request ID returns the original receipt. Use status
+for the latest outcome. A batch that includes a deliberate cancellation
+returns exit code 1 even if the other tasks succeeded. Read their individual
+results before deciding whether anything needs to run again.
+
+Model submission confirmation refers to a request to the inference provider.
+It cannot verify answer content or a separate action such as sending a message.
+
+Queue position counts waiting steps. First in that list can still mean a
+wait for capacity or a scheduled Top request. For a running task with an
+unconfirmed model call, let the host continue. Sending a second request can
+duplicate work. When exactly one call is in flight after a confirmed
+submission, the overview identifies a new model step or a retry of an
+earlier attempt. The count in `inference.in_flight_retries` applies to
+unsettled calls. The cumulative `retries` also includes settled retries.
+
+For Simple, “Continuing from a saved checkpoint” means the current
+decision's process and parent are linked to the preceding decision or
+lookup receipt. This does not imply a crash. An ordinary second section
+can continue this way after a Top handoff. A retry instead repeats an
+attempt for the existing step. On completion, the overview can confirm
+prior use of a checkpoint. It never reads a draft to make that determination.
+
+Simple can also use its one correction opportunity to replace a malformed
+or repeated decision. A new checkpoint records that transition without the
+rejected text. The overview distinguishes the correction from a draft
+continuation and an OS retry. `inference.reply_corrections` counts those
+correction attempts separately. Older journals may lack this distinction.
+
+The batch status field `status_line` reports the selected or candidate model, reason for a wait, position, retries and estimated step finish when known. Times in this line use the reader's local zone. Raw timestamps retain their UTC offset. A job can need several steps. Submission evidence for the objective appears in both `sent` and `process.sent` when a process exists. A null value leaves submission unconfirmed. An earlier successful call can set this flag while the next step still waits. Check reconciliation instructions before trying again. The command reads a committed snapshot even when the owner is offline. Automatic resumption requires a running host.
+
+When a step starts, the host saves the selected process with the
+running state. A journal from an older host may still show a waiting
+process inside a running task. In that case the monitor suppresses
+the outdated queue rank, estimated start and candidate. Submission
+remains unconfirmed until the OS records evidence of delivery.
+
+Each output limit applies to one model response. In the batch status,
+`inference.output_cutoffs` counts confirmed incomplete replies and
+`output_recoveries` counts recovery attempts when present. The
+`accounted_tokens` field covers inputs and outputs across all attempts,
+including active reservations. It is the sum of `reported_tokens`,
+`unreported_token_estimate` for settled calls missing usage and
+`reserved_tokens` for unresolved calls. A short `token_accounting` note
+explains the scope in each task with model use. A shorter retry still uses the
+original response limit. An earlier cutoff can confirm submission while
+the current attempt is still waiting for evidence.
+
+For newly finished batches, `last_selected_provider` identifies the last
+route selected when known. Selection alone does not prove receipt. For
+Simple and Research turns with local documents, `document_matches` lists
+verified excerpt counts per consumed lookup. An empty list means no read
+was recorded, zero means no matches, and null means the receipt could not
+be verified. These fields omit filenames, queries and passages. Completing
+Simple means it produced an answer. It does not run any code it generates.
+
+The earliest start is when the task may compete for service. An estimated
+finish covers just the current step. An in-flight attempt may still lack
+confirmation from the model even if a previous request went through.
+Let the host handle normal waits. Look for an explicit pause, expired
+window or reconciliation request before intervening. A completed Simple
+response can contain claims or source code that have yet to be verified.
 
 Managed Queue requests can pin the observed admission count, target and previous input revision. A change from waiting to running alone keeps the same target. Another admission requires review when the count is pinned. Older v2 clients with no `scheduling` field can continue to use zero as a Queue placeholder. The target and previous-exchange checks still apply.
 

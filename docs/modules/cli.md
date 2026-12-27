@@ -22,9 +22,23 @@ agents on one kernel, with distinct workflow IDs and a shared endpoint budget.
 It prints individual outcomes in input order and exits unsuccessfully if any
 invocation fails. Use fresh state for a changed manifest.
 The default managed launcher accepts `--preview`, `--allow-add` and `--add-to`.
-`scheduler-status` reads a consistent journal snapshot. `scheduler-control`
-submits an idempotent control to the owner or persists a supported request
-for the next owner. An existing direct manifest selects its original driver.
+`scheduler-status` reads a consistent journal snapshot. The overview
+distinguishes queue position from service and a confirmed earlier
+submission from an unresolved current step or retry. Pending controls
+appear alongside the current state until the host applies or rejects
+them. The full control list retains request IDs. A Simple step that
+uses a confirmed checkpoint also identifies that continuation. Use the mutually
+exclusive `--input ID` and `--result ID` options for private, single-task
+reads. A single unfinished result starts with the task's status and
+local cutoff times and reports its own attempt totals. A completed result
+retains its original format. Input inspection distinguishes results
+waiting to load from verified receipts for each pinned prerequisite.
+The overview separates the batch cutoff from earlier task and send
+limits. The interval after sends stop
+allows replies to arrive. The ordinary view and `--watch` omit private
+inputs and answers. `scheduler-control` submits an idempotent control
+to the owner or persists a supported request for the next owner.
+An existing direct manifest selects its original driver.
 Managed reconciliation restores the original provider wiring under the
 exclusive lease with process starts disabled. See `docs/modules/scheduler.md`.
 `workspace CONFIG [--port PORT] [--sim-haiku]` serves the general-agent chat workspace from

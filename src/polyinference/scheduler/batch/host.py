@@ -18,13 +18,15 @@ from ... import scheduler_enabled
 from ...builtin_web_search import ALIAS
 from ...chatgpt_search import enrollment_path, install
 from ...contracts import ArtifactRef, DataPolicy, ProcessSpec, ProgramRef, ScheduleContract
-from ...general_agents.os_v1 import _pin_search_launch, validate_v1_input
+from ...general_agents.graphs import SimpleDecisionError
+from ...general_agents.os_v1 import ModelOutputLimit, _pin_search_launch, validate_v1_input
 from ...mcp_contracts import classification_max
 from ...primitives import canonical, digest, now
 from ...runtime.kernel import KernelRuntime
 from ...runtime.mcp_deadline import MCPDeadline
 from ..dispatch import Cancelled, Dispatcher, ManagedIO, WindowClosed, open_managed, prepare_config
 from ..graphs import invoke, managed_program_ref
+from ..observations import document_matches
 from . import inbox
 from .manifest import CHATGPT, MAX_ROWS, resolve, validate
 from .manifest import priority as _priority
@@ -219,7 +221,10 @@ class Batch:
             budget=item.budget.model_dump(exclude_none=True),
             release_at=item.preferences.release_at,
             stop_sending_at=send.cutoff if send else None, expiry_clock=expiry, send_clock=send,
-            on_start=lambda: self._save(key, status="running", last_progress=now().isoformat()))
+            # Commit the granted step and its selected binding together.
+            # The previous poll may still describe a queued candidate.
+            on_start=lambda: self._save(key, status="running", process=self.dispatcher.snapshot(key),
+                                        last_progress=now().isoformat()))
         # A crash can leave an issued request without the service record
         # that normally updates the thread before a cancel or expiry.
         if row.get("claimed_at") and job.sent is False and not self._unsent(key):
@@ -306,9 +311,20 @@ class Batch:
         row = self.rows[key]
         if (self.closed or type(expected_revision) is not int or row["input_revision"] != expected_revision
                 or not MCPDeadline.load(row).remaining() or row["cancelled"] or key in self.tasks
-                or row["status"] not in {"queued", "paused"} or row.get("claimed_at")
-                or any(key in other["depends_on"] for other in self.rows.values())):
+                or row["status"] not in {"queued", "paused"} or row.get("claimed_at")):
             raise OperatorError("Correction not applied. Keep the draft and inspect the accepted revision.")
+        # A dependency still pins the original revision after cancellation.
+        consumers = [other["id"] for other in self.rows.values() if key in other["depends_on"]]
+        if consumers:
+            others = f" and {len(consumers) - 1} more" if len(consumers) > 1 else ""
+            action = ("The original is still paused. You can cancel it." if row["paused"] else
+                      "The original may still run. Pause or cancel it if obsolete.")
+            timing = (" Set release_at again for a scheduled start. Otherwise a replacement can run immediately."
+                      if row.get("release_at") else "")
+            raise OperatorError(
+                f"Correction not applied. Input revision {expected_revision} is already linked to "
+                f"{consumers[0]}{others}. {action} Check scheduler-status STATE --input {key} "
+                f"for all dependent tasks. Use new IDs for replacements.{timing}")
         raw = {**self._input(row), "task": task}
         plan = resolve(self.config, raw, parents=self.plans, **self.options)
         revision = expected_revision + 1
@@ -363,12 +379,22 @@ class Batch:
         saved = {RESULT + key: result} if result is not None else {}
         target = self.rows[key]["target_at"]
         snapshot = self.dispatcher.snapshot(key)
+        evidence = {}
+        node = self.dispatcher.router.nodes.get(snapshot["binding"])
+        if node is not None:
+            evidence["last_selected_provider"] = {"binding": node.name, "model": node.endpoint.model}
+        plan = self.plans[key]
+        if plan.item.design in {"simple", "research"} and plan.item.documents and not plan.search:
+            # Only retain counts. A read-only operator should never have
+            # to open task documents or effect artifacts to explain them.
+            evidence["document_matches"] = list(document_matches(
+                self.runtime, {"id": key, "agent": plan.item.design}))
         self._save(key, saved, status=status, finished_at=now().isoformat(), blocker=None,
                    process=None, sent=snapshot["sent"], eligible_seconds=snapshot["eligible_seconds"],
                    recovery=recovery,
                    last_progress=snapshot["last_progress"], binding=snapshot["binding"],
                    target_missed=bool(status != "cancelled" and target and now() > datetime.fromisoformat(target)),
-                   **({"error": error} if error else {}))
+                   **evidence, **({"error": error} if error else {}))
         self.dispatcher.remove(key)
         self.registered.discard(key)
         if not self.closed:
@@ -404,7 +430,8 @@ class Batch:
             snapshot = self.dispatcher.snapshot(key)
             prior = row.get("process") or {}
             if any(snapshot[k] != prior.get(k) for k in
-                   ("status", "reason", "binding", "priority", "position", "last_progress", "next_event", "sent")):
+                   ("status", "reason", "binding", "provider", "priority", "position", "last_progress",
+                    "next_event", "protected_for", "sent")):
                 status = "cancelling" if snapshot["status"] == "cancelled" else snapshot["status"]
                 return {**row, "status": status, "process": snapshot}
             return
@@ -538,7 +565,7 @@ class Batch:
             if release and release != start and (release > at or row.get("blocker") == "scheduled"):
                 yield release, None
             if start and (start > at or row.get("blocker") == "scheduled"):
-                yield start, row["top_order"]
+                yield start, row["top_order"], self.dispatcher.jobs[key].forecast_request
 
     async def _serve(self):
         while self.registered and not self.closed:
@@ -663,7 +690,11 @@ class Batch:
                     plan.routes and not MCPDeadline.load(row["send_clock"]).remaining()):
                 self._finish(key, "expired", error="Window closed", recovery=hold)
             else:
-                error = "Reconciliation required" if hold or self.runtime.dispatch_blocked() else type(exc).__name__
+                error = ModelOutputLimit.message if isinstance(exc, ModelOutputLimit) else type(exc).__name__
+                if isinstance(exc, SimpleDecisionError):
+                    error = SimpleDecisionError.message
+                if hold or self.runtime.dispatch_blocked():
+                    error = "Reconciliation required"
                 self._finish(key, "failed", error=error, recovery=hold)
         else:
             if self.rows[key]["cancelled"]:
@@ -786,6 +817,7 @@ async def open_managed_batch(config, manifest, *, programs=None, simulated_local
         batch = Batch(runtime, config, rows, plans, entries, programs=programs, simulated_local=simulated_local,
                       pin=pin, search_grants=grants, allow_add=allow_add, controller_factory=controller_factory)
         async with Channel(runtime.records, batch.handle):
+            await batch.dispatcher.router.start_monitor(batch.dispatcher.wake)
             batch.done = asyncio.create_task(batch._pump())
             try:
                 yield batch
@@ -797,5 +829,6 @@ async def open_managed_batch(config, manifest, *, programs=None, simulated_local
                     # Withdraw future grants only. An active effect may still own real resources.
                     batch.dispatcher.update(key, cancelled=True)
                 await asyncio.gather(batch.done, *batch.tasks.values(), return_exceptions=True)
+                await batch.dispatcher.router.stop_monitor()
     finally:
         await runtime.close()

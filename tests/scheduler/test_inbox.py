@@ -4,13 +4,16 @@ import asyncio
 import json
 import stat
 import sys
+from datetime import timedelta
 
 import pytest
 
 from polyinference.config import Endpoint, RuntimeConfig
+from polyinference.primitives import now
 from polyinference.runtime.kernel import KernelRuntime
 from polyinference.runtime.storage import Records
 from polyinference.scheduler.batch import HostProgram, command, inbox, inspect_batch, open_managed_batch
+from polyinference.scheduler.batch.cli import _overview
 from polyinference.scheduler.batch.operator import OperatorError
 
 
@@ -43,6 +46,26 @@ async def paused(config, work):
     assert not calls
 
 
+async def test_offline_pause_is_visible_before_reopening_a_scheduled_batch(config, work):
+    rows, programs, calls = work
+    rows = [dict(rows[0], preferences={"release_at": (now() + timedelta(minutes=2)).isoformat()})]
+    async with open_managed_batch(config, rows, programs=programs):
+        pass
+    root = config.state_path
+    pause = {"id": "first", "action": "pause", "request_id": "private-note"}
+    assert await command(root, pause) == await command(root, pause)
+    snapshot = inspect_batch(root)
+    line, = _overview(snapshot)["overview"]
+    assert "pause requested, awaiting host confirmation" in line
+    assert "continues automatically" not in line and "private-note" not in line
+    assert "pause requested" in inspect_batch(root, "first")["status_line"]
+    assert not snapshot["objectives"][0]["paused"]
+    async with open_managed_batch(config, rows, programs=programs) as batch:
+        assert batch.rows["first"]["paused"] and not calls
+        confirmed, = _overview(batch.status())["overview"]
+        assert "Paused" in confirmed and "awaiting host confirmation" not in confirmed
+
+
 async def test_offline_cli_sequences_requests_rejects_stale_and_applies_before_first_grant(config, work):
     await paused(config, work)
     root = config.state_path
@@ -66,6 +89,10 @@ async def test_offline_cli_sequences_requests_rejects_stale_and_applies_before_f
     await command(root, {"action": "cancel", "id": "second", "request_id": "cancel"})
     report = inspect_batch(root)
     assert [item["sequence"] for item in report["controls"]["pending"]] == [1, 2, 3]
+    first_line, second_line = _overview(report)["overview"]
+    assert "resume, cancel" in first_line and "awaiting host confirmation" in first_line
+    assert "resume to continue" not in first_line and "cli-1" not in first_line
+    assert "cancel requested" in second_line and "awaiting host confirmation" in second_line
     assert all(row["paused"] and row["control_revision"] == 2 for row in report["objectives"])
     assert original["cutoff"] == report["cutoff"]
     with pytest.raises(ValueError, match="managed host"):
@@ -77,6 +104,7 @@ async def test_offline_cli_sequences_requests_rejects_stale_and_applies_before_f
         assert [item["status"] for item in await asyncio.wait_for(batch.wait(), 5)] == ["completed", "cancelled"]
     final = inspect_batch(root)["controls"]
     assert not final["pending"] and calls == ["first"]
+    assert all("awaiting host confirmation" not in line for line in _overview(inspect_batch(root))["overview"])
     decisions = {item["request_id"]: item for item in final["recent"]}
     assert decisions["cli-1"]["disposition"] == decisions["cancel"]["disposition"] == "applied"
     assert decisions["raced"]["disposition"] == "rejected" and "revision" in decisions["raced"]["reason"]
@@ -90,6 +118,7 @@ async def test_restart_after_partial_drain_and_repeated_priority_are_idempotent(
     request = {"action": "set_priority", "id": "first", "priority": "Top", "request_id": "pin"}
     await command(root, request)
     await command(root, {"action": "resume", "id": "second"})
+    assert "priority change to top requested" in _overview(inspect_batch(root))["overview"][0]
     publish = Records.compare_and_publish
 
     def crash(self, expected, writes, immutable=None):

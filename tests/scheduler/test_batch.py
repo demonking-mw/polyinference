@@ -673,6 +673,9 @@ async def test_continue_uses_accepted_revision_and_rejects_stale_drafts(settings
         with pytest.raises(ValueError, match="revision changed"):
             batch.submit(stale)
         batch.submit({**stale, "dependency_revisions": {"parent": 2}})
+        assert inspect_batch(settings.state_path, input_id="parent")["used_by"] == ["child"]
+        with pytest.raises(ValueError, match="revision 2 is already linked to child"):
+            batch.correct("parent", expected_revision=2, task="second edit")
         results = await batch.wait()
         assert [r["answer"] for r in results] == ["edited", "edited"]
     async with open_managed_batch(settings, inputs, allow_add=1, programs=programs) as batch:
@@ -755,6 +758,388 @@ async def test_paused_restart_revision_controls_and_follower_expiry(settings, mo
     assert called == ["a"]
 
 
+async def test_live_controls_do_not_advertise_stale_scheduled_starts(settings):
+    release = (now() + timedelta(minutes=2)).isoformat()
+    rows = [simple("repeat", preferences={"release_at": release})]
+    async with open_managed_batch(settings, rows) as batch:
+        for _ in range(200):
+            if batch.result("repeat").get("blocker") == "scheduled":
+                break
+            await asyncio.sleep(.01)
+        assert batch.result("repeat")["next_event"] == release
+        held = batch.control("repeat", "pause")
+        assert held["status"] == "paused" and held["next_event"] != release
+        assert "earliest start" in held["status_line"] and "resume" in held["status_line"]
+        resumed = batch.control("repeat", "resume")
+        assert not resumed["paused"] and resumed["next_event"] == release
+        receipt = batch.control("repeat", "cancel", request_id="cancel-repeat")
+        assert receipt["disposition"] == "applied"
+        assert receipt["status"] == "cancelling" and receipt["sent"] is False
+        assert receipt.get("next_event") is None and receipt["blocker"] is None
+        assert "waiting until" not in receipt["status_line"] and "Not sent" in receipt["status_line"]
+        assert not receipt["actions"]
+        current, = batch.status()["objectives"]
+        assert current["status"] == "cancelling" and "Not sent" in current["status_line"]
+        done, = await asyncio.wait_for(batch.wait(), 3)
+        assert done["status"] == "cancelled"
+        final, = batch.status()["objectives"]
+        assert final["sent"] is False and "Not sent" in final["status_line"]
+        assert "resume" not in final["status_line"]
+        assert batch.control("repeat", "cancel", request_id="cancel-repeat") == receipt
+
+
+async def test_cancel_during_a_pausing_call_never_confirms_an_early_stop(settings, monkeypatch):
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def generate(client, *_args, **_kwargs):
+        started.set()
+        await asyncio.wait_for(release.wait(), 5)
+        return reply("near")
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    async with open_managed_batch(settings, [simple("active", binding="local")]) as batch:
+        try:
+            await asyncio.wait_for(started.wait(), 3)
+            pause = batch.control("active", "pause")
+            assert pause["status"] == "pausing"
+            receipt = batch.control("active", "cancel")
+            assert receipt["status"] == "cancelling"
+            assert "Not sent" not in receipt["status_line"]
+            row, = batch.status()["objectives"]
+            assert row["inference"]["in_flight"] == 1 and row["status"] == "cancelling"
+            assert "resume" not in row["status_line"] and "Not sent" not in row["status_line"]
+        finally:
+            release.set()
+        await asyncio.wait_for(batch.wait(), 5)
+        final, = batch.status()["objectives"]
+        assert final["status"] == "cancelled" and final["sent"] is True
+        assert "Model submission confirmed" in final["status_line"]
+        assert "resume" not in final["status_line"]
+
+
+async def test_inspect_only_explicit_accepted_task_while_paused(settings):
+    release = (now() + timedelta(minutes=2)).isoformat()
+    rows = [simple("notice", preferences={"release_at": release}, documents={"secret.txt": "private file"})]
+    async with open_managed_batch(settings, rows) as batch:
+        batch.control("notice", "pause")
+        state = settings.state_path
+        assert inspect_batch(state, input_id="notice")["task"] == "private notice"
+        receipt = batch.correct("notice", expected_revision=1, task="Close at 2 instead")
+        assert "input revision 2" in receipt["status_line"]
+        for public in (receipt, inspect_batch(state), inspect_batch(state, "notice")):
+            assert all(s not in json.dumps(public) for s in ("private notice", "Close at 2", "private file"))
+        assert inspect_batch(state, input_id="notice") == {
+            "id": "notice", "input_revision": 2, "control_revision": receipt["control_revision"],
+            "task": "Close at 2 instead"}
+        with pytest.raises(ValueError, match="Unknown invocation"):
+            inspect_batch(state, input_id="missing")
+        with pytest.raises(ValueError):
+            inspect_batch(state, "notice", input_id="notice")
+        batch.correct("notice", expected_revision=2, task="Close at noon")
+        with pytest.raises(ValueError, match="revision changed"):
+            batch.control("notice", "resume", revision=receipt["control_revision"])
+        assert inspect_batch(state, input_id="notice")["input_revision"] == 3
+        assert batch.result("notice")["paused"] is True
+        batch.control("notice", "cancel")
+        await asyncio.wait_for(batch.wait(), 3)
+    # A stale or damaged input must never fall back to the original text.
+    with sqlite3.connect(state / "records.sqlite") as db:
+        db.execute("UPDATE records SET body=? WHERE key=?",
+                   (json.dumps({"task": "forged answer"}), "scheduler/batch/input/notice/3"))
+    with pytest.raises(ValueError, match="Accepted task is unavailable"):
+        inspect_batch(state, input_id="notice")
+
+
+async def test_pinned_edit_explains_what_still_uses_the_unchanged_input(settings, monkeypatch):
+    async def unexpected(*args, **kwargs):
+        pytest.fail("No work should reach a provider")
+
+    monkeypatch.setattr(HTTPInference, "generate", unexpected)
+    release = (now() + timedelta(minutes=5)).isoformat()
+    jobs = [simple("pickup", preferences={"release_at": release}),
+            simple("notice", depends_on=["pickup"]), simple("labels", depends_on=["pickup"]),
+            simple("archive", depends_on=["labels"])]
+    state = settings.state_path
+    async with open_managed_batch(settings, jobs) as batch:
+        request = {"action": "correct", "id": "pickup", "revision": 1, "task": "private recount"}
+        with pytest.raises(ValueError, match="Correction not applied") as failure:
+            await command(state, request)
+        message = str(failure.value)
+        assert "notice" in message and "1 more" in message and "revision 1" in message
+        assert "may still run" in message and "cancel" in message and "--input" in message
+        assert "release_at" in message and "run immediately" in message
+        original = inspect_batch(state, input_id="pickup")
+        assert original["used_by"] == ["notice", "labels"]
+        assert original["task"] == "private pickup" and original["input_revision"] == 1
+        assert "private" not in message and "private" not in json.dumps(batch.status())
+        batch.control("pickup", "pause")
+        with pytest.raises(ValueError, match="still paused"):
+            await command(state, request)
+        batch.control("notice", "cancel")
+        assert inspect_batch(state, input_id="pickup")["used_by"] == ["notice", "labels"]
+        with pytest.raises(ValueError, match="already linked to notice"):
+            await command(state, request)
+        batch.control("pickup", "cancel")
+        await asyncio.wait_for(batch.wait(), 4)
+    assert inspect_batch(state, input_id="pickup")["used_by"] == ["notice", "labels"]
+    failed = inspect_batch(state, "labels")
+    assert "pickup (revision 1, cancelled)" in failed["status_line"]
+    assert "private" not in json.dumps(failed)
+    assert inspect_batch(state, "archive")["status_line"].endswith("labels (revision 1, dependency failed)")
+    with sqlite3.connect(state / "records.sqlite") as db:
+        key = "scheduler/batch/state/notice"
+        for change in ("UPDATE records SET body='broken' WHERE key=?", "DELETE FROM records WHERE key=?"):
+            db.execute(change, (key,))
+            db.commit()
+            damaged = inspect_batch(state, input_id="pickup")
+            assert "dependency_warning" in damaged and "used_by" not in damaged
+
+
+def test_old_start_record_drops_queue_forecast_and_tolerates_missing_prerequisite():
+    from polyinference.scheduler.batch.operator import _linked_states, _status_line, view
+
+    process = {"status": "waiting", "position": 1, "provider": {"selected": False, "binding": "local"},
+               "reason": "physical pool busy", "estimated_finish": (now() + timedelta(minutes=2)).isoformat()}
+    row = {"id": "note", "status": "running", "accepted_at": now().isoformat(), "input_revision": 1,
+           "depends_on": ["plan"], "dependency_revisions": {"plan": 2}, "process": process,
+           "cancelled": False, "paused": False, "inference": {"in_flight": 1}}
+    detail = view(row)
+    assert detail["process"]["status"] == "running"
+    assert detail["process"]["provider"] is None and detail["process"]["position"] is None
+    assert process["status"] == "waiting" and process["position"] == 1
+    for invalid in (None, [], {"id": "plan"}, {"id": "other", "status": "completed", "input_revision": 2}):
+        line = _status_line(detail, _linked_states(detail, lambda _: invalid))
+        assert "Waiting for a result" in line and "plan (revision 2, unconfirmed)" in line
+        assert all(token not in line for token in ("candidate", "position", "estimated", "slots in use"))
+
+
+async def test_start_publishes_selected_provider_and_replaces_the_waiting_projection(settings, monkeypatch):
+    from polyinference.scheduler.batch.host import Batch
+
+    saved, started = Batch._save, []
+
+    def capture(batch, key, *args, **changes):
+        receipt = saved(batch, key, *args, **changes)
+        if changes.get("status") == "running":
+            started.append((key, receipt.get("process")))
+        return receipt
+
+    async def generate(client, *_args, **_kwargs):
+        await asyncio.sleep(0.05)
+        return reply("done")
+
+    monkeypatch.setattr(Batch, "_save", capture)
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    rows = [simple(key, binding="local") for key in ("one", "two")]
+    async with open_managed_batch(settings, rows) as batch:
+        assert all(r["status"] == "completed" for r in await batch.wait())
+    assert {key for key, _ in started} == {"one", "two"}
+    for _, state in started:
+        assert state and state["status"] == "running" and state["position"] is None
+        assert state["provider"]["binding"] == "local" and state["provider"]["selected"]
+
+
+async def test_scheduled_prerequisite_in_overview_changes_without_disclosing_the_answer(settings, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from polyinference.scheduler.batch.cli import _main, _overview
+    from polyinference.scheduler.batch.operator import _display_time
+
+    started, finish = asyncio.Event(), asyncio.Event()
+
+    async def generate(client, *_args, **_kwargs):
+        started.set()
+        await asyncio.wait_for(finish.wait(), 6)
+        return reply("private answer")
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    rows = [simple("screen", binding="local", preferences={
+                "stop_sending_at": (now() + timedelta(minutes=2)).isoformat(),
+                "expires_at": (now() + timedelta(minutes=3)).isoformat()}),
+            simple("summary", depends_on=["screen"], preferences={
+                "release_at": (now() + timedelta(minutes=5)).isoformat()})]
+    async with open_managed_batch(settings, rows) as batch:
+        try:
+            await asyncio.wait_for(started.wait(), 4)
+            before = _overview(batch.status())["overview"][1]
+            assert "earliest start" in before and "Prerequisite screen (revision 1, running)" in before
+            # A single unfinished result must explain the same committed
+            # work as the overview, including an active model handoff.
+            live, waiting = batch.status()["objectives"]
+            await _main(SimpleNamespace(command="scheduler-status", state_directory=settings.state_path,
+                                        input=None, result="screen", watch=False))
+            focused = json.loads(capsys.readouterr().out)
+            assert list(focused)[:2] == ["status_line", "timing"]
+            assert _display_time(live["cutoff"]) in focused["timing"]
+            assert _display_time(live["stop_sending_at"]) in focused["timing"]
+            assert "in-flight replies" in focused["timing"]
+            assert "in-flight replies" not in batch.result("summary")["timing"]
+            # Estimates may turn into overruns between two independent reads.
+            assert "No need to resend" in live["status_line"] and "No need to resend" in focused["status_line"]
+            assert focused["inference"] == live["inference"]
+            assert focused["inference"]["in_flight"] == 1
+            assert focused["sent"] == live["sent"]
+            assert "private" not in json.dumps(focused)
+            assert batch.result("summary")["status_line"] == waiting["status_line"]
+            assert "Only named results carry over" in _overview(batch.status())["inspect"]
+            inputs = inspect_batch(settings.state_path, input_id="summary")
+            assert inputs["prerequisites"] == [
+                {"id": "screen", "input_revision": 1, "result_receipt": "not recorded"}]
+            assert "Waiting to load" in inputs["dependency_status"]
+            assert "screen (revision 1, running)" in inputs["dependency_status"]
+            finish.set()
+            async with asyncio.timeout(5):
+                while batch.result("screen")["status"] != "completed":
+                    await asyncio.sleep(0.02)
+            after = _overview(batch.status())["overview"][1]
+            assert "earliest start" in after and "Prerequisite screen (revision 1, completed)" in after
+            waiting = batch.result("summary")
+            assert waiting["status_line"] == batch.status()["objectives"][1]["status_line"]
+            assert "private answer" not in json.dumps(waiting)
+            assert "inference" not in waiting
+            assert "status_line" not in batch.result("screen")
+            assert "timing" not in batch.result("screen")
+            assert "private" not in before + after
+            assert "waiting for screen" not in after
+            ready = inspect_batch(settings.state_path, input_id="summary")
+            assert "Waiting to load" in ready["dependency_status"]
+            assert "screen (revision 1, completed)" in ready["dependency_status"]
+            assert "private answer" not in json.dumps(ready)
+        finally:
+            finish.set()
+            batch.control("summary", "cancel")
+            await asyncio.wait_for(batch.wait(), 6)
+
+
+async def test_input_inspection_can_confirm_only_the_named_result_was_loaded(settings, monkeypatch):
+    async def generate(client, *_args, **_kwargs):
+        return reply("private answer")
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    rows = [simple("screen", binding="local", documents={"private.txt": "private file"}),
+            simple("chairs", binding="local"), simple("summary", depends_on=["screen"], binding="local")]
+    async with open_managed_batch(settings, rows) as batch:
+        await asyncio.wait_for(batch.wait(), 9)
+    value = inspect_batch(settings.state_path, input_id="summary")
+    assert value["prerequisites"] == [{"id": "screen", "input_revision": 1, "result_receipt": "loaded"}]
+    assert "dependency_status" not in value
+    assert all(s not in json.dumps(value) for s in ("private answer", "private file", "chairs", "private.txt"))
+    assert "prerequisites" not in inspect_batch(settings.state_path, input_id="chairs")
+    # Do not certify receipt if the recorded list or a pinned digest is inconsistent.
+    with sqlite3.connect(settings.state_path / "records.sqlite") as db:
+        key = "scheduler/batch/dependencies/summary"
+        saved = json.loads(db.execute("SELECT body FROM records WHERE key=?", (key,)).fetchone()[0])
+        for damaged in ([*saved], {**saved, "chairs": saved["screen"]},
+                        {"screen": {**saved["screen"], "output": "mismatch"}}):
+            db.execute("UPDATE records SET body=? WHERE key=?", (json.dumps(damaged), key))
+            db.commit()
+            source, = inspect_batch(settings.state_path, input_id="summary")["prerequisites"]
+            assert source["result_receipt"] == "unconfirmed"
+        db.execute("UPDATE records SET body=? WHERE key=?", (json.dumps(saved), key))
+        for path, damaged in (("state", ["broken"]), ("result", "unreadable"),
+                              ("result", {"artifact": "missing"})):
+            record = f"scheduler/batch/{path}/screen"
+            original, = db.execute("SELECT body FROM records WHERE key=?", (record,)).fetchone()
+            db.execute("UPDATE records SET body=? WHERE key=?", (json.dumps(damaged), record))
+            db.commit()
+            inspected = inspect_batch(settings.state_path, input_id="summary")
+            source, = inspected["prerequisites"]
+            assert source["result_receipt"] == "unconfirmed"
+            if path == "state":
+                assert "dependency_status" not in inspected
+                assert "dependency_warning" in inspected and "used_by" not in inspected
+                with pytest.raises(ValueError, match="Unknown invocation"):
+                    inspect_batch(settings.state_path, input_id="screen")
+            db.execute("UPDATE records SET body=? WHERE key=?", (original, record))
+
+
+def test_focused_status_shows_soft_target_and_prerequisite_start_in_local_time(monkeypatch):
+    from polyinference.scheduler.batch import operator
+
+    at = now()
+    monkeypatch.setattr(operator, "now", lambda: at)
+    start = (at + timedelta(minutes=2)).isoformat()
+    target = (at + timedelta(minutes=5)).isoformat()
+    end = (at + timedelta(minutes=9)).isoformat()
+    item = {"status": "queued", "blocker": "dependency", "target_at": target, "cutoff": end,
+            "depends_on": ["unloading"], "dependency_revisions": {"unloading": 1}}
+    parent = {"input_revision": 1, "status": "queued", "release_at": start}
+    peers = {"unloading": parent}
+    line = operator._status_line(item, peers)
+    assert "unloading (revision 1, queued)" in line
+    assert "earliest start " + operator._display_time(start) in line
+    assert "Soft target " + operator._display_time(target) in line
+    assert "Soft target" not in operator._status_line(dict(item, target_at=end), peers)
+    parent["input_revision"] = 2
+    assert "earliest start" not in operator._status_line(item, peers)
+    parent["input_revision"] = 1
+    for unreadable in ("not recorded", "2027-01-01T10:00:00", {"stamp": 1}):
+        parent["release_at"] = unreadable
+        assert "earliest start" not in operator._status_line(item, peers)
+    parent["release_at"] = start
+    monkeypatch.setattr(operator, "now", lambda: at + timedelta(minutes=6))
+    line = operator._status_line(item, peers)
+    assert "earliest start" not in line and "target passed" in line
+    assert "target passed" not in operator._status_line(dict(item, status="cancelled"), peers)
+    assert "Soft target" not in operator._status_line(dict(item, target_at=None), peers)
+
+
+def test_overview_separates_batch_deadline_from_per_task_send_and_completion_limits():
+    from polyinference.scheduler.batch.cli import _overview
+    from polyinference.scheduler.batch.operator import _display_time
+
+    end = now() + timedelta(hours=1)
+    finish = (end - timedelta(minutes=15)).isoformat()
+    send = (end - timedelta(minutes=20)).isoformat()
+    row = {"id": "gate", "status": "queued", "stop_sending_at": send, "cutoff": finish}
+    snapshot = {"cutoff": end.isoformat(), "objectives": [row, {"status": "rejected"}]}
+    note = _overview(snapshot)["timing"]
+    assert "Batch cutoff" in note and _display_time(end.isoformat()) in note
+    assert "Task cutoff" in note and _display_time(finish) in note
+    assert "New model requests stop at" in note and _display_time(send) in note
+    assert "in-flight replies" in note
+    snapshot["objectives"].append({"status": "queued", "cutoff": send, "stop_sending_at": send})
+    assert "different cutoffs" in _overview(snapshot)["timing"]
+    assert "in-flight replies" in _overview(snapshot)["timing"]
+    assert "timing" not in snapshot
+    row["stop_sending_at"] = finish
+    assert "in-flight replies" not in _overview(snapshot)["timing"]
+
+
+def test_checkpoint_status_requires_matched_parent_and_process():
+    from types import SimpleNamespace
+
+    from polyinference.scheduler.batch.operator import _continued_step
+
+    graph = "general-agents/invocations/a/graph/"
+    attempt = SimpleNamespace(objective_id="a", process_id="ga-a.simple-general-decide-1")
+    intent = {"pid": attempt.process_id, "parent": "c1"}
+    receipt = {"checkpoint": "c1", "outcome": {"step": "decide-0"}}
+    records = {graph + "intent/decide-1": (1, intent), graph + "consumed/decide-0": (1, receipt)}
+    assert _continued_step(records, attempt)
+    for key, value in (("parent", "c2"), ("pid", "other")):
+        assert not _continued_step({**records, graph + "intent/decide-1": (1, {**intent, key: value})}, attempt)
+    for bad in (None, "missing", [], {**receipt, "outcome": {"step": "lookup-0"}}):
+        assert not _continued_step({**records, graph + "consumed/decide-0": (1, bad)}, attempt)
+
+
+def test_cli_overview_includes_scheduled_and_rejected_rows_without_result_content():
+    from polyinference.scheduler.batch.cli import _overview
+
+    report = {"objectives": [
+        {"id": "first", "status": "scheduled", "status_line": "waiting until 09:30 EST", "priority": "mid"},
+        {"index": 1, "status": "rejected", "error": "invalid id"},
+        {"id": "rush", "status": "running", "priority": "top", "status_line": "Model request · local"},
+        {"id": "first", "status": "rejected", "error": "changed repeat"},
+        {"id": "old", "status": "cancelled", "answer": "private"},
+    ]}
+    assert _overview(report)["overview"] == [
+        "first [mid] waiting until 09:30 EST", "Row 2 rejected", "rush [top] Model request · local",
+        "first rejected", "old cancelled",
+    ]
+    assert "overview" not in report
+
+
 def test_cli_preview_status_and_direct_fallback(tmp_path, settings, monkeypatch, capsys):
     config, manifest = tmp_path / "config.json", tmp_path / "rows.json"
     config.write_text(settings.model_dump_json())
@@ -780,6 +1165,17 @@ def test_cli_preview_status_and_direct_fallback(tmp_path, settings, monkeypatch,
     result = invoke("run-agents", config, manifest)
     assert result[0]["answer"] == "near"
     assert invoke("scheduler-status", settings.state_path, "--result", "one") == result[0]
+    assert invoke("scheduler-status", settings.state_path, "--input", "one") == {
+        "id": "one", "input_revision": 1, "control_revision": 1, "task": "private one"}
+    for flags in ((), ("--watch",)):
+        report = invoke("scheduler-status", settings.state_path, *flags)
+        assert "--input ID" in report["inspect"] and "--result ID" in report["inspect"]
+        assert "private one" not in json.dumps(report)
+        assert next(iter(report)) == "overview"
+        row = report["objectives"][0]
+        assert report["overview"] == [f"one [{row['priority']}] {row['status_line']}"]
+        assert "private" not in json.dumps(report["overview"])
+        assert report["objectives"] == inspect_batch(settings.state_path)["objectives"]
     assert inspect_batch(settings.state_path)["finished"]
     monkeypatch.setenv("POLYINFERENCE_SCHEDULER", "off")
     with pytest.raises(SystemExit):

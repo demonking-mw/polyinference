@@ -11,7 +11,7 @@ from pathlib import Path
 from ..routing import load_config
 from .host import config_pin, launch_pin, open_managed_batch, preview_managed_batch
 from .manifest import MAX_ROW_BYTES, MAX_ROWS, parse_manifest
-from .operator import command, inspect_batch
+from .operator import TERMINAL, _display_time, _task_limits, command, inspect_batch
 
 
 def legacy_batch(args):
@@ -79,8 +79,41 @@ async def reconcile(config, operation_id, evidence=None):
         await runtime.close()
 
 
-def emit(value):
-    print(json.dumps(value, indent=2), flush=True)
+def emit(value, *, readable=False):
+    utf8 = (getattr(sys.stdout, "encoding", None) or "").lower() in {"utf-8", "utf8"}
+    print(json.dumps(value, indent=2, ensure_ascii=not (readable and utf8)), flush=True)
+
+
+def _overview(report):
+    """Put the operator's summary first without changing the underlying snapshot."""
+    lines = []
+    for index, row in enumerate(report["objectives"], start=1):
+        label = row.get("id", f"Row {index}")
+        if "priority" in row:
+            label += f" [{row['priority']}]"
+        lines.append(f"{label} {row.get('status_line', row['status'])}")
+    hint = ("Use --input ID to check the accepted task or --result ID to read a finished answer "
+            "while other tasks are still running. Both can show private text.")
+    if any(row.get("depends_on") for row in report["objectives"]):
+        hint += (" Only named results carry over from prerequisite tasks. Their files stay separate. "
+                 "Use --input ID to check which results the scheduler loaded.")
+    overview = {"overview": lines}
+    # An operator may set a tighter clock for any invocation. The batch
+    # clock cannot extend those limits. Omit rejected manifest rows.
+    if cutoff := report.get("cutoff"):
+        limits = {(row["cutoff"], row.get("stop_sending_at")) for row in report["objectives"]
+                  if row.get("cutoff")}
+        if limits and limits != {(cutoff, cutoff)}:
+            labels = ["Batch cutoff " + _display_time(cutoff)]
+            if len(limits) == 1:
+                finish, send = next(iter(limits))
+                labels.append(_task_limits(finish, send))
+            else:
+                labels.append("Tasks have different cutoffs. Check each cutoff and stop_sending_at below.")
+                if any(send and send != finish for finish, send in limits):
+                    labels.append("After sends stop, in-flight replies can still arrive before the task cutoff")
+            overview["timing"] = " · ".join(labels)
+    return {**overview, "inspect": hint, **report}
 
 
 async def _run(config, rows, args):
@@ -117,8 +150,11 @@ async def _run(config, rows, args):
 async def _main(args):
     if args.command == "scheduler-status":
         while True:
-            report = inspect_batch(args.state_directory, args.result)
-            emit(report)
+            report = inspect_batch(args.state_directory, args.result, input_id=args.input)
+            if args.result is None and args.input is None:
+                emit(_overview(report), readable=True)
+            else:
+                emit(report, readable=args.result is not None and report.get("status") not in TERMINAL)
             if not args.watch or report["finished"]:
                 return
             await asyncio.sleep(1)
