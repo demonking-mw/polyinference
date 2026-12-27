@@ -39,6 +39,23 @@ CompletedBudgetExceeded, not output adaptation; cloud per-call token caps are pr
   capacity. Every unfinished attempt still passes the ordinary send guards.
 - Grammar repair/task decomposition remain caller policy. Generic smaller-output
   feedback limits visible response bytes while preserving the caller's declared protocol (FIX-0085).
+- For a confirmed cutoff, the first suggested byte target is the smallest of
+  `smaller_response_bytes`, `max_output_bytes` and one byte per token of any
+  known attempt limit. Later targets shrink by `response_shrink_divisor`.
+  This heuristic changes only the instruction. Every actual cap still applies.
+  When the caller's protocol allows parts, the instruction asks for a single
+  short part and gives a line target as well as a byte target. It assumes
+  about 48 bytes per line and asks for at least one line. These are sizing
+  hints for the model. The runtime never splits an incomplete reply itself.
+  Feedback contains generic instructions and numeric limits only. Its public
+  label keeps a public request usable. All original data labels and required
+  parts survive, even if the caller already used the feedback part ID.
+- In default managed execution a confirmed failed model query offers the
+  scheduler a checkpoint before a retry. The OS can release the worker
+  while the retry waits for its timer or other eligible work. It still
+  enforces the original timer, time limit and cancellation on return.
+  A second debit is required at transport. Unknown effects, active calls
+  and native sessions keep their existing settlement requirements.
 
 ## Verification and related reading
 

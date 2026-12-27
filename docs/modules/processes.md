@@ -28,6 +28,18 @@ owning driver directly awaits that operation. The broker retains its pool
 permit. Reacquiring a worker advances the residency generation while keeping
 the process owner and grant. Reattachment precedes application delivery.
 Direct waits, writes, detached tasks and protected work retain their worker.
+
+During an automatic retry the OS can change a managed process from
+`resident` to `awaiting_retry` once its earlier model attempt has a
+confirmed stop and a known failure. The original driver must be waiting
+for that exact retry chain. The OS refuses the handoff if the process
+still owns a permit, reservation, broker hold or unresolved operation.
+This transition releases only the worker. The binding, deadline, retry
+intent and earlier charges remain. No fresh operation may start from the
+waiting state. A live continuation must reacquire the worker using the
+same process generation and failed receipt. A new owner after a crash
+checks the retained evidence before readmission.
+
 On restart `release_orphan` can return a dead coordinator’s worker when
 no live driver, control, permit, reservation or uncertain effect owns it.
 A single prepared action may retain its pending intent without holding a

@@ -23,6 +23,7 @@ from polyinference.contracts import (
 )
 from polyinference.primitives import digest, now, operation_fingerprint
 from polyinference.runtime.codex import NativeJobStopped
+from polyinference.runtime.context import context_with_parts
 from polyinference.runtime.inference import HTTPInference
 from polyinference.runtime.kernel import KernelRuntime, UncertainEffect
 
@@ -195,6 +196,71 @@ async def test_unusable_response_facts_survive_and_thinking_is_not_exported(tmp_
         await rt.close()
 
 
+@pytest.mark.parametrize("protocol", ["gemini", "chat", "responses"])
+async def test_mixed_text_and_native_function_request_is_not_an_answer(tmp_path, protocol):
+    rt, request = await setup(tmp_path, protocol=protocol)
+    calls = []
+
+    async def handler(_):
+        calls.append(1)
+        value = body(protocol, "partial" if len(calls) == 1 else "recovered")
+        if len(calls) == 1:
+            call = {"name": "unused", "arguments": "private arguments"}
+            if protocol == "gemini":
+                value["candidates"][0]["content"]["parts"].append({"functionCall": call})
+            elif protocol == "chat":
+                value["choices"][0]["message"]["function_call"] = call
+            else:
+                value["output"].append({"type": "function_call", **call})
+        return httpx.Response(200, json=value)
+
+    await install(rt, request, handler)
+    try:
+        result = await rt.execute(request)
+        assert result.state == "succeeded" and len(calls) == 2
+        assert json.loads(rt.artifacts.read(result.output_refs[0]))["text"] == "recovered"
+        failed = rt.records.get("effect/summary")[1]["result"]
+        assert "private arguments" not in json.dumps(failed)
+        assert failed["extensions"]["polyinference/model-output-error"]["reason"] == "unexpected_content"
+        assert not any(r["request"]["payload"]["kind"] == "capability_call" for _, _, r in rt.records.scan("effect/"))
+    finally:
+        await rt.close()
+
+
+@pytest.mark.parametrize("protocol", ["chat", "responses"])
+@pytest.mark.parametrize("code", ["insufficient_quota", "billing_hard_limit_reached", "server_error"])
+async def test_buffered_provider_error_cannot_be_accepted_as_mixed_success(tmp_path, protocol, code):
+    rt, request = await setup(tmp_path, protocol=protocol, model_call_retries=1)
+    calls = []
+
+    async def handler(_):
+        calls.append(1)
+        value = body(protocol, "discard me" if len(calls) == 1 else "ready")
+        if len(calls) == 1:
+            value["error"] = {"code": code, "type": "rate_limit_error" if code != "server_error" else "api_error"}
+            if protocol == "responses":
+                value["status"] = "failed"
+        else:
+            value["error"] = None
+        return httpx.Response(200, json=value)
+
+    await install(rt, request, handler)
+    try:
+        result = await rt.execute(request)
+        if code == "server_error":
+            assert result.state == "succeeded" and len(calls) == 2
+            assert json.loads(rt.artifacts.read(result.output_refs[0]))["text"] == "ready"
+        else:
+            assert result.state == "failed" and len(calls) == 1
+            assert not result.error.retryable_after_reconciliation and not rt.records.scan("model-retry/")
+        failed = rt.records.get("effect/summary")[1]["result"]
+        assert failed["usage"][0]["value"] == 11
+        evidence = json.loads(rt.artifacts.read(ArtifactRef.model_validate(failed["output_refs"][0])))
+        assert evidence["text"] == "" and "discard me" not in json.dumps(evidence)
+    finally:
+        await rt.close()
+
+
 async def test_exhaustion_and_restart_replay_never_resubmit(tmp_path):
     rt, request = await setup(tmp_path)
     config = rt.config
@@ -217,6 +283,74 @@ async def test_exhaustion_and_restart_replay_never_resubmit(tmp_path):
     try:
         assert await rt.execute(request) == result
         assert calls == 2 and len(rt.records.scan("model-retry/")) == 1
+    finally:
+        await rt.close()
+
+
+@pytest.mark.parametrize("protocol,fault", [
+    ("chat", "refusal"), ("responses", "refusal"), ("anthropic", "refusal"), ("gemini", "refusal"),
+    ("gemini", "prompt"), ("responses", "content_filter"),
+    ("chat", "insufficient_quota"), ("chat", "billing_hard_limit_reached"),
+])
+async def test_structured_refusals_and_exhausted_quota_are_terminal(tmp_path, protocol, fault):
+    rt, request = await setup(tmp_path, protocol=protocol)
+    calls = []
+
+    async def handler(_):
+        calls.append(1)
+        if fault in {"insufficient_quota", "billing_hard_limit_reached"}:
+            return httpx.Response(429, json={"error": {"code": fault, "type": "rate_limit_error"}})
+        data = body(protocol, "not an answer")
+        if fault == "content_filter":
+            data.update(status="incomplete", incomplete_details={"reason": fault})
+        elif fault == "prompt":
+            data.update(candidates=[], promptFeedback={"blockReason": "SAFETY"})
+        elif protocol == "chat":
+            data["choices"][0]["message"]["refusal"] = "declined"
+        elif protocol == "responses":
+            data["output"][0]["content"].append({"type": "refusal", "refusal": "declined"})
+        elif protocol == "anthropic":
+            data["stop_reason"] = "refusal"
+        else:
+            data["candidates"][0]["finishReason"] = "SAFETY"
+        return httpx.Response(200, json=data)
+
+    await install(rt, request, handler)
+    try:
+        result = await rt.execute(request)
+        assert result.state == "failed" and not result.error.retryable_after_reconciliation
+        assert "polyinference/model-unavailable" not in result.extensions
+        assert result == await rt.execute(request)
+        assert len(calls) == 1 and not rt.records.scan("model-retry/")
+    finally:
+        await rt.close()
+
+
+async def test_small_cap_sets_smaller_targets_without_relaxing_the_wire_limit(tmp_path):
+    rt, request = await setup(tmp_path, local_token_limits={"input_tokens": 24000, "output_tokens": 128})
+    # The application's required context can already use the usual recovery part ID.
+    pin = request.payload.context.parts[0].model_copy(update={"part_id": "output-limit-feedback"})
+    context = context_with_parts(request.payload.context, [pin])
+    request = request.model_copy(update={"payload": request.payload.model_copy(update={"context": context})})
+    request = request.model_copy(update={"intent_digest": operation_fingerprint(request)})
+    calls = []
+
+    async def handler(wire):
+        calls.append(json.loads(wire.content))
+        data = body("anthropic", "text")
+        if len(calls) < 3:
+            data["stop_reason"] = "max_tokens"
+        return httpx.Response(200, json=data)
+
+    await install(rt, request, handler)
+    try:
+        assert (await rt.execute(request)).state == "succeeded"
+        assert [call["max_tokens"] for call in calls] == [128] * 3
+        assert all(call["messages"][0]["content"] == "Summarize facts" for call in calls)
+        assert "below 128 UTF-8 bytes" in calls[1]["messages"][-1]["content"]
+        assert "below 64 UTF-8 bytes" in calls[2]["messages"][-1]["content"]
+        assert "at most 2 lines" in calls[1]["messages"][-1]["content"]
+        assert "at most 1 line" in calls[2]["messages"][-1]["content"]
     finally:
         await rt.close()
 

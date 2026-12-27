@@ -48,6 +48,11 @@ Warnings are stored under runtime/warning/cloud-agent-timeout/ and sent to Pytho
 logging; they do not change effect/process status or authorize replacement.
 Completion receipts store artifact references, not duplicate response bodies. Unknown work keeps reservations; strict effects block dispatch, while explicitly isolated query-only computation is separately accounted for;
 unsupported recovery is a bounded failure, never an inferred remote stop.
+On a completed query, Resume rechecks reported output tokens against
+the original allowance and UTF-8 bytes against the operation limit. It
+performs these checks even if a saved response bypasses the provider
+adapter. An over-limit result settles as failed and releases the physical
+reservation. The original usage and failure stay available for audit.
 The native finalizer verifies provider disposition, input integrity and brokered
 callbacks before recording a completion receipt. A verified stop with an
 unauthorized write confined to an operation-owned directory produces

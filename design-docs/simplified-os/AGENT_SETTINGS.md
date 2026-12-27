@@ -190,6 +190,7 @@ Linux sandbox. Neither backend grants additional source paths.
 | inference_location | null | Explicit local/cloud physical location. Otherwise localhost chat/Responses is inferred local; other cases cloud. |
 | supports_temperature | true | Reject an explicit sampling request when false; supported requests forward the requested temperature. |
 | reasoning_effort | medium | Native turn effort: none/minimal/low/medium/high/xhigh/max/ultra. The explicit turn value takes precedence over a startup command default. |
+| reasoning_budget_tokens | null | Optional positive integer for a compatible local chat endpoint. The request sends the smaller of this value and half the selected output allowance, with a minimum of one. Omitted when unset or when no output limit is available. This hint cannot enlarge the reply limit. |
 | retry_model | null | Optional caller-selected alternate on this provider/protocol. Fields: model (required), reasoning_effort (medium), fallback_calls (7; 1–32). Distinct primary required; codex_proxy unsupported. Explicit null survives serialization. |
 | input_token_count_path | null | Opt-in same-provider relative counting route, e.g. /chat/completions/input_tokens or /messages/count_tokens. Receives the prepared raw request body and must return integer input_tokens. Native hidden context is unsupported; failure uses a labeled conservative bound. |
 | timeout_seconds | 180 | HTTP/native job timeout or cloud-agent warning threshold (see cloud_agent_timeout_interrupt), at most 1800 seconds and bounded by original deadline. Raw lifecycle mode uses its shared total instead. |
@@ -338,6 +339,12 @@ under the caller's declared protocol, without imposing JSON (FIX-0085).
 Disable output_recoveries when that assistance is unsuitable; incomplete-output
 rejection still applies. Output-retry records expose lineage; an exhausted cutoff
 exposes polyinference/incomplete-generation.
+
+In a managed process the default scheduler can let other work run during
+backoff or before a fresh attempt. The OS must have confirmed the failure
+and stopped the earlier operation. A retry still needs the same binding,
+time window and grants, an available worker and a new physical charge.
+An in-flight or uncertain operation cannot yield its reserved capacity.
 
 Missing completion metadata/unusable responses cannot become success; eligible
 known-ended response failures use separate bounded response/transport retry.

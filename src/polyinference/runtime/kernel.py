@@ -648,6 +648,9 @@ class KernelRuntime(ExecutionProgress, ProcessLifecycle, InferenceRetries):
             raise ValueError("Unknown process principal")
         if self.records.get("process-parked/" + request.scope.process_id):
             raise ValueError("Parked process cannot start new effects")
+        residency = self.records.get("process-residency/" + request.scope.process_id)
+        if residency and residency[1]["state"] == "awaiting_retry":
+            raise ValueError("Process must regain a worker before retrying")
         if process[1]["state"] in {"completed", "cancelled", "failed", "paused"}:
             raise ValueError("Process is stopped; an explicit recovery or new process is required")
         control = self.records.get("process-control/" + request.scope.process_id)

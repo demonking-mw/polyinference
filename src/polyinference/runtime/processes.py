@@ -92,6 +92,7 @@ class Processes:
         self.on_cancel = None
         self.start_guard = None
         self.read_waiter = None
+        self.retry_waiter = False
         self._continuations = {}
         self._admitted_here = set()
 
@@ -148,7 +149,8 @@ class Processes:
                     if inherited:
                         cutoff = min(cutoff, datetime.fromisoformat(inherited[1]["deadline"]).timestamp())
                     remaining = cutoff - now().timestamp()
-                    call = self._invoke(process_id, factory) if self.read_waiter else factory()
+                    track = self.read_waiter or self.retry_waiter
+                    call = self._invoke(process_id, factory) if track else factory()
                     result = await asyncio.wait_for(call, max(0, remaining))
                 else:
                     result = await factory()
@@ -223,6 +225,56 @@ class Processes:
     def owns_worker(self, process_id):
         return self._continuations.get(process_id) is asyncio.current_task()
 
+    def handover_retry(self, request, result, owner):
+        """Release the sole blocked driver's residency between settled model attempts."""
+        pid = request.scope.process_id
+        if (not self.retry_waiter or owner is None or self._continuations.get(pid) is not owner
+                or owner.done() or owner is asyncio.current_task() or request.causal_parent_ref
+                or result.state != "failed" or result.execution_termination != "confirmed_stopped"
+                or result.effects != "known"
+                or request.conflict_keys or request.resources or request.payload.kind != "model_query"):
+            return False
+        with self.records.transaction():
+            def read(key):
+                return (self.records.get(key) or (0, {}))[1]
+
+            key = "process-residency/" + pid
+            prior = self.records.get(key)
+            process = read("process/" + pid)
+            status = read("process-status/" + pid)
+            spec = read(process["spec_ref"])
+            effect = read("effect/" + result.operation_id)
+            if (not prior or prior[1]["state"] != "resident" or process["state"] != "running"
+                    or process["management"] or process["owner_generation"] != request.owner_generation
+                    or status["owner_generation"] != request.owner_generation or status["state"] != "ready"
+                    or status.get("cleanup_state") == "uncertain" or status.get("cancellation_requested")
+                    or status["pending_operations"] or status["permit_refs"] or status["reservation_refs"]
+                    or spec["parent_process_id"] or spec["workspace_id"] or spec["schedule"]["conflict_keys"]
+                    or spec["resume_strategy"] == "native_session" or read("process-parked/" + pid)
+                    or read("process-control/" + pid).get("cancel_requested")
+                    or not settled(effect) or effect["request"]["scope"]["process_id"] != pid
+                    or effect["request"]["owner_generation"] != request.owner_generation
+                    or effect["request"]["payload"]["kind"] != "model_query"
+                    or effect["result"] != result.model_dump(mode="json")
+                    or pending_mcp_controls(self.records, pid)
+                    or any(row.get("process_id") == pid for _, _, row in self.records.scan("permit/"))
+                    or any(row.get("process_id") == pid and row.get("state") in {"waiting", "held"}
+                           for _, _, row in self.records.scan("reservation/"))
+                    or any(row["request"]["scope"].get("process_id") == pid and not settled(row)
+                           for _, _, row in self.records.scan("effect/"))
+                    or any(read(hold).get("process_id") == pid
+                           for _, _, pool in self.records.scan("mcp/pool/") for hold in pool["holds"])):
+                return False
+            self.records.compare_and_publish({key: prior[0]}, {key: {
+                **prior[1], "state": "awaiting_retry", "operation_id": result.operation_id,
+                "owner_generation": request.owner_generation}})
+        return True
+
+    def reattach_retry(self, pid, operation_id, owner):
+        if owner is None or self._continuations.get(pid) is not owner or owner.done():
+            raise ValueError("Retry continuation no longer owns this process")
+        self._admit(pid, retry_operation=operation_id)
+
     def handover_read(self, request, task):
         """Relinquish one resident worker only while its sole read is with the broker."""
         pid, op = request.scope.process_id, request.operation_id
@@ -281,7 +333,7 @@ class Processes:
             raise ValueError("Only the waiting continuation may reattach")
         self._admit(process_id, read_operation=operation_id)
 
-    def _admit(self, process_id, *, read_operation=None):
+    def _admit(self, process_id, *, read_operation=None, retry_operation=None):
         process = self.records.get("process/" + process_id)
         if not process:
             raise ValueError("Unknown process")
@@ -289,6 +341,18 @@ class Processes:
             return
         key = "process-residency/" + process_id
         prior = self.records.get(key)
+        if prior and prior[1]["state"] == "awaiting_retry":
+            op = prior[1]["operation_id"]
+            receipt = (self.records.get("effect/" + op) or (0, {}))[1]
+            if (prior[1]["owner_generation"] != process[1]["owner_generation"]
+                    or not settled(receipt) or receipt["request"]["scope"]["process_id"] != process_id
+                    or receipt["request"]["owner_generation"] != prior[1]["owner_generation"]
+                    or receipt["result"]["state"] != "failed"
+                    or (retry_operation is not None and retry_operation != op)
+                    or (retry_operation is None and process_id in self._continuations)):
+                raise ValueError("Waiting retry owner changed")
+        elif retry_operation is not None:
+            raise ValueError("No matching retry wait")
         if prior and prior[1]["state"] == "awaiting_mcp":
             op = prior[1]["operation_id"]
             if (prior[1]["owner_generation"] != process[1]["owner_generation"]

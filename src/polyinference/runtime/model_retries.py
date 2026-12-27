@@ -14,6 +14,7 @@ class ModelRetries:
     def __init__(self, runtime):
         self.runtime = runtime
         self.tasks = {}
+        self.checkpoint = None
 
     def policy(self, request):
         value = request.extensions.get("runtime/inference-policy")
@@ -54,13 +55,24 @@ class ModelRetries:
             return result
         key = request.operation_id
         if key not in self.tasks:
-            self.tasks[key] = asyncio.create_task(self._resolve(request, result))
+            owner = asyncio.current_task() if self.checkpoint else None
+            self.tasks[key] = asyncio.create_task(self._resolve(request, result, owner))
         task = self.tasks[key]
         try:
             return await asyncio.shield(task)
         finally:
-            if task.done():
+            if task.done() and self.tasks.get(key) is task:
                 self.tasks.pop(key, None)
+
+    async def _checkpoint(self, request, result, owner, not_before=None):
+        """Offer only a settled, failed attempt to the owning process coordinator."""
+        if (not self.checkpoint or not isinstance(request.payload, ModelQuery)
+                or result.state != "failed" or result.effects != "known"
+                or result.execution_termination != "confirmed_stopped"):
+            return
+        root = self.root(request)
+        if self.tasks.get(root) is asyncio.current_task():
+            await self.checkpoint(request, result, owner, not_before)
 
     def authorize(self, request):
         retry = request.extensions["runtime/model-retry"]
@@ -74,7 +86,7 @@ class ModelRetries:
         if not issued or canonical(issued[1]) != canonical(request):
             raise ValueError("Output recovery requires its durable OS-issued intent")
 
-    async def _resolve(self, original, result):
+    async def _resolve(self, original, result, owner):
         rt = self.runtime
         outcome = rt.records.get("output-retry-outcome/" + original.operation_id)
         if outcome:
@@ -86,7 +98,7 @@ class ModelRetries:
                     return effective
         if original.extensions.get("runtime/context-compaction"):
             return result
-        result = await self._run(original, result)
+        result = await self._run(original, result, owner)
         for index in range(min(rt.config.inference_safety.output_recoveries, rt.config.max_model_recoveries)):
             if not result.extensions.get("polyinference/incomplete-generation"):
                 break
@@ -114,18 +126,32 @@ class ModelRetries:
                         or retained and retained[1]["request"] != saved[1]):
                     raise ValueError("Output recovery intent or receipt does not match its original chain")
             else:
-                target = max(1, min(rt.config.inference_safety.smaller_response_bytes,
-                                    original.limits.max_output_bytes) // (rt.config.tuning.response_shrink_divisor ** index))
-                text = ("The previous response hit an output limit and was discarded; none of its returned actions executed. "
-                    f"Recovery attempt {index + 1}: aim below {target} UTF-8 bytes of visible response content. "
-                    "Return a substantially smaller complete response under the same declared protocol. "
-                    "Preserve the objective, constraints and phase. Do not concatenate or repeat the partial response. "
-                    "Previously completed tool effects remain recorded and must not be repeated.")
-                part = ContextPart(part_id="output-limit-feedback",
-                    content=rt.artifacts.put(text.encode(), original.scope, "text/plain"),
+                # A small route can have a much lower output allowance than the
+                # configured byte target. Use one visible byte per allowed token
+                # as conservative guidance only. The actual caps stay unchanged.
+                cap = min(rt.config.inference_safety.smaller_response_bytes, original.limits.max_output_bytes)
+                tokens = result.extensions["polyinference/incomplete-generation"].get("max_output_tokens")
+                if type(tokens) is int and tokens > 0:
+                    cap = min(cap, tokens)
+                target = max(1, cap // (rt.config.tuning.response_shrink_divisor ** index))
+                lines = max(1, target // 48)
+                text = ("Output limit. Partial response discarded. "
+                        f"Recovery attempt {index + 1}: aim below {target} UTF-8 bytes. "
+                        "Give a substantially smaller complete response under the same declared protocol. "
+                        f"If it allows parts, give only the next short part of at most {lines} "
+                        f"{'line' if lines == 1 else 'lines'} of content, then close it and stop. "
+                        "Keep constraints and phase. Never repeat completed tool effects.")
+                parts = original.payload.context.parts
+                used = {part.part_id for part in parts}
+                feedback_id = "output-limit-feedback"
+                suffix = 0
+                while feedback_id in used:
+                    suffix += 1
+                    feedback_id = f"output-limit-feedback-{suffix}"
+                part = ContextPart(part_id=feedback_id,
+                    content=rt.artifacts.put(text.encode(), original.scope, "text/plain", classification="public"),
                     part_kind="data", trust="application", source_ref="runtime/output-recovery", required=True)
-                context = context_with_parts(original.payload.context,
-                    [p for p in original.payload.context.parts if p.part_id != part.part_id] + [part])
+                context = context_with_parts(original.payload.context, [*parts, part])
                 request = original.model_copy(update={"record_id": "request/" + step,
                     "created_at": now(), "logical_step_id": step, "operation_id": operation_id,
                     "payload": original.payload.model_copy(update={"context": context}),
@@ -134,8 +160,12 @@ class ModelRetries:
                         "previous_operation_id": result.operation_id, "attempt": index + 1}}})
                 request = request.model_copy(update={"intent_digest": operation_fingerprint(request)})
                 rt.records.put_once(key, request.model_dump(mode="json"))
+            if not retained or not retained[1].get("result"):
+                await self._checkpoint(original, result, owner)
+                if self._blocked(original, eligible):
+                    break
             result = await rt._execute_once(request)
-            result = await self._run(request, result)
+            result = await self._run(request, result, owner)
             if result.state == "succeeded":
                 break
         rt._update("output-retry-outcome/" + original.operation_id, {"operation_id": result.operation_id})
@@ -202,7 +232,7 @@ class ModelRetries:
             return "model-call allowance or finishing reserve reached"
         return None
 
-    async def _run(self, original, result):
+    async def _run(self, original, result, owner):
         rt = self.runtime
         if rt.model_fallback.policy(original) and result.extensions.get("polyinference/model-unavailable"):
             return self.complete(original, result, "model unavailable; alternative routing required")
@@ -252,6 +282,9 @@ class ModelRetries:
                 blocked = self._blocked(original, result)
                 if blocked:
                     return self.complete(original, result, blocked)
+                await self._checkpoint(original, result, owner, datetime.fromisoformat(body["not_before"]))
+                # The coordinator may have returned early. The OS is still
+                # responsible for enforcing the original retry timer.
                 await self.wait_until(body["not_before"])
                 # Cancellation, shutdown and allowance changes during backoff
                 # must be observed before creating another submitted attempt.

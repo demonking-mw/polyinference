@@ -69,9 +69,13 @@ class Disconnected:
         pass
 
 
-@pytest.mark.parametrize("recovery", ["receipt", "response", "failed", "unsupported", "invalid-status"])
+@pytest.mark.parametrize("recovery", [
+    "receipt", "response", "failed", "unsupported", "invalid-status",
+    "receipt-tokens", "receipt-bytes", "response-tokens", "response-bytes",
+])
 async def test_generic_os_prepares_resume_without_git_or_coding_policy(tmp_path, recovery):
-    runtime, request = await research(tmp_path, "responses" if recovery != "receipt" else "chat")
+    saved = recovery.startswith("receipt")
+    runtime, request = await research(tmp_path, "chat" if saved else "responses")
     config = runtime.config
     try:
         await runtime.clients["local"].close()
@@ -82,7 +86,12 @@ async def test_generic_os_prepares_resume_without_git_or_coding_policy(tmp_path,
         key = "effect/" + request.operation_id
         original = runtime.records.get(key)[1]
         response = {"text": "Retained facts.", "model": "fixture", "usage": {"total_tokens": 7}}
-        if recovery == "receipt":
+        if recovery.endswith("-tokens"):
+            count = config.token_limits("researcher").output_tokens + 1
+            response["usage"] = {"total_tokens": count, "output_tokens": count}
+        if recovery.endswith("-bytes"):
+            response["text"] = "é" * (request.limits.max_output_bytes // 2 + 1)
+        if saved:
             runtime.records.put_once("model-response/" + request.operation_id, {
                 "response_ref": runtime.artifacts.put(json.dumps(response).encode(), request.scope).model_dump(mode="json")})
         else:
@@ -97,12 +106,13 @@ async def test_generic_os_prepares_resume_without_git_or_coding_policy(tmp_path,
             status = "failed" if recovery == "failed" else "unknown" if recovery == "invalid-status" else "completed"
             return httpx.Response(200, json={"id": "resp_saved", "model": "fixture", "status": status,
                                             "output": [{"type": "message", "content": [
-                                                {"type": "output_text", "text": "Retained facts."}]}],
-                                            "usage": {"total_tokens": 7}})
+                                                {"type": "output_text", "text": response["text"]}]}],
+                                            "usage": response["usage"]})
 
         if recovery != "unsupported":
             await runtime.clients["local"].close()
             runtime.clients["local"] = HTTPInference(config.local, httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+            runtime.clients["local"].output_token_limit = config.token_limits("researcher").output_tokens
         else:
             await runtime.clients["local"].close()
             runtime.clients["local"] = Disconnected()
@@ -117,15 +127,20 @@ async def test_generic_os_prepares_resume_without_git_or_coding_policy(tmp_path,
         else:
             await runtime.prepare_resume(ref)
             result = await runtime.execute(request)
-            assert result.state == ("failed" if recovery == "failed" else "succeeded")
+            failed = recovery == "failed" or recovery.endswith(("-tokens", "-bytes"))
+            assert result.state == ("failed" if failed else "succeeded")
+            if recovery.endswith("-tokens"):
+                assert result.error.code == "CompletedBudgetExceeded"
+            elif recovery.endswith("-bytes"):
+                assert result.error.code == "IncompleteGeneration"
             assert result.execution_termination == "confirmed_stopped"
             assert runtime.admission["local"].active == 0
             assert runtime.records.get("resume-preparation/" + ref)[1]["state"] == "ready"
             settled = runtime.records.get(key)[1]
             await runtime.prepare_resume(ref)
             assert runtime.records.get(key)[1] == settled
-            assert len(calls) == (0 if recovery == "receipt" else 1)
-            assert result.usage[0].value == 7
+            assert calls == ([] if saved else [("GET", "/v1/responses/resp_saved")])
+            assert result.usage[0].value == response["usage"]["total_tokens"]
         assert not runtime.records.scan("task/") and not runtime.records.get("app/run")
         assert not config.repo_path.exists() and not (config.state_path / "repository.git").exists()
     finally:

@@ -6,7 +6,12 @@ import json
 
 from ..contracts import ArtifactRef, ModelQuery, OperationRequest
 from ..primitives import now
-from .inference import IncompleteGeneration, ModelResponseError
+from .inference import (
+    CompletedBudgetExceeded,
+    IncompleteGeneration,
+    ModelResponseError,
+    recovered_limit_error,
+)
 
 
 def progress(records, request_ref, state, **details):
@@ -15,6 +20,15 @@ def progress(records, request_ref, state, **details):
     records.compare_and_publish({key: old[0] if old else 0}, {
         key: {"state": state, "updated_at": now().isoformat(), **details},
     })
+
+
+async def _settle_response(runtime, request, response):
+    # The reply receipt can precede the original output checks. Apply
+    # those checks even when recovery skips the network adapter entirely.
+    limits = runtime.config.token_limits(request.payload.role)
+    failure = recovered_limit_error(response, limits.output_tokens if limits else None,
+                                    request.limits.max_output_bytes)
+    await runtime.settle_recovered_model(request, response, failure=failure)
 
 
 async def prepare(runtime, request_ref):
@@ -49,8 +63,8 @@ async def prepare(runtime, request_ref):
                         response = (await asyncio.wait_for(adapter.recover_operation(request, retained), remaining)
                                     if remaining > 0 and hasattr(adapter, "recover_operation") else None)
                     if response is not None:
-                        await runtime.settle_recovered_model(request, response)
-                except (ModelResponseError, IncompleteGeneration) as exc:
+                        await _settle_response(runtime, request, response)
+                except (ModelResponseError, IncompleteGeneration, CompletedBudgetExceeded) as exc:
                     await runtime.settle_recovered_model(request, exc.response, failure=exc)
                 except Exception:
                     pass  # Unavailable status never establishes termination.
@@ -59,8 +73,8 @@ async def prepare(runtime, request_ref):
             # A query-only completed response has no native tools or host
             # descendants. Native jobs require their own audited recovery path.
             if isinstance(request.payload, ModelQuery) and receipt:
-                await runtime.settle_recovered_model(
-                    request, json.loads(runtime.artifacts.read(ArtifactRef.model_validate(receipt[1]["response_ref"]))))
+                response = json.loads(runtime.artifacts.read(ArtifactRef.model_validate(receipt[1]["response_ref"])))
+                await _settle_response(runtime, request, response)
                 continue
             if isinstance(request.payload, ModelQuery):
                 name = runtime.config.role_bindings[request.payload.role]
@@ -76,14 +90,14 @@ async def prepare(runtime, request_ref):
                             raise RuntimeError(
                                 "Could not resume: the provider has not returned the previous request's outcome."
                             ) from exc
-                        except (ModelResponseError, IncompleteGeneration) as exc:
+                        except (ModelResponseError, IncompleteGeneration, CompletedBudgetExceeded) as exc:
                             await runtime.settle_recovered_model(request, exc.response, failure=exc)
                             continue
                         if result is not None:
                             # Only query-only normalized completed results may
                             # settle through this path. Native side effects need
                             # separate evidence, including broker/host cleanup.
-                            await runtime.settle_recovered_model(request, result)
+                            await _settle_response(runtime, request, result)
                             continue
             raise RuntimeError(
                 "Could not resume: the previous operation's outcome is unavailable. "
