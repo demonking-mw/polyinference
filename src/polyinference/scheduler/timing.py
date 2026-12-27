@@ -1,4 +1,4 @@
-"""Bounded calendar series in the user's time zone, with explicit missed-run handling."""
+"""Calendar series in the user's time zone, with explicit missed-run handling."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ def wait_end(row, at):
 class Schedule(BaseModel):
     model_config = ConfigDict(extra="forbid")
     priority: Literal["auto", "low", "mid", "high", "top"] = "auto"
-    included_occurrence: int | None = Field(default=None, ge=1, le=366, strict=True)
+    included_occurrence: int | None = Field(default=None, ge=1, le=2**53 - 1, strict=True)
     release_at: AwareDatetime | None = None
     target_at: AwareDatetime | None = None
     stop_sending_at: AwareDatetime | None = None
@@ -43,6 +43,7 @@ class Schedule(BaseModel):
     interval_minutes: int | None = Field(default=None, ge=1, le=1440, strict=True)
     timezone: str | None = None
     count: int | None = Field(default=None, ge=2, le=366, strict=True)
+    until_cancelled: bool | None = Field(default=None, strict=True)
 
     @field_validator("release_at", "target_at", "stop_sending_at", "expires_at", mode="before")
     @classmethod
@@ -64,8 +65,8 @@ class Schedule(BaseModel):
         if (self.repeat == "interval") != (self.interval_minutes is not None):
             raise ValueError("Custom intervals require a whole number of minutes from 1 to 1440")
         if self.repeat:
-            if not self.timezone or not self.release_at or not self.count:
-                raise ValueError("Repeating requests require a start, time zone and occurrence count")
+            if not self.timezone or not self.release_at or bool(self.count) == bool(self.until_cancelled):
+                raise ValueError("Repeats need a start, time zone and either a count or Until cancelled")
             try:
                 zone = ZoneInfo(self.timezone)
             except (ValueError, ZoneInfoNotFoundError):
@@ -78,8 +79,8 @@ class Schedule(BaseModel):
                 raise ValueError("Choose a weekday as the first occurrence")
             if self.repeat == "first_monday" and (start.day > 7 or start.weekday() != 0):
                 raise ValueError("Choose the first Monday of a month as the first occurrence")
-        elif self.count is not None or self.timezone:
-            raise ValueError("Set a repeat interval before choosing a count or zone")
+        elif self.count is not None or self.timezone or self.until_cancelled:
+            raise ValueError("Set a repeat interval before choosing an end or zone")
         for end in (self.stop_sending_at, self.expires_at):
             if end and self.release_at and end <= self.release_at:
                 raise ValueError("The sending and expiry limits must be after the start")
@@ -94,7 +95,8 @@ class Schedule(BaseModel):
                 for k, v in self.model_dump(exclude_none=True).items()}
         return {**data, "revision": 1, "top_order": sequence, "background": self.priority == "low",
                 "series_priority": self.priority,
-                "remaining": (self.count or 1) - 1, "series": id, "anchor": data.get("release_at"),
+                "remaining": None if self.until_cancelled else (self.count or 1) - 1,
+                "series": id, "series_revision": 1, "anchor": data.get("release_at"),
                 "occurrence": 1, "paused": False, "cancelled": False, "activated": False}
 
 
@@ -125,15 +127,21 @@ def _release(day: date, anchor: datetime) -> datetime:
     return local.astimezone(timezone.utc)
 
 
-def series_preview(settings):
-    """Describe the remaining starts from the same schedule used on recovery."""
+def series_preview(settings, *, expiry=None):
+    """Project later windows with the same calendar and limits used on recovery."""
     if not settings.get("repeat"):
         return {}
     result = {"occurrence": settings["occurrence"]}
     following = advance(settings)
     if following:
-        last = catch_up(following, datetime.max.replace(tzinfo=timezone.utc))
-        result.update(next_release_at=following["release_at"], last_release_at=last["release_at"])
+        result["next_release_at"] = following["release_at"]
+        if expiry:
+            result["next_expires_at"] = expiry(following).isoformat()
+        if following["remaining"] is not None:
+            last = catch_up(following, datetime.max.replace(tzinfo=timezone.utc))
+            result["last_release_at"] = last["release_at"]
+            if expiry:
+                result["last_expires_at"] = expiry(last).isoformat()
     return result
 
 
@@ -147,16 +155,49 @@ def next_release(settings):
     return _release(_calendar_day(current, anchor, settings["repeat"], 1), anchor)
 
 
+def has_successor(settings):
+    if not settings.get("repeat"):
+        return False
+    remaining = settings.get("remaining")
+    return remaining > 0 if remaining is not None else settings.get("until_cancelled") is True
+
+
+TIMING_FIELDS = ("release_at", "target_at", "stop_sending_at", "expires_at", "repeat", "timezone",
+                 "interval_minutes", "count", "until_cancelled")
+
+
+def revised_timing(schedule, target):
+    """Replace only calendar values. Counts in the editor include the first affected run."""
+    values = schedule.initial(target["series"], 0)
+    if values.get("count"):
+        values["count"] += target["occurrence"] - 1
+    elif target.get("repeat") and not schedule.repeat:
+        # Once ends an existing series at this run. Keep its occurrence
+        # identity so a link to a skipped run can never select this answer.
+        values.update(count=target["occurrence"], repeat=target["repeat"], timezone=target["timezone"],
+                      interval_minutes=target.get("interval_minutes"))
+    if all(values.get(k) == target.get(k) for k in ("release_at", "repeat", "timezone")):
+        # A February 28 run can still belong to a January 31 template.
+        values["anchor"] = target["anchor"]
+    return {key: values.get(key) for key in (*TIMING_FIELDS, "anchor", "remaining")}
+
+
 def advance(settings):
     """Advance a recurring template exactly once, shifting relative limits together."""
-    if not settings.get("repeat") or settings["remaining"] <= 0:
+    if not has_successor(settings):
         return None
-    return _shift(settings, next_release(settings), 1)
+    following = _shift(settings, next_release(settings), 1)
+    following.pop("schedule_edits", None)
+    if pending := following.pop("pending_schedule", None):
+        following.update(pending)
+    return following
 
 
 def _shift(settings, release, steps):
     offset = release - parse_time(settings["release_at"])
-    data = dict(settings, occurrence=settings["occurrence"] + steps, remaining=settings["remaining"] - steps,
+    remaining = settings["remaining"]
+    data = dict(settings, occurrence=settings["occurrence"] + steps,
+                remaining=None if remaining is None else remaining - steps,
                 priority=settings.get("series_priority", settings["priority"]),
                 activated=False, cancelled=False, paused=False, revision=1, missed=0)
     data.pop("admission_wait", None)
@@ -195,6 +236,18 @@ def _jump(current, anchor, repeat, remaining, at):
     # instants so a repeated hour can't cause a second activation.
     if release(1) > at:
         return 0, None
+    if remaining is None:
+        # No wall rule has more than one occurrence per local date. Bound
+        # the search by the elapsed calendar span, allowing for UTC offsets.
+        days = (at.date() - current).days + 2
+        if repeat in {"monthly", "first_monday"}:
+            remaining = 1 + (at.year - current.year) * 12 + at.month - current.month
+        elif repeat == "weekly":
+            remaining = max(1, days // 7)
+        elif repeat == "weekdays":
+            remaining = days * 5 // 7 + 2
+        else:
+            remaining = days
     steps = remaining
     candidate = release(steps)
     if candidate > at:
@@ -216,29 +269,43 @@ def _jump(current, anchor, repeat, remaining, at):
 def catch_up(settings, at):
     """Coalesce missed intervals to one latest due occurrence. Never replay a backlog."""
     remaining = settings["remaining"]
-    if not remaining or not settings.get("repeat"):
+    if not has_successor(settings):
         return settings
     release = parse_time(settings["release_at"])
     if release > at:
         return settings
+    if pending := settings.get("pending_schedule"):
+        # A dependent may have pinned this planned turn. Never use the old
+        # cadence beyond it, including when downtime spans the first edit.
+        if parse_time(pending["release_at"]) > at:
+            return settings
+        result = catch_up(advance(settings), at)
+        result["missed"] = settings.get("missed", 0) + result["occurrence"] - settings["occurrence"]
+        for key in ("paused", "priority", "revision", "schedule_edits"):
+            if key in settings:
+                result[key] = settings[key]
+        return result
     if settings["repeat"] == "interval":
         # Receipts store UTC. Integer division keeps a boundary inclusive
         # even after a long outage or across a repeated local hour.
         interval = timedelta(minutes=settings["interval_minutes"])
-        steps = min(remaining, (at - release) // interval)
-        release += interval * steps
-        remaining -= steps
+        missed = (at - release) // interval
+        if remaining is not None:
+            missed = min(remaining, missed)
+        release += interval * missed
     else:
         zone = ZoneInfo(settings["timezone"])
         anchor = parse_time(settings["anchor"]).astimezone(zone)
-        while remaining:
+        missed = 0
+        while remaining != 0:
             current = release.astimezone(zone).date()
             steps, later = _jump(current, anchor, settings["repeat"], remaining, at)
             if not steps:
                 break
-            remaining -= steps
+            missed += steps
+            if remaining is not None:
+                remaining -= steps
             release = later
-    missed = settings["remaining"] - remaining
     if not missed:
         return settings
     result = _shift(settings, release, missed)

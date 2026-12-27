@@ -2,6 +2,7 @@
 
 from contextlib import closing
 from datetime import timedelta
+from uuid import uuid4
 
 import pytest
 from test_workspace import answer, body, control, wait_for
@@ -36,6 +37,134 @@ def _linked(ws, key, *, parent=None, revision=1, priority="high", **settings):
     return dict(body(ws, "specific revision", priority, **settings), chat_id=key, action="queue",
                 target_invocation_id=key, expected_admission_revision=revision,
                 include_previous=True, expected_tail_id=parent, expected_tail_revision=1)
+
+
+def _change(ws, key, **timing):
+    item = ws.host.call(ws.host.describe, ws.runs[key])
+    assert "reschedule" in item["actions"]
+    return dict(state_root_id=ws.host.store.root_id, id=key, action="reschedule", request_id=uuid4().hex,
+                revision=item["revision"], series_revision=item["series_revision"],
+                occurrence=item["occurrence"], effective_occurrence=item["schedule_target"]["occurrence"],
+                scheduling=timing)
+
+
+def test_open_series_reopens_beyond_366_and_allows_exact_link(settings, monkeypatch, seen):
+    due = now() + timedelta(seconds=30)
+    with closing(Workspace(settings)) as ws:
+        key = ws.start(body(ws, "shift", release_at=due.isoformat(), timezone="UTC",
+                            repeat="interval", interval_minutes=1, until_cancelled=True))["id"]
+        control(ws, key, "pause")
+    shift_clock(monkeypatch, minutes=367)
+    with closing(Workspace(settings)) as ws:
+        current, = ws.chat(key)
+        assert current["scheduling"]["occurrence"] == 367 and current["scheduling"]["remaining"] is None
+        assert "cancel_series" in current["scheduling"]["actions"]
+        follow = _linked(ws, key, included_occurrence=367, release_at=(now() + timedelta(days=10)).isoformat())
+        ws.start(follow)
+        assert ws.runs[follow["id"]]["scheduling"]["included_occurrence"] == 367
+        control(ws, key, "cancel")
+        successor = ws.chat(key)[-1]
+        assert successor["scheduling"]["occurrence"] == 368
+        control(ws, successor["id"], "cancel_series")
+    with closing(Workspace(settings)) as ws:
+        assert len(ws.chat(key)) == 3 and not seen
+
+
+def test_edit_one_off_refreshes_the_protected_forecast_in_place(settings, seen):
+    config = RoutingConfig.model_validate({
+        **settings.model_dump(),
+        "accounts": {"study": {"windows": [{"seconds": 180, "limit": 1, "reserve": 1}]}},
+        "routes": {"local": {"account": "study"}},
+    })
+    first = now() + timedelta(minutes=2)
+    later = first + timedelta(hours=1)
+    with closing(Workspace(config)) as ws:
+        key = ws.start(body(ws, "shift", "high", release_at=first.isoformat()))["id"]
+        wait_for(lambda: ws.host.call(lambda: key in ws.host.dispatcher.jobs))
+        assert ws.host.call(ws.host.dispatcher.forecast, now())[0].start == first
+        command = _change(ws, key, release_at=later.isoformat())
+        for bad in (dict(series_revision=0), dict(occurrence=True), dict(scheduling={"priority": "top"}),
+                    dict(scheduling={"release_at": now().isoformat()}), dict(scheduling={"included_occurrence": 2})):
+            with pytest.raises(ValueError):
+                ws.host.call(ws.host.control, dict(command, **bad))
+        assert ws.host.call(ws.host.dispatcher.forecast, now())[0].start == first
+        ws.host.call(ws.host.control, command)
+        forecast, = ws.host.call(ws.host.dispatcher.forecast, now())
+        assert forecast.start == later and forecast.objective_id == key
+        assert ws.runs[key]["scheduling"]["priority"] == "high" and not seen
+
+
+def test_edit_future_in_place_rejects_stale_then_replays_after_rollover(settings, seen):
+    first = now() + timedelta(days=1)
+    later = first + timedelta(days=1)
+    with closing(Workspace(settings)) as ws:
+        key = ws.start(dict(body(ws, "shift", "high", **_series(first)), documents={"input": "fixed"}))["id"]
+        control(ws, key, "cancel")
+        done, future = ws.chat(key)
+        target = future["id"]
+        control(ws, target, "pause")
+        command = _change(ws, target, release_at=later.isoformat(), repeat="daily", timezone="UTC",
+                          until_cancelled=True, expires_at=(later + timedelta(hours=1)).isoformat())
+        preview = ws.host.call(ws.host.control, dict(command, action="preview_schedule"))
+        assert preview["window"]["occurrence"] == 2 and "last_release_at" not in preview["window"]
+        assert ws.runs[target]["scheduling"]["revision"] == command["revision"]
+        receipt = ws.host.call(ws.host.control, command)
+        with pytest.raises(WorkspaceRequestError, match="changed"):
+            ws.host.call(ws.host.control, dict(command, request_id=uuid4().hex))
+        with pytest.raises(WorkspaceRequestError):
+            ws.host.call(ws.host.control, dict(command, scheduling=_series(first)))
+    with closing(Workspace(settings)) as ws:
+        old, changed = ws.chat(key)
+        assert old == done and changed["id"] == target
+        schedule = changed["scheduling"]
+        assert schedule["status"] == "paused" and schedule["series_revision"] == 2
+        assert schedule["release_at"] == later.isoformat() and schedule["priority"] == "high"
+        assert schedule["occurrence"] == 2 and schedule["remaining"] is None
+        assert ws.runs[target]["input_documents"] == {"input": "fixed"}
+        control(ws, target, "cancel")
+        assert ws.host.call(ws.host.control, command) == receipt
+        following = ws.chat(key)[-1]
+        assert following["scheduling"]["occurrence"] == 3
+        assert following["scheduling"]["release_at"] == (later + timedelta(days=1)).isoformat()
+        assert "schedule_edits" not in ws.runs[following["id"]]["scheduling"]
+        assert not seen
+
+
+def test_pinned_schedule_edit_affects_only_successor(settings, seen):
+    due = now() + timedelta(days=1)
+    later = due + timedelta(hours=8)
+    with closing(Workspace(settings)) as ws:
+        key = ws.start(body(ws, "shift", **_series(due)))["id"]
+        stale = _change(ws, key, **_series(later))
+        ws.start(_linked(ws, key, included_occurrence=1, release_at=due.isoformat()))
+        with pytest.raises(WorkspaceRequestError):
+            ws.host.call(ws.host.control, stale)
+        change = _change(ws, key, **_series(later, 2))
+        assert change["effective_occurrence"] == 2
+        ws.host.call(ws.host.control, change)
+        assert ws.runs[key]["scheduling"]["release_at"] == due.isoformat()
+    with closing(Workspace(settings)) as ws:
+        assert ws.chat(key)[0]["scheduling"]["schedule_target"]["release_at"] == later.isoformat()
+        control(ws, key, "cancel")
+        following = ws.chat(key)[-1]["scheduling"]
+        assert following["release_at"] == later.isoformat()
+        assert following["occurrence"] == 2 and following["remaining"] == 1 and following["count"] == 3
+        assert not seen
+
+
+def test_skipped_pinned_run_cannot_link_to_final_retimed_run(settings, seen, monkeypatch):
+    due = now() + timedelta(minutes=1)
+    last = due + timedelta(minutes=2)
+    with closing(Workspace(settings)) as ws:
+        key = ws.start(body(ws, "shift", **_series(due)))["id"]
+        control(ws, key, "pause")
+        child = ws.start(_linked(ws, key, included_occurrence=1, release_at=due.isoformat()))["id"]
+        ws.host.call(ws.host.control, _change(ws, key, release_at=last.isoformat()))
+    shift_clock(monkeypatch, minutes=4)
+    with closing(Workspace(settings)) as ws:
+        assert ws.runs[key]["scheduling"]["occurrence"] == 2
+        assert ws.runs[key]["scheduling"]["remaining"] == 0
+        assert ws.runs[child]["status"] == "failed" and not seen
 
 
 @pytest.mark.parametrize("legacy", [False, True])
@@ -157,7 +286,7 @@ def test_lost_publication_during_send_restores_exactly_one_successor(settings, m
         assert "another desk" in seen[0] and "stock" in seen[1]
 
 
-@pytest.mark.parametrize("number", [True, 0, 367, "3", 1])
+@pytest.mark.parametrize("number", [True, 0, 367, 2**53, "3", 1])
 def test_only_a_link_to_a_series_accepts_an_occurrence_number(settings, seen, number):
     with closing(Workspace(settings)) as ws:
         request = body(ws, "standalone", included_occurrence=number)

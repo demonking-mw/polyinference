@@ -18,7 +18,18 @@ from .graphs import managed_program_ref
 from .observations import after_reply, attempts_by_objective, details, document_matches, routes
 from .policy import PRIORITIES, priority_level
 from .routing import Router, RouteRequest
-from .timing import Schedule, catch_up, eligible_seconds, parse_time, series_preview, wait_end
+from .timing import (
+    TIMING_FIELDS,
+    Schedule,
+    advance,
+    catch_up,
+    eligible_seconds,
+    has_successor,
+    parse_time,
+    revised_timing,
+    series_preview,
+    wait_end,
+)
 
 FIRST = {"simple": ("general", "decide-0"), "supervisor": ("cloud", "plan"),
          "research": ("cloud", "plan"), "writer": ("cloud", "brief")}
@@ -55,7 +66,7 @@ def workspace_label(label, pin):
 def _visible(settings):
     return {key: settings.get(key) for key in (
         "priority", "target_at", "release_at", "expires_at", "stop_sending_at", "revision",
-        "repeat", "interval_minutes", "count", "remaining", "missed", "occurrence", "timezone",
+        "repeat", "interval_minutes", "count", "until_cancelled", "remaining", "missed", "occurrence", "timezone",
         "input_revision", "target_met", "included_occurrence")}
 
 
@@ -115,7 +126,7 @@ class WorkspaceControls:
         expected = schedule.included_occurrence
         if not settings.get("repeat"):
             if expected is not None:
-                raise ValueError("An occurrence requires a linked recurring reply")
+                raise ValueError("included_occurrence requires a linked recurring reply")
             return schedule
         # A receipt can move to a later turn without changing its text or
         # chat position. Older clients can omit the number only while the
@@ -174,7 +185,7 @@ class WorkspaceControls:
                 "routes": choices, "scheduling": settings.model_dump(mode="json", exclude_none=True),
                 "window": {**{key: occurrence.get(key) for key in ("release_at", "target_at", "stop_sending_at")},
                            "expires_at": expiry.isoformat(), "missed": occurrence.get("missed", 0),
-                           **series_preview(occurrence)}}
+                           **series_preview(occurrence, expiry=lambda run: self._expiry(run, at))}}
 
     @staticmethod
     def _occurrence(settings, at, id):
@@ -354,6 +365,17 @@ class WorkspaceControls:
         # the first process was still waiting for a model when it stopped.
         return planned(row) or not self.runtime.records.get(f"general-agents/invocations/{row['id']}/input")
 
+    def _schedule_target(self, row, at):
+        settings = row.get("scheduling") or {}
+        if not settings.get("release_at"):
+            return None
+        if planned(row):
+            if parse_time(settings["release_at"]) <= at:
+                return None  # Let activation and coalescing resolve the occurrence first.
+            if self._editable(row):
+                return settings
+        return advance(settings)
+
     def describe(self, row):
         settings = row.get("scheduling") or {"priority": "auto", "revision": 1}
         start = settings.get("release_at") if planned(row) else None
@@ -397,7 +419,12 @@ class WorkspaceControls:
                 actions = ["priority", "resume" if settings.get("paused") else "pause", "cancel"]
                 if self._editable(row):
                     actions.append("edit")
-                if settings.get("remaining"):
+                if target := self._schedule_target(row, now()):
+                    actions.append("reschedule")
+                    view["schedule_staged"] = bool(settings.get("pending_schedule"))
+                    view["schedule_target"] = {key: target.get(key) for key in (
+                        *TIMING_FIELDS, "occurrence", "remaining", "priority")}
+                if has_successor(settings):
                     actions.append("cancel_series")
             if settings.get("paused") and view["status"] != "pausing":
                 view.update(status="paused", reason="Paused before the next step",
@@ -434,7 +461,8 @@ class WorkspaceControls:
                 view.update(wait_seconds=round(view["wait_seconds"] + elapsed, 3),
                             eligible_seconds=round(view["eligible_seconds"] + eligible_seconds(wait, at), 3))
         return {**{k: row[k] for k in ("id", "chat_id", "title", "cutoff", "created_at")},
-                **_visible(settings), **view, "actions": actions}
+                **_visible(settings), **view, "series_revision": settings.get("series_revision", 1),
+                "actions": actions}
 
     def monitor(self):
         grouped = attempts_by_objective(self.dispatcher)
@@ -476,6 +504,67 @@ class WorkspaceControls:
         self.top_order += 1
         return self.top_order
 
+    def _reschedule(self, row, data):
+        if set(data) != {"state_root_id", "action", "id", "revision", "series_revision", "occurrence",
+                         "effective_occurrence", "request_id", "scheduling"}:
+            raise ValueError("A schedule edit requires the observed turn, series and first affected occurrence")
+        request = self.workspace._message_id({"id": data["request_id"]})
+        current = row.get("scheduling") or {}
+        edits = current.get("schedule_edits", {})
+        fingerprint = digest(canonical(data))
+        if request in edits:
+            if edits[request]["fingerprint"] != fingerprint:
+                raise WorkspaceRequestError(409, "changed", "Schedule edit ID already used with different inputs.")
+            return dict(edits[request]["receipt"])
+
+        at = now()
+        target = self._schedule_target(row, at) if row["status"] in OPEN and not current.get("cancelled") else None
+        expected = {"revision": current.get("revision"), "series_revision": current.get("series_revision", 1),
+                    "occurrence": current.get("occurrence"), "effective_occurrence": target and target["occurrence"]}
+        if not target or any(type(data[k]) is not int or data[k] != v for k, v in expected.items()):
+            raise WorkspaceRequestError(409, "changed", "The schedule changed. Review the latest run before saving.")
+        requested = _schedule(data)
+        if requested.model_fields_set - set(TIMING_FIELDS):
+            raise ValueError("Only timing fields can be changed here")
+        if not requested.release_at or requested.release_at <= at:
+            raise ValueError("Choose a future start")
+        staged = target["occurrence"] != current["occurrence"]
+        if not staged and self.runtime.records.get(f"general-agents/invocations/{row['id']}/input"):
+            raise WorkspaceRequestError(409, "changed", "The input is already claimed. Review the latest run.")
+        if staged and requested.release_at <= parse_time(current["release_at"]):
+            raise ValueError("The next occurrence must start after the retained run")
+        timing = revised_timing(requested, target)
+        updated = dict(target, **timing)
+        if data["action"] == "preview_schedule":
+            return {"message": "Only the schedule changes. Existing inputs and priority stay in place.",
+                    "window": {**timing, "occurrence": updated["occurrence"],
+                               "expires_at": self._expiry(updated, at).isoformat(),
+                               **series_preview(updated, expiry=lambda run: self._expiry(run, at))}}
+
+        settings = dict(current, revision=current["revision"] + 1, series_revision=expected["series_revision"] + 1)
+        if staged:
+            settings["pending_schedule"] = timing
+        else:
+            settings.update(timing)
+        receipt = {"id": row["id"], "revision": settings["revision"], "series_revision": settings["series_revision"],
+                   "message": f"Schedule updated from occurrence {target['occurrence']}."}
+        # Commit the change and replay evidence in the same workspace row.
+        # A successor takes the revised definition without copying the log.
+        settings["schedule_edits"] = {**edits, request: {
+            "fingerprint": fingerprint, "receipt": receipt, "at": at.isoformat(),
+            "effective_occurrence": target["occurrence"], "prior": {k: target.get(k) for k in TIMING_FIELDS},
+        }}
+        saved = dict(row, scheduling=settings)
+        if not staged:
+            self._set_window(saved, at)
+        self._publish([saved])
+        if not staged and row["id"] in self.dispatcher.jobs:
+            # Only planned High/Top forecasts can be registered at this point.
+            self.dispatcher.remove(row["id"])
+            self._register(saved)
+        self.wake.set()
+        return dict(receipt)
+
     def control(self, data):
         self.workspace._validate_root(data)
         if self.error or self.stopping:
@@ -504,6 +593,8 @@ class WorkspaceControls:
         row = self.workspace.runs.get(id)
         if not row or not row.get("shared"):
             raise KeyError(id)
+        if action in ("reschedule", "preview_schedule"):
+            return self._reschedule(row, data)
         if set(data) - {"state_root_id", "action", "id", "revision", "text", "priority"}:
             raise ValueError("Unknown control field")
         item = self.describe(row)

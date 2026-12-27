@@ -28,6 +28,16 @@ def test_recurrence_preserves_local_time(date, repeat, expected):
     assert advance(s) is None
 
 
+def test_changing_end_choice_preserves_month_end_anchor():
+    january = series("2027-01-31T10:00:00-05:00", "monthly", 3)
+    february = advance(january)
+    edit = Schedule(release_at=february["release_at"], repeat="monthly", timezone="America/Toronto",
+                    until_cancelled=True)
+    february.update(timing.revised_timing(edit, february))
+    march = advance(february)
+    assert march["release_at"] == "2027-03-31T14:00:00+00:00" and march["remaining"] is None
+
+
 def test_offline_catch_up_does_not_replay_individual_missed_turns():
     s = series("2026-01-01T10:00:00-05:00")
     s = catch_up(s, datetime.fromisoformat("2026-01-03T15:00:00+00:00"))
@@ -161,3 +171,46 @@ def test_catch_up_uses_bounded_calendar_lookups(monkeypatch, repeat):
 def test_invalid_schedules(bad):
     with pytest.raises(ValueError):
         Schedule.model_validate(bad)
+
+
+@pytest.mark.parametrize("bad", [
+    {"until_cancelled": True}, {"repeat": "daily", "until_cancelled": "yes"},
+    {"repeat": "daily", "until_cancelled": True, "count": 2}, {"repeat": "monthly"},
+])
+def test_open_ended_requires_explicit_end_choice(bad):
+    with pytest.raises(ValueError):
+        Schedule(release_at="2027-01-04T12:00Z", timezone="UTC", **bad)
+
+
+@pytest.mark.parametrize("repeat", ["interval", "weekdays", "daily", "weekly", "first_monday", "monthly"])
+def test_open_ended_catch_up_skips_decades_and_still_has_next_start(monkeypatch, repeat):
+    start = datetime.fromisoformat("1990-01-01T13:00+00:00")
+    at = datetime.fromisoformat("2030-08-01T16:31+00:00")
+    extra = {"interval_minutes": 1} if repeat == "interval" else {}
+    first = Schedule(release_at=start, repeat=repeat, timezone="America/Toronto", until_cancelled=True,
+                     expires_at=start + timedelta(minutes=30), **extra).initial("open", 4)
+    calls = 0
+    release = timing._release
+
+    def counted(day, anchor):
+        nonlocal calls
+        calls += 1
+        return release(day, anchor)
+
+    monkeypatch.setattr(timing, "_release", counted)
+    current = catch_up(first, at)
+    assert current["occurrence"] > 366 and current["remaining"] is None
+    assert current["missed"] == current["occurrence"] - 1
+    due = datetime.fromisoformat(current["release_at"])
+    assert datetime.fromisoformat(current["expires_at"]) == due + timedelta(minutes=30)
+    if repeat == "interval":
+        assert due == at and current["missed"] == (at - start) // timedelta(minutes=1)
+    else:
+        assert due.hour == 12
+    following = advance(current)
+    assert due <= at < datetime.fromisoformat(following["release_at"])
+    assert timing.series_preview(current) == {
+        "occurrence": current["occurrence"], "next_release_at": following["release_at"]}
+    assert calls < 30
+    assert catch_up(current, at) == current
+    assert advance(dict(current, remaining=0)) is None

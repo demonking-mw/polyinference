@@ -383,6 +383,16 @@ def test_preview_uses_the_actual_series_clock_across_dst(settings, repeat, inter
         assert window["occurrence"] == 1
         assert parse_time(window["next_release_at"]) == start + timedelta(hours=8 if interval else 23)
         assert parse_time(window["last_release_at"]) == start + timedelta(hours=24 if interval else 71)
+        limit = parse_time(window["expires_at"]) - start
+        for which in ("next", "last"):
+            assert parse_time(window[f"{which}_expires_at"]) == parse_time(window[f"{which}_release_at"]) + limit
+        # An earlier explicit expiry is relative to each start, including
+        # a local clock change. Preview never creates those requests.
+        data["scheduling"]["expires_at"] = (start + timedelta(seconds=1)).isoformat()
+        window = ws.host.call(ws.host.check, data)["window"]
+        for which in ("next", "last"):
+            assert (parse_time(window[f"{which}_expires_at"])
+                    == parse_time(window[f"{which}_release_at"]) + timedelta(seconds=1))
         assert not ws.index()["runs"]
     finally:
         ws.close()

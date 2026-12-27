@@ -7,6 +7,7 @@ import sqlite3
 import threading
 from contextlib import closing
 from datetime import datetime, timedelta
+from uuid import uuid4
 
 import pytest
 from test_workspace import answer, body, control, wait_for
@@ -943,6 +944,47 @@ def test_due_during_independent_turn_serializes_and_keeps_exact_dependency(setti
         assert calls == ["immediate", "routine", "dependent"]
 
 
+def test_edit_during_claim_applies_only_to_successor_after_interrupted_publication(settings, monkeypatch):
+    entered, release = threading.Event(), threading.Event()
+
+    async def generate(client, messages, *_args, **_kwargs):
+        entered.set()
+        assert await asyncio.to_thread(release.wait, 15)
+        return answer(client, "original answer")
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    tomorrow = now() + timedelta(days=1)
+    with monkeypatch.context() as cut:
+        cut.setattr(ScheduledHost, "_continue_series", lambda *_: None)
+        with closing(Workspace(settings)) as ws:
+            key = ws.start(body(ws, "report", release_at=now().isoformat(), repeat="daily",
+                                timezone="UTC", count=2))["id"]
+            try:
+                assert entered.wait(8)
+                before = ws.runs[key]
+                command = dict(state_root_id=ws.host.store.root_id, action="reschedule", request_id=uuid4().hex,
+                               id=key, revision=1, occurrence=1, effective_occurrence=1, series_revision=1,
+                               scheduling=dict(release_at=tomorrow.isoformat(), repeat="weekly",
+                                               timezone="UTC", until_cancelled=True))
+                with pytest.raises(WorkspaceRequestError):
+                    ws.host.call(ws.host.control, command)
+                receipt = ws.host.call(ws.host.control, dict(command, effective_occurrence=2))
+                assert receipt["series_revision"] == 2
+                assert ws.runs[key]["cutoff"] == before["cutoff"]
+                for field in ("release_at", "expiry_clock", "count", "repeat"):
+                    assert ws.runs[key]["scheduling"][field] == before["scheduling"][field]
+            finally:
+                release.set()
+            wait_for(lambda: ws.chat(key)[0]["answer"] == "original answer")
+    for _ in range(2):
+        with closing(Workspace(settings)) as ws:
+            first, following = ws.chat(key)
+            assert first["answer"] == "original answer"
+            assert following["scheduling"]["occurrence"] == 2
+            assert following["scheduling"]["release_at"] == tomorrow.isoformat()
+            assert following["scheduling"]["remaining"] is None and following["scheduling"]["repeat"] == "weekly"
+
+
 def test_queued_revision_retains_exact_answer_and_fresh_file_across_quota_restart(settings, monkeypatch):
     from polyinference.scheduler.routing import RoutingConfig
 
@@ -999,6 +1041,54 @@ def test_queued_revision_retains_exact_answer_and_fresh_file_across_quota_restar
         assert reopened["after_reply_seconds"] == round(elapsed.total_seconds(), 3)
         assert ws.chat(chat)[-1]["scheduling"]["after_reply_seconds"] == reopened["after_reply_seconds"]
         assert 0 <= reopened["model_receipt_seconds"] < reopened["after_reply_seconds"] - 60
+
+
+@pytest.mark.parametrize(("binding", "late", "can_recover", "expected"), [
+    ("auto", True, True, "near"),
+    ("auto", False, True, "far"),
+    ("cloud", True, True, "far"),
+    ("auto", True, False, "far"),
+])
+def test_reopen_avoids_retroactive_spend_but_respects_send_cutoffs_and_pins(
+    settings, monkeypatch, binding, late, can_recover, expected,
+):
+    from polyinference.scheduler.routing import RoutingConfig
+
+    sent = []
+
+    async def generate(client, *args, **kwargs):
+        sent.append(client.endpoint.model)
+        return answer(client, "done")
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    at = now()
+    profile = RoutingConfig.model_validate({
+        **settings.model_dump(),
+        "cloud": {**settings.cloud.model_dump(), "estimated_microusd_per_token": 2},
+        "accounts": {"device": {"cooldown_until": at + timedelta(minutes=10)}},
+        "routes": {"local": {"account": "device"}, "cloud": {"output_tokens": 200}},
+    })
+    with closing(Workspace(profile)) as ws:
+        request = body(ws, "Prepare the inventory", "high", binding=binding,
+                       release_at=(at + timedelta(minutes=1)).isoformat(),
+                       target_at=(at + timedelta(minutes=3)).isoformat(),
+                       stop_sending_at=(at + timedelta(minutes=20 if can_recover else 7)).isoformat(),
+                       expires_at=(at + timedelta(minutes=25)).isoformat())
+        key = ws.start(request)["id"]
+        assert not sent
+    shift_clock(monkeypatch, minutes=4 if late else 2)
+    with closing(Workspace(profile)) as ws:
+        if expected == "near":
+            wait_for(lambda: ws.chat(key)[0]["scheduling"]["status"] == "waiting")
+            assert not sent
+            shift_clock(monkeypatch, minutes=11)
+            ws.host.call(ws.host.dispatcher.wake)
+        wait_for(lambda: ws.runs[key]["status"] in {"completed", "failed"})
+        assert ws.runs[key]["status"] == "completed"
+        assert sent == [expected]
+    with closing(Workspace(profile)) as ws:
+        assert ws.runs[key]["answer"] == "done"
+        assert sent == [expected]
 
 
 def test_blocked_future_allows_independent_work_and_expires_without_dispatch(settings, monkeypatch):
