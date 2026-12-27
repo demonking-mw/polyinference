@@ -26,6 +26,7 @@ from ..contracts import (
     DistributionRule,
     ModelQuery,
     OperationRequest,
+    OperationResult,
     Priority,
     ProcessSpec,
     ProgramRef,
@@ -34,10 +35,15 @@ from ..contracts import (
 from ..mcp_contracts import Classification, ToolEgress, ToolName, classification_max
 from ..primitives import canonical, digest, now, operation_fingerprint
 from ..runtime.kernel import KernelRuntime
-from .graphs import BUILDERS, MAX_PLAN_ITEM_CHARS, GraphContext
+from .graphs import BUILDERS, MAX_PLAN_ITEM_CHARS, GraphContext, _items, _simple_decision
 
 RAW_PROTOCOLS = {"chat", "responses", "anthropic", "gemini"}
 CODEX_PROTOCOL = "general-agents/codex-text/1"
+
+
+class ModelOutputLimit(RuntimeError):
+    message = ("The model reached its output limit before finishing. No partial answer was published. "
+               "Try asking for a smaller section.")
 
 
 def supports_model_endpoint(endpoint):
@@ -230,6 +236,10 @@ class V1AgentIO:
         async def perform():
             result = await self.runtime.execute(request)
             if result.state != "succeeded":
+                if (self.variant == "simple" and not capability and result.state == "failed"
+                        and result.execution_termination == "confirmed_stopped" and result.effects == "known"
+                        and result.extensions.get("polyinference/incomplete-generation")):
+                    raise ModelOutputLimit(ModelOutputLimit.message)
                 raise RuntimeError(f"{role}/{step}: {result.state}: {result.error}")
             self.runtime.processes.finish(process_id,
                 output_refs=[ref.model_dump(mode="json") for ref in result.output_refs])
@@ -247,6 +257,13 @@ class V1AgentIO:
 
     async def model(self, role: str, phase: str, prompt: str, step: str) -> str:
         return await self._model(role, phase, prompt, step)
+
+    def simple_reply_limit(self, step):
+        """Stable planning hint. The kernel still owns the physical output cap."""
+        role = self.role_aliases.get(self.general_role, self.general_role)
+        binding = self.runtime.config.role_bindings[role]
+        pair = self.runtime.config.token_limits_for_binding(binding)
+        return pair.output_tokens if pair else None
 
     async def simple_model(self, instructions, task, step, observation):
         return await self.search_model("general", "decide", instructions, task, step, [observation] if observation else [])
@@ -320,20 +337,85 @@ class V1AgentIO:
         output = await self._effect("local", step, payload, capability=self.lookup_capability)
         return json.dumps(output, ensure_ascii=False)
 
+    def _outcome(self, pid, step):
+        """Read the kernel's selected result. Never search for a successful sibling."""
+        records = self.runtime.records
+        request = records.get(self.prefix + "/request/" + pid)
+        if not request:
+            raise ValueError("Missing producing graph request")
+        root = OperationRequest.model_validate(request[1])
+        original = records.get("effect/" + root.operation_id)
+        if (not original or original[1]["request"] != request[1] or root.scope != self._scope(pid)
+                or root.logical_step_id != step or root.operation_id != "ga-effect-" + pid
+                or root.intent_digest != operation_fingerprint(root)):
+            raise ValueError("Invalid original graph request")
+        op = root.operation_id
+        fallback = records.get("model-fallback/" + op)
+        resolved = records.get("output-retry-outcome/" + op)
+        if fallback:
+            op = fallback[1]["request"]["operation_id"]
+        elif resolved:
+            op = resolved[1]["operation_id"]
+        saved = records.get("effect/" + op)
+        if not saved or saved[1]["state"] != "succeeded":
+            raise ValueError("Graph action requires a successful outcome")
+        effective = OperationRequest.model_validate(saved[1]["request"])
+        if (effective.scope != root.scope or effective.operation_id != op or effective.deadline != root.deadline
+                or effective.intent_digest != operation_fingerprint(effective)
+                or effective.grant_ref != root.grant_ref or effective.budget_account_ref != root.budget_account_ref
+                or self.runtime.model_retries.root(effective) != root.operation_id):
+            raise ValueError("Graph outcome has different authority")
+        if op != root.operation_id:
+            if fallback:
+                self.runtime.model_fallback.authorize(effective)
+            elif effective.extensions.get("runtime/model-retry"):
+                self.runtime.model_retries.authorize(effective)
+            elif effective.extensions.get("runtime/output-retry"):
+                self.runtime.model_retries.authorize_output(effective)
+            else:
+                raise ValueError("Unlinked graph outcome")
+        result = OperationResult.model_validate(saved[1].get("delivery_result") or saved[1]["result"])
+        process = records.get("process/" + pid)
+        if (result.state != "succeeded" or result.scope != root.scope or result.operation_id != op
+                or not result.output_refs or not process or process[1]["state"] != "completed"
+                or process[1]["output_refs"] != result.model_dump(mode="json")["output_refs"]):
+            raise ValueError("Graph outcome does not match completed process")
+        receipt = {"step": step, "pid": pid, "intent": root.intent_digest, "operation_id": op,
+                   "root": root.operation_id, "digest": digest(canonical(result))}
+        return receipt, root, effective, result
+
     async def simple_lookup(self, query, step, *, producing_turn):
         return await self.search_lookup(query, step, producing_turn=producing_turn, role=self.general_role)
 
+    def _search_source(self, query, step, producing_turn, role):
+        # The root may have failed. Check the delivered response before
+        # releasing a query derived from any of its authorized attempts.
+        caller = f"{self.process_prefix}-{role}-{producing_turn}"
+        receipt, intent, producer, outcome = self._outcome(caller, producing_turn)
+        for req in (intent, producer):
+            payload = req.payload
+            if not ((isinstance(payload, ModelQuery) and not payload.capability_requirements)
+                    or (isinstance(payload, AgentJob) and not payload.allowed_capabilities
+                        and payload.workspace_id == "none")) or payload.role != intent.payload.role:
+                raise ValueError("Search requires a tool-free producer")
+        text = json.loads(self.runtime.artifacts.read(outcome.output_refs[0]))["text"]
+        if isinstance(producer.payload, AgentJob):
+            text = CodexText.model_validate_json(text).text
+        if self.variant == "simple":
+            valid = step == producing_turn.replace("decide-", "lookup-") and _simple_decision(text) == ("lookup", query)
+        else:
+            questions = _items(text, "questions")
+            valid = producing_turn in {"plan", "plan-repair"} and any(
+                step == f"evidence-{index}" and query == value for index, value in enumerate(questions))
+        if not valid:
+            raise ValueError("Search query does not match its producing turn")
+        inputs = [part.content for part in intent.payload.context.parts]
+        inputs.extend(part.content for part in producer.payload.context.parts if part.content not in inputs)
+        return receipt, intent, inputs
+
     async def search_lookup(self, query, step, *, producing_turn, role):
         runtime = self.runtime
-        caller = f"{self.process_prefix}-{role}-{producing_turn}"
-        row = runtime.records.get(self.prefix + "/request/" + caller)
-        if not row:
-            raise ValueError("Search lookup has no producing model turn")
-        intent = OperationRequest.model_validate(row[1])
-        effect = runtime.records.get("effect/" + intent.operation_id)
-        if not effect or effect[1]["state"] != "succeeded":
-            raise ValueError("Search lookup requires a completed tool-free model turn")
-        inputs = [part.content for part in intent.payload.context.parts]
+        _, intent, inputs = self._search_source(query, step, producing_turn, role)
         label = classification_max(*(ref.classification for ref in inputs))
         scope, process = self._ensure_process("local", step, capability=self.simple_search_tool, input_refs=inputs)
         tools = runtime.bind_tools(
@@ -427,7 +509,8 @@ async def _invoke(io: V1AgentIO) -> dict:
         initial = None if saved.values else {"task": io.task, "documents": io.documents}
         # An account-backed result is project-labelled and cannot inform a second public query.
         lookup_limit = 1 if io.variant == "simple" and io.simple_search_tool == CHATGPT_SEARCH else 3
-        result = await graph.ainvoke(initial, thread, context=GraphContext(io, io.lookup_description, lookup_limit))
+        context = GraphContext(io, io.lookup_description, lookup_limit, has_documents=bool(io.documents))
+        result = await graph.ainvoke(initial, thread, context=context, durability="sync")
     key = io.prefix + "/result/" + io.variant
     retained = runtime.records.get(key)
     if retained:

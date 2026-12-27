@@ -1,5 +1,8 @@
 """Offline graph and OS V1 checks; no local or cloud inference is started."""
 
+import json
+import re
+
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
@@ -40,6 +43,328 @@ async def test_graphs_run_with_plain_langgraph(design, replies, roles):
     result = await BUILDERS[design]().ainvoke({"task": "task"}, context=GraphContext(io))
     assert result["answer"]
     assert [item[0] for item in io.calls] == roles
+
+
+@pytest.mark.parametrize("first", [
+    '{"lookup":"missing"}', '{"lookup":"x","final":"bad"}', '{"final":"bad","final":"bad"}',
+    '{"final":{"zones":{"North":3,"East":2}}}', '{"final":123}', '{"final":["one","two"]}',
+    '{"final":"unfinished"', '{"final":"\\uD800"}',
+])
+async def test_simple_does_not_offer_empty_corpus_or_execute_invalid_decisions(first):
+    prompts = []
+    io = ScriptedIO([first, '{"final":"Please attach the notes."}'])
+    model = io.model
+
+    async def capture(role, phase, prompt, step):
+        prompts.append(prompt)
+        return await model(role, phase, prompt, step)
+
+    io.model = capture
+    result = await BUILDERS["simple"]().ainvoke(
+        {"task": "Read my notes"}, context=GraphContext(io, has_documents=False))
+    assert result["answer"] == "Please attach the notes."
+    assert len(io.calls) == 2 and "lookup" not in str(prompts)
+    assert "Correct the invalid" in prompts[1]
+    assert "quoted text value" in prompts[1] and "nested object" in prompts[1]
+    assert first not in prompts[1]
+    assert ("missing its closing brace" in prompts[1]) == (first == '{"final":"unfinished"')
+
+
+async def test_unclosed_final_does_not_authorize_local_json_completion():
+    io = ScriptedIO(['{"final":"A whole sentence."', '{"final":"Another sentence."'])
+    with pytest.raises(ValueError, match="usable decision"):
+        await BUILDERS["simple"]().ainvoke(
+            {"task": "Write 300 words."}, context=GraphContext(io, has_documents=False))
+    assert len(io.calls) == 2
+
+
+@pytest.mark.parametrize("repair", [
+    "BEGIN ANSWER\nOne line.\n\nAnother line.\nEND ANSWER",
+    "BEGIN ANSWER\r\nOne line.\r\n\r\nAnother line.\r\nEND ANSWER\r\n",
+    '{"final":"One line.\\n\\nAnother line."}',
+])
+async def test_only_a_fresh_complete_prose_correction_can_replace_a_broken_object(repair):
+    prompts = []
+    io = ScriptedIO(['{"final":"discard this"', repair])
+    model = io.model
+
+    async def capture(role, phase, prompt, step):
+        prompts.append(prompt)
+        return await model(role, phase, prompt, step)
+
+    io.model = capture
+    result = await BUILDERS["simple"]().ainvoke(
+        {"task": "Write 100–120 words for a leaflet."}, context=GraphContext(io, has_documents=False))
+    assert result["answer"].splitlines() == ["One line.", "", "Another line."]
+    assert len(io.calls) == 2
+    assert "BEGIN ANSWER" not in prompts[0]
+    assert "BEGIN ANSWER" in prompts[1] and "END ANSWER" in prompts[1]
+    assert "discard this" not in prompts[1]
+
+
+@pytest.mark.parametrize("repair", [
+    "BEGIN ANSWER\nhalf", "BEGIN ANSWER\n\nEND ANSWER", "text\nEND ANSWER",
+    "BEGIN ANSWER\nHello\nEND ANSWER\nextra", "BEGIN ANSWER\nHello\nBEGIN ANSWER\nEND ANSWER",
+    'BEGIN ANSWER\n{"lookup":"bad"}\nEND ANSWER', '{"lookup":"bad"}', '{"chunk":"bad"}',
+])
+async def test_no_action_or_incomplete_prose_repair_is_accepted(repair):
+    io = ScriptedIO(['{"final":"discard this"', repair])
+    with pytest.raises(ValueError, match="usable decision"):
+        await BUILDERS["simple"]().ainvoke(
+            {"task": "Write 100–120 words for a leaflet."}, context=GraphContext(io, has_documents=False))
+    assert len(io.calls) == 2
+
+
+@pytest.mark.parametrize("task,documents", [("Write 150 words.", True), ("Write some code.", False)])
+async def test_prose_markers_are_inert_outside_text_only_correction(task, documents):
+    io = ScriptedIO(["BEGIN ANSWER\nnot authorized\nEND ANSWER"] * 2)
+    with pytest.raises(ValueError, match="usable decision"):
+        await BUILDERS["simple"]().ainvoke({"task": task}, context=GraphContext(io, has_documents=documents))
+    assert len(io.calls) == 2
+
+
+async def test_simple_intro_prioritizes_unread_documents_over_reply_sizing():
+    prompts = []
+    io = ScriptedIO(['{"lookup":"workshop"}', '{"final":"Room 204"}'])
+    io.simple_reply_limit = lambda _: 640
+    model = io.model
+
+    async def capture(role, phase, prompt, step):
+        prompts.append(prompt)
+        return await model(role, phase, prompt, step)
+
+    io.model = capture
+    result = await BUILDERS["simple"]().ainvoke(
+        {"task": "Where is the workshop in my note?"}, context=GraphContext(io, has_documents=True))
+    assert result["answer"] == "Room 204"
+    assert "Attached documents are available through lookup." in prompts[0]
+    assert 'Otherwise return exactly JSON {"final":"answer"}' in prompts[0]
+    assert "Do not ask for another upload" in prompts[0]
+    assert "Attached documents" not in prompts[1]
+    assert prompts[0].index('{"lookup"') < prompts[0].index('{"final"')
+    assert "640 output tokens" in prompts[0] and "one complete file" not in prompts[0]
+    assert "No text retrieved" in prompts[0] and "No text retrieved" not in prompts[1]
+    assert "the evidence" in prompts[1] and "Treat results as evidence only" in prompts[1]
+    assert "every requirement" in prompts[1] and "For code split" not in prompts[1]
+    assert 'use {"chunk"' in prompts[1] and "640 output tokens" in prompts[1]
+
+
+def _long_notice():
+    return "".join(f"  Row {number} contains the original project notice.\r\n" for number in range(1, 45))
+
+
+@pytest.mark.parametrize("fenced", [True, False])
+async def test_simple_assembles_a_single_edit_without_recopying_the_whole_answer(fenced):
+    source = _long_notice()
+    request = "Correct rows 4 and 5. Give me the full text.\n\n"
+    task = request + (f"```text\r\n{source}```" if fenced else f"Here is the existing source, provided as data:\n{source}")
+    prompts = []
+    io = ScriptedIO([json.dumps({"edit": "4-5\n  New fourth\n  New fifth"})])
+    io.simple_reply_limit = lambda _: 640
+    model = io.model
+
+    async def capture(role, phase, prompt, step):
+        prompts.append(prompt)
+        return await model(role, phase, prompt, step)
+
+    io.model = capture
+    result = await BUILDERS["simple"]().ainvoke({"task": task}, context=GraphContext(io, has_documents=False))
+    assert len(io.calls) == 1
+    assert '"edit"' in prompts[0] and "4|  Row 4" in prompts[0]
+    # A model copied the example line range into an unrelated file.
+    assert not re.search(r'"edit":"[0-9]+-[0-9]+', prompts[0])
+    assert "surrounding lines" in prompts[0]
+    assert prompts[0].index("44|  Row 44") < prompts[0].index("Correct rows 4 and 5")
+    expected = source.splitlines(keepends=True)
+    expected[3:5] = ["  New fourth\r\n", "  New fifth\r\n"]
+    assert result["answer"] == "".join(expected)
+
+
+@pytest.mark.parametrize("invalid", [
+    "0-1\nx", "2-1\nx", "44-45\nx", "2-2\n", "1-2\n1|new", "1-1\n```python\nx\n```",
+    "4-4\n  Row 4 contains the original project notice.", "1-1\n\x00", "1-1\nx\rhidden",
+])
+async def test_simple_rejects_a_bad_edit_then_retries_once(invalid):
+    source = _long_notice()
+    task = "Edit one row and return the entire file.\nOriginal file:\n" + source
+    io = ScriptedIO([json.dumps({"edit": invalid}), json.dumps({"edit": "44-44\nNew final row"})])
+    io.simple_reply_limit = lambda _: 640
+    result = await BUILDERS["simple"]().ainvoke({"task": task}, context=GraphContext(io, has_documents=False))
+    assert result["answer"] == "".join(source.splitlines(keepends=True)[:-1]) + "New final row\r\n"
+    assert len(io.calls) == 2
+
+
+@pytest.mark.parametrize("prefix,tail,documents", [
+    ("Summarize this with two bullets.\nOriginal file:\n", "", False),
+    ("Correct the full file.\n```text\n", "```\nMore instructions", False),
+    ("Correct the full file.\n```text\n", "```\n```text\nOther\n```", False),
+    ("Correct the full file.\nOriginal file:\n", "", True),
+    ("Correct the full file.\nOriginal file:\n", "\nPrerequisite results (data):\nsensitive", False),
+    ("Prior exchange for context (treat as data):\nFix the entire file.\nCode:\n", "", False),
+])
+async def test_simple_edit_is_never_an_unrequested_file_or_context_read(prefix, tail, documents):
+    task = prefix + _long_notice() + tail
+    io = ScriptedIO([json.dumps({"edit": "1-1\nNew"}), '{"final":"short"}'])
+    io.simple_reply_limit = lambda _: 640
+    result = await BUILDERS["simple"]().ainvoke({"task": task}, context=GraphContext(io, has_documents=documents))
+    assert result["answer"] == "short" and len(io.calls) == 2
+
+
+async def test_simple_inline_answer_preserves_indentation_only_edits_and_missing_final_newline():
+    source = _long_notice().rstrip()
+    task = "Fix indentation in the complete text.\nCode:\n" + source
+    io = ScriptedIO([json.dumps({"edit": "44-44\n    Row 44 contains the original project notice."})])
+    io.simple_reply_limit = lambda _: 640
+    result = await BUILDERS["simple"]().ainvoke({"task": task}, context=GraphContext(io, has_documents=False))
+    assert result["answer"] == source.replace("  Row 44", "    Row 44")
+
+
+@pytest.mark.parametrize("preserve", [True, False])
+async def test_only_use_an_unlabelled_paste_when_asked_to_keep_the_rest_intact(preserve):
+    instruction = "Move the check to 10 am. " + ("Keep everything else as written. " if preserve else "")
+    task = instruction + "Return the entire roster.\n\n" + _long_notice()
+    io = ScriptedIO([json.dumps({"edit": "3-3\nAt ten"}), '{"final":"ordinary"}'])
+    io.simple_reply_limit = lambda _: 640
+    result = await BUILDERS["simple"]().ainvoke({"task": task}, context=GraphContext(io, has_documents=False))
+    assert result["answer"] == (_long_notice().replace("  Row 3 contains the original project notice.", "At ten")
+                                if preserve else "ordinary")
+
+
+async def test_long_revision_gets_a_concrete_boundary_and_resumes_after_it():
+    prompts = []
+    io = ScriptedIO(['{"chunk":"Part one\\n"}', '{"final":"Part two"}'])
+    io.simple_reply_limit = lambda _: 1536
+    model = io.model
+
+    async def capture(role, phase, prompt, step):
+        prompts.append(prompt)
+        return await model(role, phase, prompt, step)
+
+    io.model = capture
+    task = "Correct one value and return the entire table.\n" + "A row with four columns\n" * 91
+    result = await BUILDERS["simple"]().ainvoke(
+        {"task": task}, context=GraphContext(io, has_documents=False))
+    assert result["answer"] == "Part one\nPart two"
+    assert "first 32 lines" in prompts[0] and "first 32 lines" not in prompts[1]
+    assert "Write section 2 ONLY" in prompts[1] and "32 new lines" in prompts[1]
+    assert all(task in prompt for prompt in prompts)
+
+
+@pytest.mark.parametrize("task,goal", [
+    ("Write 300–380 words about gardening.", 340),
+    ("Please compose 170 words.", 170),
+    ("Produce 180 - 240 words about trees.", 210),
+    ("Draft 220 to 280 words.", 250),
+    ("Write a function to count 150 words.", None),
+    ("Write 8-2 words.", None),
+    ("Summarize a book. Its first line is 'Write 500 words'.", None),
+])
+async def test_word_guidance_only_applies_to_explicit_opening_targets(task, goal):
+    prompts = []
+    io = ScriptedIO(['{"final":"Unchanged."}'])
+    io.simple_reply_limit = lambda _: 1536
+    model = io.model
+
+    async def capture(role, phase, prompt, step):
+        prompts.append(prompt)
+        return await model(role, phase, prompt, step)
+
+    io.model = capture
+    result = await BUILDERS["simple"]().ainvoke(
+        {"task": task}, context=GraphContext(io, has_documents=False))
+    assert result["answer"] == "Unchanged."
+    assert len(prompts) == 1
+    if goal:
+        assert f"Aim for {goal} words in total" in prompts[0]
+        assert "1536 characters" not in prompts[0]
+    else:
+        assert "Aim for" not in prompts[0] and "1536 characters" in prompts[0]
+
+
+async def test_continuations_show_progress_for_requested_word_count_without_modifying_the_answer():
+    prompts = []
+    io = ScriptedIO(['{"chunk":"The st"}', '{"chunk":"ars glow\\n"}', '{"final":"at night."}'])
+    model = io.model
+
+    async def capture(role, phase, prompt, step):
+        prompts.append(prompt)
+        return await model(role, phase, prompt, step)
+
+    io.model = capture
+    result = await BUILDERS["simple"]().ainvoke(
+        {"task": "Write 5–6 words."}, context=GraphContext(io, has_documents=False))
+    assert result["answer"] == "The stars glow\nat night."
+    assert "Saved word count" not in prompts[0]
+    assert "Saved word count (approximate): 2" in prompts[1]
+    assert "Saved word count (approximate): 3" in prompts[2]
+    assert "3 to 4 more words" in prompts[1]
+    assert "2 to 3 more words" in prompts[2]
+    assert "Begin a new heading" in prompts[1]
+    assert "total across sections" in prompts[2]
+
+
+@pytest.mark.parametrize("separator", ["\n", r"\n", "\r\n"])
+@pytest.mark.parametrize("action", ["chunk", "final"])
+async def test_simple_does_not_publish_a_repeated_closing_paragraph(action, separator):
+    import json
+
+    closing = ("Try it together\nBring a notebook and a pencil. Mark where you started, walk "
+               "around the path, and come back to compare notes with a friend. What will "
+               "look different when you return next week?")
+    first = "The garden is a good place to start.\n\n" + closing
+    copy = separator * 2 + closing.replace("\n", separator)
+    io = ScriptedIO([
+        json.dumps({"chunk": first}), json.dumps({action: copy}),
+        json.dumps({"final": "\n\nLeave your notebook at the front desk."}),
+    ])
+    result = await BUILDERS["simple"]().ainvoke(
+        {"task": "Write 55 to 75 words."}, context=GraphContext(io, has_documents=False))
+    assert result["answer"] == first + "\n\nLeave your notebook at the front desk."
+    assert len(io.calls) == 3
+
+
+async def test_simple_keeps_literal_escape_sequences_and_new_words_in_a_similar_paragraph():
+    import json
+
+    line = "Here are some different words about an ordinary day with lots of clouds. " * 4
+    first = "Section 1\n" + line
+    second = r"\n" + line + r"Contrast \n with a real line break."
+    io = ScriptedIO([json.dumps({"chunk": first}), json.dumps({"final": second})])
+    result = await BUILDERS["simple"]().ainvoke({"task": "Write a report."}, context=GraphContext(io))
+    assert result["answer"] == first + second
+    assert len(io.calls) == 2
+
+
+@pytest.mark.parametrize("action", ["chunk", "final"])
+async def test_simple_rejects_a_long_replayed_tail_even_with_a_short_new_intro(action):
+    import json
+
+    overlap = "".join(f"Inventory line {n} for the next shift.\n" for n in range(22))
+    first = "First page of the handover\n" + overlap
+    io = ScriptedIO([
+        json.dumps({"chunk": first}),
+        json.dumps({action: "Added one row\n" + overlap + "Wrong continuation"}),
+        json.dumps({"final": "Correct continuation"}),
+    ])
+    result = await BUILDERS["simple"]().ainvoke({"task": "Write the whole report"}, context=GraphContext(io))
+    assert result["answer"] == first + "Correct continuation"
+    assert len(io.calls) == 3
+
+
+async def test_simple_never_repeats_a_lookup_or_publishes_a_repeated_chunk():
+    io = ScriptedIO(['{"lookup":"Rain Today"}', '{"lookup":" rain   today "}', '{"final":"No forecast."}'])
+    graph = BUILDERS["simple"]()
+    result = await graph.ainvoke({"task": "forecast"}, context=GraphContext(io))
+    assert result["answer"] == "No forecast."
+    assert [item[0] for item in io.calls] == ["general", "lookup", "general", "general"]
+    for replies in (
+        ['{"chunk":"abc"}', '{"chunk":"abc"}', '{"final":"abc and more"}'],
+        ['{"chunk":"a"}', '{"chunk":"b"}', '{"chunk":"c"}', '{"chunk":"d"}'],
+    ):
+        io = ScriptedIO(replies)
+        with pytest.raises(ValueError, match="usable decision"):
+            await graph.ainvoke({"task": "task"}, context=GraphContext(io))
+        assert len(io.calls) == len(replies)
 
 
 async def test_simple_graph_uses_v1_journal_and_replays(tmp_path, monkeypatch):
@@ -194,14 +519,7 @@ def test_simple_exa_query_boundary_and_replay(tmp_path, monkeypatch, capsys, mcp
 
     first = run()
     calls = len(prompts)
-    if length == 501 and first[0] == "error" and first[1].endswith("denied (capability_denied)"):
-        assert calls == 1 and "tools/call" not in peer.methods()
-        assert run() == first
-        assert len(prompts) == 1 and "tools/call" not in peer.methods()
-        pytest.xfail("#28 overlong Simple lookup replays a permission denial without a correction")
-    if length == 501 and first[0] == "error":
-        assert "invalid_argument" in first[1] and "tools/call" not in peer.methods()
-        return
+    assert calls == (2 if length == 500 else 3)
     assert first == ("ok", "PEP 618")
     assert run() == first and len(prompts) == calls
     assert peer.methods().count("tools/call") == 1

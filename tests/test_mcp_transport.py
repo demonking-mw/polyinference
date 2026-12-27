@@ -542,13 +542,14 @@ async def test_independent_journals_never_reuse_external_write_key(tmp_path, mon
 
 
 class ScriptedModel:
-    def __init__(self, second='{"final":"09:00"}'):
+    def __init__(self, second='{"final":"09:00"}', *, query="opening time"):
         self.messages = []
         self.second = second
+        self.query = query
 
     async def generate(self, messages, _maximum):
         self.messages.append(messages)
-        text = '{"lookup":"opening time"}' if len(self.messages) == 1 else self.second
+        text = json.dumps({"lookup": self.query}) if len(self.messages) == 1 else self.second
         return {"text": text, "model": "fixture", "usage": {"total_tokens": 5}}
 
     async def close(self):
@@ -637,7 +638,8 @@ async def test_restricted_excerpt_survives_checkpoint_and_fences_public_query(tm
     runtime = KernelRuntime(cfg)
     try:
         await runtime.open()
-        model = ScriptedModel()
+        # A distinct follow-up must reach the egress guard, not the duplicate-query check.
+        model = ScriptedModel(query="closing time")
         await runtime.clients["local"].close()
         runtime.clients["local"] = model
         io = V1AgentIO(runtime, "simple", "Read the fixture.", {}, **options)

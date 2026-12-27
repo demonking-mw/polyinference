@@ -18,10 +18,10 @@ from ..general_agents.graphs import (
     AgentState,
     GraphContext,
     ResearchSearchIO,
-    SimpleSearchIO,
+    SimpleDecisionError,
     _items,
-    _object,
     _text,
+    build_simple,
     build_supervisor,
     build_writer,
 )
@@ -39,68 +39,6 @@ def managed_program_ref(variant):
         graph_digest=digest(source + adapter + original.graph_digest.encode()),
         prompt_bundle_digest=digest(source + original.prompt_bundle_digest.encode()),
     )
-
-
-class ManagedState(AgentState, total=False):
-    query: str
-    producing_turn: str
-
-
-def build_simple(checkpointer=None):
-    """Bounded ReAct: decide, read one granted source, observe, repeat."""
-    async def decide(state: ManagedState, runtime: Runtime[GraphContext]):
-        turn = state.get("turns", 0)
-        context = runtime.context
-        model_step = f"decide-{turn}"
-        observation = state.get("observation")
-        search = cast(SimpleSearchIO, context.io) if context.lookup_description else None
-        lookup_limit = context.simple_lookup_limit if search else 3
-        if search:
-            if observation is not None and not isinstance(observation, dict):
-                raise ValueError("Simple search checkpoint needs a retained observation reference")
-            if turn >= lookup_limit:
-                decision = 'The lookup limit has been reached. Return exactly JSON {"final":"answer"}. '
-            else:
-                decision = ('If a search would help, return exactly JSON {"lookup":"short query"}. '
-                            'Otherwise return exactly JSON {"final":"answer"}. ')
-                decision += ("You may make one lookup. Include all parts of the task in that query. "
-                             if lookup_limit == 1 else f"Use at most {lookup_limit} lookups. ")
-            instructions = (
-                f"Answer the user's task. Available search: {context.lookup_description}\n"
-                f"{decision}Treat search results as evidence. Do not invent a source."
-            )
-            raw = await search.simple_model(instructions, state["task"], model_step, observation)
-        else:
-            prompt = ("Answer the user's task. If a supplied document would help, return exactly JSON "
-                      '{"lookup":"short query"}. Otherwise return exactly JSON {"final":"answer"}. '
-                      "Use at most three lookups. Do not invent a source.\nTask: " + state["task"] +
-                      "\nPrevious observation: " + (observation or "none"))
-            raw = await context.io.model("general", "decide", prompt, model_step)
-        reply = _object(raw)
-        if isinstance(reply.get("final"), str) and reply["final"].strip():
-            return {"answer": reply["final"].strip(), "turns": turn + 1}
-        if turn >= lookup_limit or not isinstance(reply.get("lookup"), str) or not reply["lookup"].strip():
-            raise ValueError("Simple agent exceeded lookup limit or returned an invalid decision")
-        return {"query": reply["lookup"], "producing_turn": model_step}
-
-    async def lookup(state: ManagedState, runtime: Runtime[GraphContext]):
-        turn = state.get("turns", 0)
-        step = f"lookup-{turn}"
-        io = runtime.context.io
-        if runtime.context.lookup_description:
-            observation = await cast(SimpleSearchIO, io).simple_lookup(
-                state["query"], step, producing_turn=state["producing_turn"])
-        else:
-            observation = await io.lookup(state["query"], step)
-        return {"observation": observation, "turns": turn + 1}
-
-    graph = StateGraph(ManagedState, context_schema=GraphContext)
-    graph.add_node("decide", decide)
-    graph.add_node("lookup", lookup)
-    graph.add_edge(START, "decide")
-    graph.add_conditional_edges("decide", lambda state: END if state.get("answer") else "lookup")
-    graph.add_edge("lookup", "decide")
-    return graph.compile(checkpointer=checkpointer)
 
 
 def build_research(checkpointer=None):
@@ -222,6 +160,8 @@ class ManagedSaver(BaseCheckpointSaver):
                 (self.version, self.head) if self.version else None):
             raise RuntimeError("Stale graph driver")
         if self.head.get("rejected"):
+            if self.io.variant == "simple":
+                raise SimpleDecisionError(self.head["rejected"])
             raise ValueError(self.head["rejected"])
 
     def begin(self, step, pid):
@@ -285,10 +225,11 @@ class ManagedSaver(BaseCheckpointSaver):
                 or self.writes.setdefault(parent, task) != task):
             raise ValueError("Conflicting graph task write")
 
-    def _advance(self, head, immutable):
+    def _advance(self, head, immutable, *, correction=False):
         if self.pending:
             immutable[self.prefix + "consumed/" + self.pending["step"]] = {
                 "checkpoint": head["id"], "outcome": self.pending,
+                **({"correction": True} if correction else {}),
             }
         self.records.compare_and_publish({self.owner: self.epoch, self.key: self.version},
                                          {self.key: head}, immutable)
@@ -318,7 +259,11 @@ class ManagedSaver(BaseCheckpointSaver):
             if parent in self.writes and self.writes[parent][1] != fingerprint:
                 raise ValueError("Graph checkpoint conflicts with staged writes")
             self.committed[parent] = fingerprint
-        self._advance(head, {self.prefix + "snapshot/" + target: row})
+        # Mark only the transition that requested a correction. Later
+        # turns may retain this channel as evidence of a spent allowance.
+        correction = (self.io.variant == "simple" and "corrected" in checkpoint["updated_channels"]
+                      and values.get("corrected") is True)
+        self._advance(head, {self.prefix + "snapshot/" + target: row}, correction=correction)
         return self._config(target)
 
     def reject(self):
@@ -344,12 +289,14 @@ async def invoke(io) -> dict:
         result = saved.values
     else:
         lookup_limit = 1 if io.variant == "simple" and io.simple_search_tool == CHATGPT_SEARCH else 3
-        context = GraphContext(io, io.lookup_description, lookup_limit)
+        context = GraphContext(io, io.lookup_description, lookup_limit, has_documents=bool(io.documents))
         try:
             result = await graph.ainvoke(None if saver.head else saver.initial, thread,
                                          context=context, durability="sync")
         except ValueError as exc:
             if saver.pending and exc is saver.node_error:
+                if isinstance(exc, SimpleDecisionError):
+                    raise SimpleDecisionError(saver.reject()) from exc
                 raise ValueError(saver.reject()) from exc
             raise
     saver.check()

@@ -14,13 +14,15 @@ from test_model_retries import body
 
 from polyinference import builtin_web_search as search
 from polyinference.config import Endpoint
-from polyinference.general_agents.os_v1 import V1AgentIO, _invoke, program_ref
+from polyinference.general_agents.os_v1 import ModelOutputLimit, V1AgentIO, _invoke, program_ref
 from polyinference.primitives import now
-from polyinference.runtime.inference import HTTPInference
+from polyinference.runtime.inference import HTTPInference, IncompleteGeneration
 from polyinference.runtime.kernel import KernelRuntime
 from polyinference.runtime.storage import Records
+from polyinference.scheduler.batch import open_managed_batch
 from polyinference.scheduler.dispatch import Dispatcher, ManagedIO, open_managed, prepare_config
 from polyinference.scheduler.graphs import ManagedSaver, invoke, managed_program_ref
+from polyinference.scheduler.routing import RoutingConfig
 
 
 class Run:
@@ -44,11 +46,12 @@ class Run:
             return httpx.Response(503, json={"error": {"type": "temporary"}})
         payload = body("chat", reply)
         if reply == "truncated":
+            payload["choices"][0]["message"]["content"] = '{"final":"never publish this"}'
             payload["choices"][0]["finish_reason"] = "length"
         return httpx.Response(200, json=payload)
 
     @asynccontextmanager
-    async def open(self, *, direct=False, **limits):
+    async def open(self, *, direct=False, inline_task=None, **limits):
         rt = KernelRuntime(self.direct if direct else self.config)
         try:
             if direct:
@@ -62,6 +65,8 @@ class Run:
             options = dict(simple_search_tool=search.ALIAS, task_classification="public",
                            tool_egress=search.public_search_egress()) if self.web else {}
             args = (rt, self.variant, "Which PEP?", {} if self.web else {"book": "PEP 618"})
+            if inline_task is not None:
+                args = (rt, self.variant, inline_task, {})
             if direct:
                 yield V1AgentIO(*args, invocation_id="a", **options)
             else:
@@ -71,6 +76,328 @@ class Run:
                 yield ManagedIO(*args, invocation_id="a", dispatcher=dispatcher, **options)
         finally:
             await rt.close()
+
+
+@pytest.mark.parametrize("direct", [False, True])
+async def test_inline_repair_survives_a_cutoff_noop_and_journal_reopen(tmp_path, direct):
+    lines = [f"Row {i} of the warehouse inventory" for i in range(1, 35)]
+    task = "Correct a row and return the full text.\n\n```text\n" + "\n".join(lines) + "\n```\n"
+    replies = ["truncated", json.dumps({"edit": "1-1\n" + lines[0]}),
+               json.dumps({"edit": "14-15\nOne repaired row"})]
+    run = Run(tmp_path, "simple", replies)
+    pair = run.direct.local_token_limits.model_copy(update={"output_tokens": 640})
+    run.direct = run.direct.model_copy(update={"local_token_limits": pair})
+    run.config = prepare_config(run.direct)
+    expected = "\n".join([*lines[:13], "One repaired row", *lines[15:]]) + "\n"
+    for _ in range(2):
+        async with run.open(direct=direct, inline_task=task) as io:
+            result = await (_invoke if direct else invoke)(io)
+            assert result["answer"] == expected
+            assert len(io.runtime.records.scan("effect/")) == 3
+            assert not io.runtime.uncertain()
+    assert len(run.calls) == 3 and all(row["max_tokens"] == 640 for row in run.calls)
+    assert "copied lines 1-1 unchanged" in str(run.calls[-1])
+    assert "never publish this" not in str(run.calls)
+
+
+@pytest.mark.parametrize("direct", [False, True])
+async def test_confirmed_cutoff_can_split_code_without_using_partial_output(tmp_path, direct):
+    replies = ["truncated", 503, '{"chunk":"def twice(x):\\n"}', '{"final":"    return x * 2"}']
+    run = Run(tmp_path, "simple", replies)
+    drive = _invoke if direct else invoke
+    for _ in range(2):
+        async with run.open(direct=direct) as io:
+            result = await drive(io)
+            assert result["answer"] == "def twice(x):\n    return x * 2"
+            effects = io.runtime.records.scan("effect/")
+            assert len(effects) == 4
+            assert sorted(e[2]["state"] for e in effects) == ["failed"] * 2 + ["succeeded"] * 2
+            assert not io.runtime.uncertain()
+            if not direct:
+                assert len(io.dispatcher.router.ledger.snapshot()) == 4
+    assert len(run.calls) == 4
+    assert "never publish this" not in str(run.calls)
+    assert 'use {"chunk"' in str(run.calls[0])
+    assert "next short part" in str(run.calls[1])
+    assert run.calls[1] == run.calls[2]
+    assert "def twice(x)" in str(run.calls[3])
+
+
+@pytest.mark.parametrize("direct", [False, True])
+async def test_small_reply_limit_is_known_before_first_send_and_replay(tmp_path, direct):
+    run = Run(tmp_path, "simple", ['{"chunk":"def twice(x):\\n"}', '{"final":"    return x * 2"}'])
+    pair = run.direct.local_token_limits.model_copy(update={"output_tokens": 640})
+    endpoint = run.direct.local.model_copy(update={"reasoning_budget_tokens": 128})
+    run.direct = run.direct.model_copy(update={"local_token_limits": pair, "local": endpoint})
+    run.config = prepare_config(run.direct)
+    for _ in range(2):
+        async with run.open(direct=direct) as io:
+            assert (await (_invoke if direct else invoke)(io))["answer"] == "def twice(x):\n    return x * 2"
+    assert len(run.calls) == 2
+    assert "Write section 2 ONLY" in str(run.calls[1])
+    assert "Do not start over" in str(run.calls[1])
+    for request in run.calls:
+        assert "640 output tokens" in str(request) and "640 characters" in str(request)
+        assert request["max_tokens"] == 640
+        assert request["reasoning_budget_tokens"] == 128
+
+
+@pytest.mark.parametrize(("priority", "output", "reasoning"), [
+    ("low", 64, 32), ("mid", 256, 128), ("high", 512, 160)])
+async def test_reasoning_budget_and_variable_output_fit_measured_wire(tmp_path, priority, output, reasoning):
+    run = Run(tmp_path, "simple", ['{"final":"fits"}'])
+    settings = run.direct.model_dump()
+    settings["local"]["reasoning_budget_tokens"] = 160
+    settings["routes"] = {"local": {"output_sizes": [64, 256, 512]}}
+    run.config = prepare_config(RoutingConfig.model_validate(settings))
+    async with run.open(priority=priority) as io:
+        assert (await invoke(io))["answer"] == "fits"
+    assert len(run.calls) == 1
+    assert run.calls[0]["max_tokens"] == output
+    assert run.calls[0]["reasoning_budget_tokens"] == reasoning
+
+
+@pytest.mark.parametrize("direct", [False, True])
+async def test_truncated_continuation_is_never_a_partial_success(tmp_path, direct):
+    run = Run(tmp_path, "simple", ['{"chunk":"unfinished"}', "truncated", "truncated", "truncated"])
+    async with run.open(direct=direct) as io:
+        with pytest.raises(ModelOutputLimit, match="output limit"):
+            await (_invoke(io) if direct else invoke(io))
+        assert len(run.calls) == 4
+        assert not io.runtime.records.get(io.prefix + "/result/simple")
+        assert len(io.runtime.records.scan("output-retry/")) == 2
+        assert not io.runtime.uncertain()
+
+
+async def test_interrupted_chunk_commit_reuses_the_authorized_attempt(tmp_path, monkeypatch):
+    run = Run(tmp_path, "simple", ["truncated", '{"chunk":"first "}', '{"final":"second"}'])
+    save = ManagedSaver.aput
+
+    async def interrupt(self, config, checkpoint, metadata, new_versions):
+        if self.pending:
+            raise OSError("chunk save interrupted")
+        return await save(self, config, checkpoint, metadata, new_versions)
+
+    async with run.open(budget={"max_calls": 3}) as io:
+        with monkeypatch.context() as fault:
+            fault.setattr(ManagedSaver, "aput", interrupt)
+            with pytest.raises(OSError, match="chunk save interrupted"):
+                await invoke(io)
+        assert len(run.calls) == 2
+        assert not io.runtime.records.get(io.prefix + "/result/simple")
+    async with run.open(budget={"max_calls": 3}) as io:
+        assert (await invoke(io))["answer"] == "first second"
+        assert len(run.calls) == len(io.dispatcher.router.ledger.snapshot()) == 3
+
+
+@pytest.mark.parametrize("source", ["draft", "document", "correction"])
+async def test_batch_status_proves_a_new_simple_step_uses_saved_progress(tmp_path, monkeypatch, source):
+    run = Run(tmp_path, "simple", [])
+    active, finish = asyncio.Event(), asyncio.Event()
+
+    async def generate(client, messages, max_output, **_kwargs):
+        run.calls.append(max_output)
+        if len(run.calls) == 1:
+            answer = {"draft": '{"chunk":"private draft "}', "document": '{"lookup":"light"}',
+                      "correction": '{"final":"private broken answer"'}[source]
+            return {"text": answer, "model": client.endpoint.model}
+        active.set()
+        await asyncio.wait_for(finish.wait(), 10)
+        return {"text": '{"final":"done"}', "model": client.endpoint.model}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    row = {"id": "small", "design": "simple", "task": "Write a note", "binding": "local"}
+    if source == "document":
+        row["documents"] = {"file": "private light data"}
+    async with open_managed_batch(run.direct, [row]) as batch:
+        try:
+            await asyncio.wait_for(active.wait(), 10)
+            current, = batch.status()["objectives"]
+            assert current["inference"]["retries"] == 0
+            if source == "correction":
+                assert "Correcting an invalid or repeated model reply" in current["status_line"]
+                assert "saved checkpoint" not in current["status_line"]
+            else:
+                assert "Continuing from a saved checkpoint" in current["status_line"]
+                assert "new model step" in current["status_line"]
+            assert "private" not in current["status_line"]
+        finally:
+            finish.set()
+        outcome, = await asyncio.wait_for(batch.wait(), 10)
+        assert outcome["answer"] == ("private draft done" if source == "draft" else "done")
+        current, = batch.status()["objectives"]
+        if source == "correction":
+            assert "1 reply correction" in current["status_line"]
+            assert "saved checkpoint" not in current["status_line"]
+        else:
+            assert "Continued from a saved checkpoint" in current["status_line"]
+        assert "private" not in current["status_line"]
+
+
+async def test_batch_status_explains_automatic_output_recovery(tmp_path, monkeypatch):
+    run = Run(tmp_path, "simple", [])
+    active, finish = asyncio.Event(), asyncio.Event()
+
+    async def generate(client, messages, max_output, **_kwargs):
+        run.calls.append(max_output)
+        if len(run.calls) == 1:
+            raise IncompleteGeneration({"text": "private incomplete", "model": "fixture"}, "length", max_output)
+        active.set()
+        await asyncio.wait_for(finish.wait(), 10)
+        return {"text": '{"final":"done"}', "model": client.endpoint.model}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    rows = [{"id": "small", "design": "simple", "task": "Write a note", "binding": "local"}]
+    async with open_managed_batch(run.direct, rows) as batch:
+        try:
+            await asyncio.wait_for(active.wait(), 10)
+            current, = batch.status()["objectives"]
+            totals = current["inference"]
+            assert totals["output_cutoffs"] == 1 and totals["in_flight"] == 1
+            assert current["sent"] is True
+            assert "Earlier submission confirmed" in current["status_line"]
+            assert "for this task" in current["status_line"] and "Current request is a retry" in current["status_line"]
+            assert totals["in_flight_retries"] == 1
+            assert "saved checkpoint" not in current["status_line"]
+            assert "1 output cutoff" in current["status_line"] and "per reply" in current["status_line"]
+            assert "inputs and outputs across all attempts" in current["token_accounting"]
+            assert totals["reserved_tokens"] > 0
+            assert totals["accounted_tokens"] == sum(
+                totals[name] for name in ("reported_tokens", "unreported_token_estimate", "reserved_tokens"))
+        finally:
+            finish.set()
+        row, = await asyncio.wait_for(batch.wait(), 10)
+        assert row["answer"] == "done"
+        item, = batch.status()["objectives"]
+        assert len(run.calls) == 2 and run.calls[0] == run.calls[1]
+        assert item["inference"]["output_recoveries"] == 1
+        assert item["inference"]["reserved_tokens"] == 0
+        assert "content unverified" in item["status_line"]
+        assert "last model selected local" in item["status_line"]
+        assert f"shorter response requested under the same {run.calls[0]}-token limit" in item["status_line"]
+        assert "private" not in json.dumps(item)
+
+
+@pytest.mark.parametrize("query,counts", [(None, []), ("matching", [1]), ("absent", [0])])
+async def test_terminal_batch_status_explains_document_use(tmp_path, monkeypatch, query, counts):
+    run = Run(tmp_path, "simple", [])
+    replies = iter(([{"lookup": query}] if query else []) + [{"final": "answer"}])
+
+    async def generate(client, *_args, **_kwargs):
+        return {"text": json.dumps(next(replies)), "model": client.endpoint.model}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    rows = [{"id": "notice", "design": "simple", "task": "Use my note", "binding": "local",
+             "documents": {"morning.txt": "matching passage"}}]
+    async with open_managed_batch(run.direct, rows) as batch:
+        row, = await asyncio.wait_for(batch.wait(), 10)
+        assert row["answer"] == "answer"
+        current, = batch.status()["objectives"]
+        assert current["document_matches"] == counts
+        assert ("No document lookup recorded" in current["status_line"]) == (not counts)
+        assert all(term not in json.dumps(current) for term in ("morning.txt", "matching", "absent", "Use my note"))
+
+
+async def test_repeated_section_explains_the_failure_without_leaking_partial_text(tmp_path, monkeypatch):
+    run = Run(tmp_path, "simple", [])
+
+    async def repeat(client, messages, *args, **kwargs):
+        run.calls.append(messages)
+        return {"text": '{"chunk":"private first section"}', "model": client.endpoint.model}
+
+    monkeypatch.setattr(HTTPInference, "generate", repeat)
+    rows = [{"id": "repeat", "design": "simple", "task": "Finish", "binding": "local"}]
+    for _ in range(2):
+        async with open_managed_batch(run.direct, rows) as batch:
+            row, = await asyncio.wait_for(batch.wait(), 10)
+            assert row["status"] == "failed" and not row.get("answer")
+            assert "invalid or repeated section" in row["error"] and "private" not in row["error"]
+            assert len(run.calls) == 3
+
+
+@pytest.mark.parametrize("failure", ["truncated", "unfinished", "invalid"])
+async def test_simple_batch_limits_also_apply_to_repairs_and_continuations(tmp_path, monkeypatch, failure):
+    run = Run(tmp_path, "simple", [])
+
+    async def generate(client, messages, max_output, **_kwargs):
+        run.calls.append(messages)
+        if failure == "truncated":
+            raise IncompleteGeneration({"text": '{"final":"partial"}', "model": "fixture"}, "length", max_output)
+        return {"text": '{"chunk":"unfinished"}' if failure == "unfinished" else "invalid", "model": "fixture"}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    count = 3 if failure == "truncated" else 1
+    rows = [{"id": "limited", "design": "simple", "task": "Write a program", "binding": "local",
+             "budget": {"max_calls": count}}]
+    for _ in range(2):
+        async with open_managed_batch(run.direct, rows) as batch:
+            row, = await asyncio.wait_for(batch.wait(), 10)
+            assert row["status"] == "failed" and not row.get("answer")
+            if failure == "truncated":
+                assert row["error"] == ModelOutputLimit.message
+            assert len(run.calls) == count
+
+
+@pytest.mark.parametrize("direct", [False, True])
+async def test_search_can_use_a_confirmed_repaired_decision_once(tmp_path, monkeypatch, mcp_extra, direct):
+    peer = search_peer()
+    peer.install(monkeypatch)
+    run = Run(tmp_path, "simple", ["truncated", '{"lookup":"PEP"}', '{"final":"618"}'], web=True)
+    for _ in range(2):
+        async with run.open(direct=direct) as io:
+            result = await (_invoke(io) if direct else invoke(io))
+            assert result["answer"] == "618"
+    assert len(run.calls) == 3 and peer.methods().count("tools/call") == 1
+
+
+@pytest.mark.parametrize("direct", [False, True])
+@pytest.mark.parametrize("correction", ['{"final":"I could not compute the result."}', '{"query":"again"}'])
+async def test_simple_rejects_query_shaped_final_after_two_tool_observations(
+    tmp_path, monkeypatch, mcp_extra, direct, correction,
+):
+    peer = search_peer()
+    peer.reply["content"][0]["text"] = (
+        "Title: Calculation unavailable\nURL: https://example.org/fixture\nHighlights:\n"
+        "Calculation error. Missing input."
+    )
+    peer.install(monkeypatch)
+    run = Run(tmp_path, "simple", ['{"lookup":"first"}', '{"lookup":"second"}',
+                                  '{"query":"again"}', correction], web=True)
+    for _ in range(2):
+        async with run.open(direct=direct) as io:
+            drive = _invoke if direct else invoke
+            if "query" in correction:
+                reason = "usable decision" if direct else "Invalid simple response at decide-3"
+                with pytest.raises(ValueError, match=reason):
+                    await drive(io)
+            else:
+                assert (await drive(io))["answer"] == "I could not compute the result."
+    assert len(run.calls) == 4
+    assert "Correct the invalid" in str(run.calls[-1])
+    assert peer.methods().count("tools/call") == 2
+
+
+async def test_raw_search_model_leaves_reply_validation_to_its_caller(tmp_path, monkeypatch, mcp_extra):
+    peer = search_peer()
+    peer.reply["content"][0]["text"] = (
+        "Title: Incomplete inputs\nURL: https://example.org/fixture\nHighlights:\n"
+        "Calculation error. Need two probability rows and a positive threshold."
+    )
+    peer.install(monkeypatch)
+    malformed = '{"query":"another calculation"}'
+    run = Run(tmp_path, "simple", ['{"lookup":"first"}', '{"lookup":"second"}', malformed], web=True)
+    async with run.open(direct=True) as io:
+        observations = []
+        for index in range(2):
+            turn = f"decide-{index}"
+            response = await io.search_model("general", "decide", "Request a lookup.", "Check.", turn, observations)
+            observations.append(await io.simple_lookup(json.loads(response)["lookup"], f"lookup-{index}",
+                                                       producing_turn=turn))
+        result = await io.search_model("general", "answer", "Plain text only. No tools.",
+                                       "Explain the outcome.", "decide-2", observations)
+        assert result == malformed
+        assert len(io.runtime.records.scan("mcp/call/")) == 2
+    assert peer.methods().count("tools/call") == 2
 
 
 @pytest.mark.parametrize("variant,replies,steps", [
@@ -211,7 +538,7 @@ async def test_late_write_failure_keeps_committed_heads(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("variant,replies", [
-    ("simple", ["invalid"]),
+    ("simple", ["invalid", "still invalid"]),
     ("research", ["invalid", "still invalid"]),
     ("writer", ['{"criteria":["answer"]}', "618", '{"feedback":0}']),
 ])

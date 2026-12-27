@@ -85,9 +85,100 @@ repeated completed invocation replays settled effects. A paused or uncertain
 process remains held for operator inspection; this runner has no generic Resume.
 Use a new state directory for new input or changed graph/configuration. Research cites URLs or source IDs from the selected evidence. Claim verification
 depends on the reporting model.
-Simple also uses this lookup when no external tool is selected. The corpus is limited to 64 documents
+Simple offers document lookup only for a nonempty corpus without a selected external tool. The corpus is limited to 64 documents
 and 128 KB. Each query returns at most three excerpts of 2,000 characters, chosen
 to cover query terms within each selected document.
+
+## Long answers and Simple recovery
+
+Direct and scheduled Simple use the same graph. An ordinary decision uses
+one JSON field. A `lookup` asks for a new query of at most 500 characters. A
+`chunk` supplies a complete section of a long answer. A `final` supplies the
+answer or its last section, including a clarification question if needed.
+After the first section, Simple stops offering tools. The next turn gets
+the original task, retained observation and up to 2,000 trailing characters
+of accepted sections as data. Sections join without inserted separators so
+code indentation and line breaks can cross a turn boundary. For a configured
+reply limit of 2,048 tokens or less the agent gives an early section target
+in the prompt. Managed selection uses the smallest declared bound among
+the permitted bindings and step limits so a priority change cannot rewrite
+an in-progress section. For multiline inputs longer than the target, Simple
+also suggests a line boundary when the limit is 257–2,048 tokens. It asks
+for the first section, then only new lines on later turns. This guidance
+never cuts an answer or changes how the parts join. The OS enforces
+the actual token ceiling. See `docs/guides/configuration.md` for local
+providers that also support a reasoning budget.
+
+For prose, start with a clear target such as “Write 300–380 words” or
+“Draft 200 words”. At 257–2,048 output tokens, an ordinary Simple writing
+request can use a word target in place of the source-code character hint.
+The target applies across sections. A later turn sees the approximate
+whitespace-separated count of all saved text and, when short, how many
+words remain. Counts can include headings and partial words. This does
+not certify length, add filler or grant extra turns.
+
+When the task includes documents, the first decision offers lookup before
+reply sizing. Word the query using terms in the document. The next turn
+receives the matching text as evidence. The number of matches for each
+consumed lookup appears in status on completion. Even a successful match
+can lead to an incorrect answer. Check the result against the original.
+
+For a small correction to a long inline file, Simple can ask the model for
+one replacement range. Ask for the full corrected file and put the source
+last, in a single fenced block or after a heading such as `Original file:`.
+An unlabeled paste must be a single block after a blank line. Explicitly
+ask to return the whole document and keep everything else unchanged.
+For example, ask to fix the weekday in the third line and return the full
+text. This optimization recognizes English revision requests with an
+explicit whole-file or whole-text instruction. It applies to 2–300 numbered
+lines of input longer in characters than a 257–2,048 token planning limit.
+Search, document lookups, prior exchanges and appended batch results are
+excluded. Other tasks keep the ordinary answer and section protocol.
+
+The agent numbers the original and puts the user's request after the
+source. It asks the model to compare surrounding lines when text repeats.
+An `edit` string gives an inclusive line range on its first line and the
+replacement below it. Simple joins the new lines to the original unchanged
+lines and returns the assembled **answer**. It never opens, changes or runs
+a file. A malformed range or unchanged edit can use the existing correction
+turn. This checks the shape of the edit. Review the chosen lines and the
+answer for meaning. A single edit cannot represent several disjoint ranges
+without repeating the intervening lines.
+
+The usual limit is four model decisions, including any lookups, continuations
+and one correction of an invalid or repeated decision. ChatGPT Search uses
+two decisions with at most one lookup. Only `final` can end the last turn.
+Simple rejects duplicate fields and repeated queries after case and whitespace
+normalization. At a section boundary it also checks for a substantial exact
+replay of the saved ending. If the preceding 512 characters contain six
+distinct nonempty lines and recur in the first 1,024 characters, it requests
+a correction within the existing turn budget. The same applies when the
+whole continuation matches the saved ending and has at least 160 characters
+and 16 distinct words. That comparison also recognizes double-escaped line
+breaks. It never removes lines or unescapes the delivered text on its own.
+Intentionally repeated passages can trigger this check. It never
+treats a partial provider reply as a section or action.
+If a settled object stops just after a closing quote, a JSON correction
+can identify the missing closing brace. Simple never supplies a missing
+delimiter to accept a malformed result.
+
+One narrow writing correction can ask for a fresh, complete answer between
+standalone `BEGIN ANSWER` and `END ANSWER` lines. This applies to explicit
+numeric word targets without tools, documents, edits or saved sections.
+When a reply limit is known, it must allow at least three tokens per word
+at the upper end of the request. Both markers must be present exactly once.
+An ordinary one-field `final` is also valid on this turn. Neither a partial
+reply, a tool request nor a new section can finish this correction.
+The model remains responsible for correctness across sections.
+
+A confirmed cutoff can trigger a smaller, separately charged OS attempt
+within the existing allowance. A failed first attempt can lead to a successful
+lookup decision. The adapter verifies the effective producer, delivered query
+and input labels before Search. Each new decision still needs available time,
+budget and an authorized destination. Exhausting the cutoff attempts ends the
+request with an output-limit message. No partial result artifact is published.
+If this happens, request a smaller section in a new task. An uncertain effect
+still requires inspection. No retry reopens an incompatible source pin.
 
 ## Concurrent batches
 
@@ -121,8 +212,9 @@ via `--allow-add`. See `docs/modules/scheduler.md` for previews, controls,
 deadlines, model brackets, workflow branches and compatible recovery.
 
 Managed execution wraps the same prompts and OS requests with a separately
-pinned graph. Simple and Research split multiple effects into individual
-checkpoints. Supervisor and Writer reuse their original graph builders.
+pinned graph. Simple checkpoints every decision and lookup in both modes.
+Managed Research checkpoints each lookup and extraction separately.
+Supervisor and Writer reuse their original graph builders.
 The managed saver checks input digests, original grants, physical attempt
 lineage and verified artifacts before committing a continuation. A direct
 program's historical source identity remains valid for its original launcher.
@@ -168,9 +260,11 @@ active top-level effect. Different chat invocations can hold separate workers.
 ## Verification
 
 `tests/test_general_agents.py` runs all four pure graphs with scripted replies
-and all four through the real OS journal and process boundary. The OS tests
-substitute an in-memory LangGraph saver because this host's async SQLite
-connection stalls; persistent graph checkpoint recovery is therefore unverified.
+and all four through the real OS journal and process boundary. Some tests
+substitute an in-memory LangGraph saver to force OS receipt replay.
+The file-backed cases in `tests/scheduler/test_graphs.py` cover both adapters,
+including a cutoff followed by a service error, successful code assembly,
+deduplicated Search, budget exhaustion and a managed checkpoint interruption.
 These are shape and boundary checks, not model-quality evaluations. No local
 inference or live cloud call was made. See `development-docs/FIXES.md#fix-0192`
 for exact results and host limits.
