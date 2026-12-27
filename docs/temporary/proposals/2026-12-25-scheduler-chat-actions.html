@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PolyInference · Agent tasks and schedules · Design review</title>
+<style>
+:root{color-scheme:dark;--bg:#101417;--panel:#171c20;--raised:#222a30;--line:#313c43;--ink:#edf3f5;--sub:#acbbc5;--mint:#8de4ce;--blue:#86bbff;--gold:#ffcf83}
+*{box-sizing:border-box}
+body{margin:0;background:#0c1013;color:var(--ink);font:15px/1.52 Inter,"Segoe UI",system-ui,sans-serif}
+button{cursor:pointer;font:inherit;color:inherit;border:0;background:transparent;padding:0;text-align:left}
+button:hover{color:var(--mint)}
+button:focus-visible,summary:focus-visible{outline:2px solid var(--mint);outline-offset:3px}
+[hidden]{display:none!important}
+main{width:min(1180px,94%);margin:26px auto 48px}
+header,.row,nav,.group,.side,.toolbar,.brand,.title,.end,.preview{display:flex;align-items:center;gap:12px}
+header,.row,.group,.side,.toolbar,.title,.end{justify-content:space-between}
+header{flex-wrap:wrap;margin-bottom:20px}
+.brand{font-size:17px;font-weight:680;letter-spacing:-.45px}
+svg{vertical-align:middle;flex:none}
+.cap,.section{font-size:11px;font-weight:720;letter-spacing:1.65px;text-transform:uppercase;color:var(--sub)}
+.brand .cap{padding-left:15px;border-left:1px solid var(--line)}
+nav{border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:4px;gap:3px;flex-wrap:wrap}
+nav button{font-weight:560;color:var(--sub);font-size:13px;padding:8px 13px;border-radius:8px}
+nav button[aria-pressed=true]{background:#29433e;color:var(--mint)}
+.frame{border:1px solid var(--line);border-radius:16px;display:grid;grid-template-columns:260px minmax(0,1fr);overflow:hidden;min-height:565px;background:var(--bg);box-shadow:0 20px 45px #0003}
+aside{background:var(--panel);padding:22px 15px;border-right:1px solid var(--line)}
+.new,.box,.act,.pill,.prompt{background:var(--panel);border:1px solid var(--line);border-radius:8px}
+.new{background:var(--raised);padding:9px 13px;font-weight:600}
+.group{font-size:13px;color:#c2cfd7;font-weight:620;margin:19px 9px 5px}
+.count{font-size:12px;font-weight:500;color:var(--sub)}
+.group .jump{font-size:12px;color:var(--mint);font-weight:630}
+.side{padding:9px 10px;width:100%;border-radius:9px;line-height:1.48;font-weight:520;font-size:14px;display:block}
+.side small,.sub,small{color:var(--sub);font-size:12px;font-weight:440;display:block}
+.side small{margin-top:3px}
+.side.active{background:#213531;color:#d9fff3}
+.side.active small{color:#a8d3c7}
+.section{color:var(--mint);margin-bottom:6px}
+section{padding:32px clamp(22px,4vw,52px) 30px;align-self:stretch;min-width:0}
+h1,h2,p{margin:0}
+h1{letter-spacing:-.95px;font-size:clamp(22px,2.4vw,29px);line-height:1.25;font-weight:620}
+h2{font-size:17px;letter-spacing:-.25px;font-weight:640}
+.title{margin-bottom:22px;flex-wrap:wrap}
+.title p{font-size:13px;color:var(--sub);margin-top:7px}
+.act,.pill{padding:8px 13px;font-size:13px;font-weight:570;display:inline-block}
+button.act:hover{border-color:var(--mint)}
+.primary,button.primary:hover{background:var(--mint);color:#07251d;border-color:var(--mint);font-weight:650}
+.toolbar,.end{flex-wrap:wrap;font-size:13px;color:var(--sub)}
+.toolbar{margin:10px 0 16px}
+.toolbar>div{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.line{color:var(--mint);font-weight:600}
+.tasks{border-top:1px solid var(--line)}
+.task{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) auto;gap:16px;align-items:center;padding:19px 0;border-bottom:1px solid var(--line)}
+.task strong{display:block;font-weight:590;letter-spacing:-.2px}
+.task small{margin-top:4px}
+.pill{font-size:11px;padding:3px 8px;border-radius:6px;background:#193029;border-color:#36534b;color:var(--mint);white-space:nowrap;margin-left:5px}
+.amber{color:var(--gold);background:#342e23;border-color:#58482e}
+.muted{color:var(--sub)}
+.note,.preview{margin-top:23px;padding:15px 18px;background:#172420;border:1px solid #2c4840;border-radius:10px;color:#bee5d9;font-size:13px}
+.preview{justify-content:space-between;flex-wrap:wrap}
+.caption{color:#bac9d2;margin:19px 4px 0;max-width:88ch;font-size:14px}
+.caption b{color:var(--ink)}
+.form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px 17px;font-size:13px;color:var(--sub)}
+.box{padding:10px 12px;margin-top:5px;color:var(--ink);font-size:14px}
+.wide{grid-column:1/-1}
+.end{margin-top:22px;justify-content:flex-end}
+.end .muted{margin-right:auto}
+.run{display:flex;flex-direction:column;font-size:12px}
+.run b{color:var(--ink);font-size:16px}
+.bubble{padding:15px 19px;background:var(--raised);margin:24px 0 20px auto;border-radius:16px 16px 3px 16px;max-width:82%;font-size:15px}
+.prompt{padding:19px 21px;border-radius:16px;border-color:#60746f;line-height:1.8;margin-top:24px}
+.prompt .toolbar{margin:22px 0 0}
+.chip{color:var(--blue);font-weight:550;display:inline;line-height:1.4;vertical-align:baseline}
+.chip svg{margin-right:4px;vertical-align:-3px}
+.source{border-left:2px solid var(--blue);padding-left:14px;margin:17px 0;font-size:14px;color:#c8d9e7}
+.text{font-size:14px;color:#c1cdd5;margin:9px 0 14px}
+.reply{display:grid;grid-template-columns:auto 1fr;gap:13px;align-items:start;margin-top:24px}
+.ok{display:grid;place-items:center;background:#24463c;color:var(--mint);width:29px;height:29px;border-radius:50%;font-weight:bold}
+.detail{background:var(--panel);padding:17px 19px;border:1px solid var(--line);border-radius:11px}
+.detail .row{flex-wrap:wrap}
+.detail small{margin-top:6px;font-size:13px}
+.foot{margin-top:8px;color:#91a1ae;font-size:12px}
+.steps{font-size:13px;color:var(--sub);display:flex;gap:8px;margin-bottom:17px}
+@media(max-width:880px){.frame{grid-template-columns:215px minmax(0,1fr)}aside{padding:14px 10px}.task{grid-template-columns:1fr auto;gap:8px}.task>div:nth-child(2){grid-column:1;grid-row:2;font-size:13px}.task>button,.task>span{grid-column:2;grid-row:1/3}.title{gap:10px}.side{font-size:13px}.side small{white-space:normal}}
+@media(max-width:680px){main{width:95%;margin-top:14px}header{margin:0 4px 12px}nav{display:grid;grid-template-columns:1fr 1fr;width:100%}nav button{text-align:center;padding:8px 4px}.frame{display:block}.brand .cap{font-size:10px}.form{grid-template-columns:1fr}aside{border-right:none;border-bottom:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr;gap:5px}aside .new{display:none}.group{margin:2px 4px;font-size:12px}.group .jump{font-size:11px}.side{font-size:12px;padding:6px 4px}.side small{font-size:11px}.side.extra{display:none}section{padding:20px 15px}.task{gap:7px}.task strong{font-size:14px}.act{font-size:12px;padding:7px 10px}.bubble{max-width:98%}.preview{gap:9px}.run b{font-size:14px}.prompt{padding:14px}.title p{font-size:12px}.reply{grid-template-columns:1fr}.ok{display:none}.caption{font-size:13px}.foot{font-size:12px}}
+.recurring{gap:5px}
+.recurring>button{white-space:nowrap;padding-block:4px}
+.recurring .total{font-weight:400;margin-left:3px;color:var(--sub)}
+@media(max-width:680px){.recurring .jump{display:none}.group{min-height:32px}.recurring>button{min-height:32px}.recurring>button:last-child{min-width:28px;text-align:center}.recurring{gap:0}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div class="brand"><svg width="27" height="27" viewBox="0 0 27 27" aria-hidden="true"><path fill="#92e1ce" d="M1 8 13.5 2 26 8 13.5 14Z"/><path fill="#71bda9" d="m1 13 3-1.5 9.5 4.6 9.5-4.6 3 1.5-12.5 6z"/><path fill="#538f81" d="m1 18 3-1.5 9.5 4.6 9.5-4.6 3 1.5-12.5 6z"/></svg>PolyInference <span class="cap">Design review</span></div>
+<nav aria-label="Example screens">
+<button data-view="list" aria-pressed="true">1 · Task groups</button>
+<button data-view="edit" aria-pressed="false">2 · Series editor</button>
+<button data-view="link" aria-pressed="false">3 · Linked chats</button>
+<button data-view="time" aria-pressed="false">4 · Timed request</button>
+</nav>
+</header>
+<div class="frame">
+<aside aria-label="Example chat groups">
+<div class="new">＋ &nbsp;New chat</div>
+<div><div class="group"><span>⌄ &nbsp;Sync</span><span class="count">1</span></div>
+<div class="side">Build verification<small>Top · Running</small></div></div>
+<div><div class="group"><span>⌄ &nbsp;Async</span><span class="count">2</span></div>
+<button class="side" data-view="link" data-on="link">Release notes<small>Running · Linked draft</small></button>
+<div class="side extra">Issue 24 analysis and fix<small>Review in progress</small></div></div>
+<div><div class="group"><span>⌄ &nbsp;Scheduled</span><span class="count">1</span></div>
+<button class="side" data-view="time" data-on="time">Repository update<small>Today · 14:00</small></button></div>
+<div><div class="group recurring"><button data-view="list" aria-label="Manage recurrent tasks in 2 chats">⌄ &nbsp;Recurrent <span class="total">2</span></button><button class="jump" data-view="list">Manage</button><button data-view="new" aria-label="New recurring task">＋</button></div>
+<button class="side active" data-view="edit" data-on="edit list new">Release desk<small>Next 15:00 · Sync running</small></button>
+<div class="side extra">Support desk<small>Paused · Weekdays</small></div></div>
+</aside>
+<section id="list" aria-label="Recurring tasks">
+<div class="section">Tasks / Recurrent</div>
+<div class="title"><div><h1>Recurring tasks</h1><p>3 series across 2 chats · Toronto time</p></div><button data-view="new" class="act primary">＋ New recurring task</button></div>
+<div class="toolbar"><div><span class="line">All 3</span><span>Active 2</span><span>Paused 1</span></div><span>Next run ↓</span></div>
+<div class="tasks">
+<div class="task"><div><strong>Shift handoff</strong><small>Release desk · Simple</small></div><div>Today, 15:00<small>Every 8 hours</small></div><button class="act" data-view="edit">Edit schedule</button></div>
+<div class="task"><div><strong>Overnight build check</strong><small>Release desk · Research</small></div><div>Today, 22:00<small>Daily</small></div><span class="muted">Active</span></div>
+<div class="task"><div><strong>Morning triage</strong><small>Support desk · Simple</small></div><div>Paused<small>Weekdays at 09:00</small></div><span class="muted">Resume</span></div>
+</div>
+<div class="note"><b>Shift handoff</b> · Last run completed at 07:03. The reply is in Release desk. The next handoff stays scheduled for 15:00 while a separate question has Top priority.</div>
+</section>
+<section id="edit" aria-label="Series editor" hidden>
+<button class="steps" data-view="list">← &nbsp;Recurring tasks</button>
+<div class="title"><div><h1 id="editTitle">Edit schedule</h1><p>Release desk · Simple · Auto priority · Toronto time</p></div><span class="pill" id="scope">Future runs only</span></div>
+<div class="form">
+<div class="wide">Task name<div class="box" id="taskName">Shift handoff</div></div>
+<div class="wide">Instructions<div class="box" id="instructions">Prepare a short handoff checklist using the attached release notes.</div></div>
+<div>Next start<div class="box">Mon 28 Dec 2026, 15:00</div></div>
+<div>Repeat<div class="box">Every 8 hours &nbsp;⌄</div></div>
+<div>Ends<div class="box">After 3 future runs &nbsp;⌄</div></div>
+<div>Files used each time<div class="box">release-notes.txt · Saved copy</div></div>
+</div>
+<div class="preview"><b>Next runs</b><span class="run">Mon 28 Dec<b>15:00</b></span><span class="run">Mon 28 Dec<b>23:00</b></span><span class="run">Tue 29 Dec<b>07:00</b></span></div>
+<div class="end"><span class="muted" id="unchanged">Past replies stay unchanged.</span><button class="act" data-view="list">Back</button><span class="act primary" id="commit">Save future runs</span></div>
+</section>
+<section id="link" aria-label="Inline chat references" hidden>
+<div class="section">Async / Release notes</div>
+<div class="title"><div><h1>Release notes</h1><p>Writer · Draft with one linked exchange</p></div></div>
+<div class="detail"><div class="row"><h2>Issue 24 analysis and fix</h2><span class="pill">Reply 6</span></div>
+<small>Today at 10:18 · Latest completed reply · Another request is running</small>
+<div class="source"><small>What changed in Issue 24?</small>“The retry now preserves the original request ID. The regression test passed after a restart.”</div>
+<small>Includes the question and this answer. Files and later replies stay in the source chat.</small>
+</div>
+<div class="prompt">Write the release note using
+<button class="chip" id="sourceToggle" aria-expanded="true" aria-label="ISSUE 24 analysis and fix, show or hide the selected exchange">
+<svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M10 2a8 7.5 0 0 0-7 11l-1 5 5-1.7A8 7.5 0 1 0 10 2Z"/></svg>ISSUE 24 analysis and fix</button> and explain what changed for the user.
+<div class="toolbar"><div><span>＋ Attach</span><span>Link chat</span></div><div>Auto<span class="act primary">↑ Queue</span></div></div></div>
+<p class="text">Drag a chat to the cursor or use Link chat. Select the blue reference to inspect what the agent receives.</p>
+</section>
+<section id="time" aria-label="Time-aware chat" hidden>
+<div class="section">Scheduled / Repository update</div>
+<div class="title"><div><h1>Repository update</h1><p>Monday 28 December · Toronto · 11:00 AM</p></div><span class="pill amber">Scheduled</span></div>
+<div class="bubble">Do this at 2pm today: git pull on this repo and analyze the new changes and give me a report.</div>
+<div class="reply"><span class="ok">✓</span><div>
+<h2>Scheduled for today at 2:00 PM</h2>
+<p class="text">I’ll check the selected repository, apply a fast-forward update if possible and post the report here.</p>
+<div class="detail"><div class="row"><b>Release tools / main</b><span class="pill">Once</span></div>
+<small>28 Dec 2026 · 14:00 America/Toronto</small>
+<small>Approved checkout · Fast-forward only</small>
+<small>Waiting for the start time · No Git operations yet</small>
+<div class="toolbar"><div><span>Change time</span><span>Cancel task</span></div></div></div>
+<p class="text">If the branch changes or the checkout has local edits, the agent will leave the files untouched and flag the task for review.</p>
+</div></div>
+</section>
+</div>
+<p class="caption" id="explain" aria-live="polite"></p>
+<p class="foot">Illustrative screens · Switch views above. No tasks, files or repositories are connected.</p>
+</main>
+<script>
+const descriptions={
+  list:"A chat appears in one group. Release desk has two series and an urgent question. The group counts chats and the manager lists each series separately.",
+  edit:"The editor names the first affected run. Changing the series keeps the completed 07:00 handoff and its original files intact.",
+  new:"Create a series in an existing chat or start a new one. This example shows a completed form before submission.",
+  link:"The inline reference points to a chosen exchange. New answers in Issue 24 cannot quietly change this draft.",
+  time:"The agent acknowledges the schedule immediately. The repository action becomes eligible at 14:00. This example assumes the checkout and update have already been authorized."
+};
+const el=id=>document.getElementById(id);
+const source=document.querySelector("#link .detail");
+el("sourceToggle").onclick=()=>{
+  source.hidden=!source.hidden;
+  el("sourceToggle").setAttribute("aria-expanded",String(!source.hidden));
+};
+function show(which){
+  const creating=which==="new";
+  const view=creating?"edit":which;
+  for(const s of document.querySelectorAll("main section")) s.hidden=s.id!==view;
+  for(const b of document.querySelectorAll("nav button")) b.setAttribute("aria-pressed",String(b.dataset.view===view));
+  for(const b of document.querySelectorAll("[data-on]")) b.classList.toggle("active",b.dataset.on.split(" ").includes(which));
+  el("editTitle").textContent=creating?"New recurring task":"Edit schedule";
+  el("scope").textContent=creating?"New series":"Future runs only";
+  el("taskName").textContent=creating?"Release checklist":"Shift handoff";
+  el("instructions").textContent=creating?"Identify the release owner and list outstanding checks.":"Prepare a short handoff checklist using the attached release notes.";
+  el("unchanged").textContent=creating?"3 scheduled runs in Release desk.":"Past replies stay unchanged.";
+  el("commit").textContent=creating?"Create recurring task":"Save future runs";
+  el("explain").textContent=descriptions[which];
+}
+for(const b of document.querySelectorAll("[data-view]")) b.onclick=()=>show(b.dataset.view);
+show("list");
+</script>
+</body>
+</html>

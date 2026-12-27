@@ -16,10 +16,19 @@ function createWorkspaceScheduler() {
     return n === 1 ? "Every " + unit : "Every " + n + " " + unit + "s";
   }
 
+  const hasLater = item => item.remaining > 0 || Boolean(item.until_cancelled && item.remaining == null);
+  const repeatSummary = item => repeatName(item) + (item.until_cancelled ? " · Until cancelled" : " × " + item.count);
+
+  function stagedSchedule(item) {
+    const next = item.schedule_target;
+    const timing = next.remaining === 0 ? "Once" : repeatSummary({...next, count: next.remaining + 1});
+    return "From occurrence " + next.occurrence + " · " + date(next.release_at) + " · " + timing;
+  }
+
   function cancellationScope(item) {
-    if (item.status !== "cancelled" || !(item.occurrence < item.count)) return "";
+    if (item.status !== "cancelled" || !(item.until_cancelled || item.occurrence < item.count)) return "";
     if (item.remaining === 0) return "Series cancelled";
-    return item.remaining > 0 ? "Only this occurrence cancelled" : "";
+    return hasLater(item) ? "Only this occurrence cancelled" : "";
   }
   const times = {release_at: "Earliest start", target_at: "Desired finish",
     stop_sending_at: "Stop new sends", expires_at: "Hard expiry"};
@@ -100,6 +109,9 @@ function createWorkspaceScheduler() {
     if (reason === "Waiting for the included exchange") return "Previous reply needed";
     if (reason === "account concurrency") return "All account slots are in use";
     if (reason === "account window") return "Account quota exhausted";
+    if (reason === "shared account reservation") return "Another request has reserved the remaining allowance";
+    if (reason === "shared account cap") return "Shared account limit reached";
+    if (reason === "shared account ledger unavailable") return "Checking the shared account allowance again";
     if (reason === "scheduled quota reserve") return "Quota reserved for scheduled work";
     if (reason === "physical pool busy") return "All provider slots are in use";
     if (reason === "unknown account availability") return "Waiting for updated account availability";
@@ -211,6 +223,27 @@ function createWorkspaceScheduler() {
   });
 
   const activeAction = () => enabled() ? currentLive() ? "queue" : "send" : "steer";
+  function groupModels(selector, options) {
+    if (selector.dataset.grouped) return;
+    selector.dataset.grouped = "true";
+    const groups = new Map();
+    const keep = selector.value;
+    const entries = [...selector.options];
+    for (const tier of ["Frontier", "Solid worker", "Small worker"]) {
+      const ids = new Set(options.filter(item => item.tier === tier).map(item => item.id));
+      if (ids.size) groups.set(tier, entries.filter(entry => ids.has(entry.value)));
+    }
+    if (groups.size < 2) return;
+    // Keep Auto and unrecognized custom routes as separate choices.
+    for (const [label, choices] of groups) {
+      const group = node("optgroup");
+      group.label = label;
+      group.append(...choices);
+      selector.append(group);
+    }
+    selector.value = keep;
+  }
+
   function describeModels() {
     const fields = agent()?.fields || [];
     const selectors = $("models").querySelectorAll("select");
@@ -235,9 +268,11 @@ function createWorkspaceScheduler() {
           const named = route.id !== route.location || options.some(o => o !== route &&
             o.model === route.model && o.location === route.location);
           entry.textContent += billing + (named ? " · " + route.id : "");
+          if (route.tier) entry.textContent += " · " + route.tier;
         }
         entry.dataset.routeLabel = "true";
       }
+      groupModels(selector, options);
       const route = selected[index];
       if (!route) continue;
       metered ||= route.billing === "metered" || route.id === "auto" && paid;
@@ -305,7 +340,7 @@ function createWorkspaceScheduler() {
       settings.stop_sending_at || settings.expires_at));
     timing.textContent = settings.repeat ? repeatName(settings) :
       settings.release_at ? "Scheduled" : timing.classList.contains("planned") ? "Timed" : "Schedule";
-    const repeat = settings.repeat ? " · " + repeatName(settings) + " × " + settings.count : "";
+    const repeat = settings.repeat ? " · " + repeatSummary(settings) : "";
     const planned = [settings.release_at && "Starts " + date(settings.release_at) + repeat,
       settings.target_at && "Desired finish " + date(settings.target_at)].filter(Boolean).join(" · ");
     timing.title = planned || "Schedule or preview this request";
@@ -327,7 +362,7 @@ function createWorkspaceScheduler() {
     top.disabled = waitingTop;
     top.title = waitingTop ? "Requested for this chat when Send is confirmed"
       : pending ? "Prioritize this chat as soon as Send is confirmed"
-      : busy ? "Prioritize all outstanding work in this chat at the next safe checkpoint"
+      : busy ? "Give Top priority to all unfinished requests in this chat"
       : "Set Top priority for the next message";
     if (available && describeModels() && !busy && !pending) {
       top.title += ". The selected models may use metered routes within your limits.";
@@ -349,13 +384,21 @@ function createWorkspaceScheduler() {
       }
       const future = !live && summary?.scheduling?.status === "scheduled";
       const waiting = scheduledInput();
-      if (!pending && busy && !live && (!future || waiting)) {
-        $("send").dataset.action = "queue";
-        if (!summary?.progress_invocation_id) $("send").disabled = advance.disabled = true;
-        $("send").title = $("send").textContent = "Queue";
-        $("send").setAttribute("aria-label", "Queue");
-        $("send").classList.add("queue-action");
-      } else $("send").classList.remove("queue-action");
+      const queue = !pending && busy && !live && (!future || waiting);
+      // The receipt enables Top immediately. A follow-up also needs the
+      // target and revision from the chat index before it can be queued.
+      const refreshing = queue && !summary?.progress_invocation_id;
+      if (refreshing && !active.previous && !active.publicSearch) {
+        $("mode").textContent = "No earlier replies included";
+      }
+      if (queue) {
+        const label = refreshing ? "Updating…" : "Queue";
+        $("send").dataset.action = refreshing ? "refreshing" : "queue";
+        if (refreshing) $("send").disabled = advance.disabled = true;
+        $("send").title = $("send").textContent = label;
+        $("send").setAttribute("aria-label", label);
+      }
+      $("send").classList.toggle("queue-action", Boolean(queue && !refreshing));
       // Queue is a separate, explicit choice even for a steering adapter.
       const target = live && state.rows.find(row => row.id === live);
       steer.hidden = !target || pending || !agent()?.steer_supported || active.agent !== summary.executing_agent_id
@@ -369,7 +412,9 @@ function createWorkspaceScheduler() {
         previous.slice(0, 8) + version + "." +
         (files ? " Reattach any previous files you need." : ""));
       if (!pending && busy) {
-        const hint = previous ? exchange
+        const hint = refreshing ? (acknowledged.has(currentChat()) ? "Last request accepted. " : "")
+          + "Updating chat." + (active.text.trim() ? " Your draft is unsent." : "")
+          : previous ? exchange
           : future ? "New turn without prior context. Scheduled work keeps its start time."
           : "Queue a new turn without prior context." + (steer.hidden ? " Steering unavailable." : "");
         fieldMessage("send-status", hint);
@@ -396,6 +441,7 @@ function createWorkspaceScheduler() {
     showTitles = outstandingOnly = false;
     pageStart = 0;
     lastItems = [];
+    lastSubscriptions = [];
     dialog.close();
     toast.hidden = true;
     osPanel.replaceChildren();
@@ -463,9 +509,16 @@ function createWorkspaceScheduler() {
     return [files];
   }
 
-  function scheduleDialog(preview = false) {
+  function scheduleDialog(preview = false, item = null, turn = null) {
     const form = node("form", null, "schedule-options");
-    const settings = draftSchedule();
+    const settings = item ? item.schedule_target : draftSchedule();
+    const root = state.root;
+    let requestId = crypto.randomUUID().replaceAll("-", "");
+    function command(action, values) {
+      return {action, id: item.id, state_root_id: root, revision: item.revision,
+        series_revision: item.series_revision, occurrence: item.occurrence,
+        effective_occurrence: settings.occurrence, request_id: requestId, scheduling: values};
+    }
     form.innerHTML = `
       <p>Times use <strong id="zone"></strong>. Keep the workspace host running. Results appear in this chat.</p>
       <p>Earliest start is when work can begin. If you need an answer by a certain time, set a finish target and leave time for the reply.</p>
@@ -474,8 +527,9 @@ function createWorkspaceScheduler() {
       <label>Repeat<select name="repeat"><option value="">Once</option></select></label>
       <label hidden>Interval length<input name="period" type="number" min="1" step="1" value="1"></label>
       <label hidden>Interval unit<select name="unit"><option value="hours">Hours</option><option value="minutes">Minutes</option></select></label>
+      <label hidden>Ends<select name="end"><option value="count">After a set number of runs</option><option value="until_cancelled">Until cancelled</option></select></label>
       <label hidden>Occurrences, including the first<input type="number" name="count" value="2" min="2" max="366"></label>
-      <p id="series-note" hidden>Each occurrence reuses this request. On restart, only the latest due occurrence runs if its window is still open.</p>
+      <p id="series-note" hidden>Each occurrence reuses this request. After downtime, only the latest due run can start if its window is still open.</p>
       <label>Desired finish · soft target<input type="datetime-local" name="target_at"></label>
       <details><summary>Hard limits</summary>
         <label>Stop new sends<input type="datetime-local" name="stop_sending_at"></label>
@@ -494,14 +548,25 @@ function createWorkspaceScheduler() {
     priorityOptions(priority);
     priority.value = settings.priority;
     form.querySelector("#zone").textContent = timezone;
-    const copies = fileCopies(Object.keys(draft().documents));
+    const copies = item ? fileCopies(turn?.documents || [], true) : fileCopies(Object.keys(draft().documents));
+    if (item) {
+      priority.parentElement.hidden = true;
+      form.querySelector("[type=submit]").textContent = "Save schedule";
+      const scope = settings.occurrence > item.occurrence
+        ? "The current run keeps its original timing. " : "";
+      const zone = settings.timezone && settings.timezone !== timezone
+        ? " Calendar repeats keep the " + settings.timezone + " time zone." : "";
+      form.querySelector("p").after(node("p", scope + "Changes start with occurrence " + settings.occurrence
+        + " (" + date(settings.release_at) + "). The count includes that run. Choose Once to end after it." + zone));
+    }
     for (const name of Object.keys(times)) {
       if (settings[name]) fields[name].value = localTime(settings[name]);
     }
     fields.expires_at.closest("details").open = Boolean(settings.stop_sending_at || settings.expires_at);
     for (const [value, label] of Object.entries(repeats)) fields.repeat.append(option(label, value));
-    fields.repeat.value = settings.repeat || "";
-    fields.count.value = settings.count || 2;
+    fields.repeat.value = item && settings.remaining === 0 ? "" : settings.repeat || "";
+    fields.end.value = settings.until_cancelled ? "until_cancelled" : "count";
+    fields.count.value = item ? Math.max(2, settings.remaining + 1) : settings.count || 2;
     if (settings.interval_minutes) {
       const hours = settings.interval_minutes % 60 === 0;
       fields.unit.value = hours ? "hours" : "minutes";
@@ -514,7 +579,9 @@ function createWorkspaceScheduler() {
       serial++;
       output.hidden = true;
       form.querySelector("p").after(...copies);
-      fields.count.parentElement.hidden = fields.count.disabled = !fields.repeat.value;
+      fields.end.parentElement.hidden = fields.end.disabled = !fields.repeat.value;
+      fields.count.parentElement.hidden = fields.count.disabled = !fields.repeat.value || fields.end.value !== "count";
+      fields.count.required = !fields.count.disabled;
       const interval = fields.repeat.value === "interval";
       for (const input of [fields.period, fields.unit]) {
         input.parentElement.hidden = input.disabled = !interval;
@@ -525,14 +592,17 @@ function createWorkspaceScheduler() {
       seriesNote.textContent = interval
         ? "Intervals use elapsed time, so local hours can change when the clocks change. " + calendarNote
         : calendarNote;
-      fields.release_at.required = Boolean(fields.repeat.value);
+      fields.release_at.required = Boolean(item || fields.repeat.value);
       form.querySelector("#schedule-error").hidden = true;
     }
     sync();
-    form.addEventListener("input", sync);
+    form.addEventListener("input", () => {
+      requestId = crypto.randomUUID().replaceAll("-", "");
+      sync();
+    });
     function read() {
       if (!form.reportValidity()) return null;
-      const values = {priority: priority.value};
+      const values = item ? {} : {priority: priority.value};
       for (const name of Object.keys(times)) {
         const raw = fields[name].value;
         if (!raw) continue;
@@ -545,18 +615,32 @@ function createWorkspaceScheduler() {
         values[name] = settings[name] && localTime(settings[name]) === raw ? settings[name] : chosen.toISOString();
       }
       if (fields.repeat.value) Object.assign(values, {
-        repeat: fields.repeat.value, timezone, count: Number(fields.count.value),
+        repeat: fields.repeat.value, timezone: settings.timezone || timezone,
+        ...(fields.end.value === "until_cancelled" ? {until_cancelled: true} : {count: Number(fields.count.value)}),
       });
       if (values.repeat === "interval") {
         values.interval_minutes = Number(fields.period.value) * (fields.unit.value === "hours" ? 60 : 1);
       }
       return values;
     }
-    form.addEventListener("submit", event => {
+    form.addEventListener("submit", async event => {
       event.preventDefault();
       try {
         const values = read();
         if (!values) return;
+        if (item) {
+          const error = form.querySelector("#schedule-error");
+          error.textContent = "";
+          error.hidden = false;
+          form.inert = true;
+          try {
+            const ok = await control(command("reschedule", values), error);
+            if (ok && form.isConnected) dialog.close();
+          } finally {
+            form.inert = false;
+          }
+          return;
+        }
         draft().scheduling = values;
         draft().immediateFor = !values.release_at && scheduledInput() ? draft().previousId : null;
         saveDrafts();
@@ -571,28 +655,41 @@ function createWorkspaceScheduler() {
       try {
         const values = read();
         if (!values) return;
-        if ($("send").disabled) {
+        if (!item && $("send").disabled) {
           throw new Error($("send-error").textContent || "Complete the message and model selection to preview.");
         }
-        const body = {...submission($("send").dataset.action), scheduling: pinned(values)};
+        const body = item ? command("preview_schedule", values)
+          : {...submission($("send").dataset.action), scheduling: pinned(values)};
         output.hidden = false;
         output.replaceChildren(node("p", "Checking workspace settings…"));
-        const result = await api("/preview", body);
+        const result = await api(item ? "/scheduler" : "/preview", body);
         if (request !== serial || !form.isConnected) return;
         output.replaceChildren(heading("Preview", "h3"), node("p", result.message), definitions([
-          ["Priority", capital(values.priority)], ["Repeat", values.repeat ? repeatName(values) + " × " + values.count : "Once"],
+          ["Priority", capital(priority.value)], ["Repeat", values.repeat ? repeatSummary(values) : "Once"],
+          ["Times shown in", timezone],
+          ...(values.repeat && values.timezone && values.timezone !== timezone
+            ? [["Series time zone", values.timezone]] : []),
           ...Object.entries(times).map(([key, label]) => [label, date((result.window || values)[key])]),
           ...(result.window?.missed ? [["Skipped occurrences", result.window.missed]] : []),
           ...(result.window?.next_release_at ? [["Next start", date(result.window.next_release_at)]] : []),
+          ...(result.window?.next_expires_at ? [["Next expiry", date(result.window.next_expires_at)]] : []),
           ...(result.window?.last_release_at && result.window.next_release_at !== result.window.last_release_at
-            ? [["Last start", date(result.window.last_release_at)]] : []),
+            ? [["Last start", date(result.window.last_release_at)],
+              ...(result.window.last_expires_at ? [["Last expiry", date(result.window.last_expires_at)]] : [])] : []),
         ]));
         output.append(...copies);
-        if (result.window?.occurrence) output.append(node("p", "The time limits shown are for occurrence "
-          + result.window.occurrence + ". Later occurrences have their own time limits."));
+        if (result.window?.occurrence) {
+          output.append(node("p", "Starting with occurrence " + result.window.occurrence
+            + ". Expiry times assume each run starts on time."));
+          const catchUp = values.stop_sending_at || values.expires_at
+            ? "Only the latest due run can start on restart, if its window is still open."
+            : "If the host misses several starts, only the latest due run can start on restart.";
+          output.append(node("p", "You can close the browser. Keep the workspace host awake. " + catchUp));
+        }
         output.append(node("p", "Hard expiry includes the workspace time limit from activation. "
           + "An earlier explicit expiry always applies."));
-        output.append(routes(result.routes, true), node("p", "No provider or tool contacted. Estimates may change."));
+        if (result.routes) output.append(routes(result.routes, true));
+        output.append(node("p", "No provider or tool contacted. Estimates may change."));
         output.scrollIntoView({block: "nearest"});
       } catch (error) {
         if (request !== serial || !form.isConnected) return;
@@ -602,7 +699,7 @@ function createWorkspaceScheduler() {
       }
     };
     fields["preview-request"].addEventListener("click", previewRequest);
-    show("Schedule & preview", form);
+    show(item ? "Edit schedule" : "Schedule & preview", form);
     if (preview === true) void previewRequest();
   }
 
@@ -676,7 +773,7 @@ function createWorkspaceScheduler() {
     actions.append(discard, apply);
     show("Edit queued request", node("p", stale
       ? "This request has changed. Copy your draft if needed. Nothing else was submitted."
-      : (item.remaining ? "This changes the message for this occurrence and all remaining repeats. "
+      : (hasLater(item) ? "This changes the message for this occurrence and all remaining repeats. "
           : "This changes only the unsent message. ") + "Attachments, timing and limits stay in place."),
       ...fileCopies(turn.documents, true), editor, error, actions);
     editor.focus();
@@ -704,7 +801,7 @@ function createWorkspaceScheduler() {
           choices.append(choose);
         }
         show("Change priority", node("p", "Top takes priority at the next safe checkpoint. Earlier Top requests go first."
-          + (item.remaining ? " This change affects only this occurrence." : "")), choices);
+          + (hasLater(item) ? " This change affects only this occurrence." : "")), choices);
       });
       change.title = "Change priority";
       change.setAttribute("aria-label", "Change priority · " + capital(item.priority));
@@ -714,12 +811,15 @@ function createWorkspaceScheduler() {
       bar.append(button(corrections.has(correctionKey(item)) ? "Review correction" : "Edit queued request",
         () => editDialog(item, turn)));
     }
+    if (item.actions.includes("reschedule")) {
+      bar.append(button("Edit schedule", () => scheduleDialog(false, item, turn)));
+    }
     for (const action of item.actions) {
       if (!["pause", "resume", "cancel", "cancel_series"].includes(action)) continue;
-      const label = friendly(action);
+      const label = friendly(action) + (hasLater(item) && action !== "cancel_series" ? " occurrence" : "");
       bar.append(button(label, () => {
         const prompt = action === "cancel_series" ? "Cancel this occurrence and all remaining repeats?"
-          : item.remaining ? "Cancel only this occurrence and keep later repeats?" : "Cancel this request?";
+          : hasLater(item) ? "Cancel only this occurrence and keep later repeats?" : "Cancel this request?";
         if (action.startsWith("cancel") && !window.confirm(prompt + " Outstanding operations may still finish.")) return;
         void request(action);
       }));
@@ -781,14 +881,27 @@ function createWorkspaceScheduler() {
       line.textContent = [friendly(item.status), statusReason(item),
         linkedReply(item, turn),
         item.wait_seconds >= 1 && "Step wait " + duration(item.wait_seconds),
-        next && (item.status === "scheduled" ? "Starts " : "Next check ") + date(next),
+        next && (item.status === "scheduled" ? "Starts " : "Next check ") + date(next)
+          + (item.status === "scheduled" ? " · " + timezone : ""),
         item.release_at && item.status === "paused" && "Scheduled start " + date(item.release_at),
-        item.target_at && "Desired finish " + date(item.target_at)].filter(Boolean).join(" · ");
+        item.cutoff && item.status === "paused" && "Projected expiry " + date(item.cutoff),
+        item.target_at && "Desired finish " + date(item.target_at),
+        item.status === "paused" && (item.release_at || item.cutoff || item.target_at) && timezone]
+        .filter(Boolean).join(" · ");
     }
     if (item.repeat) reply.append(node("p", [repeatName(item), "Occurrence " + item.occurrence
       + (!active && item.count ? " of " + item.count : ""),
-      active && item.remaining + " remaining", cancellationScope(item), item.missed && item.missed + " missed"]
+      active && !item.schedule_staged && (item.until_cancelled ? "Until cancelled" : item.remaining + " remaining"),
+      cancellationScope(item), item.missed && item.missed + " missed"]
       .filter(Boolean).join(" · "), "reply-meta"));
+    if (item.schedule_staged) reply.append(node("p", stagedSchedule(item), "reply-meta"));
+    if (active && item.repeat && (item.actions.includes("pause") || item.actions.includes("resume"))) {
+      const paused = item.actions.includes("resume");
+      const hint = paused ? "" : "Pause holds this request until you resume it. ";
+      const after = paused && hasLater(item)
+        ? " If this run expires, later runs can proceed. After downtime, check which run is paused." : "";
+      reply.append(node("p", hint + "Time limits still apply." + after, "reply-meta"));
+    }
     if (active) reply.append(controls(item, turn));
   }
 
@@ -799,6 +912,7 @@ function createWorkspaceScheduler() {
   const pageSize = 75;
   let pageStart = 0;
   let lastItems = [];
+  let lastSubscriptions = [];
   $("os-data").before(osPanel);
   $("agents-observation").before(agentPanel);
   // A hidden monitor is not polled. Keep filters and open receipts, but
@@ -840,6 +954,31 @@ function createWorkspaceScheduler() {
     return definitions(facts);
   }
 
+  function usagePeriod(minutes) {
+    return minutes === 10080 ? "Weekly" : minutes === 1440 ? "Daily" :
+      minutes % 60 ? minutes + " min" : (minutes / 60) + " h";
+  }
+
+  function planOverview(plan) {
+    const line = node("div", null, "schedule-subscription");
+    const label = {available: "Within plan limits", limited: "Plan limit blocks new calls",
+      unknown: "Waiting for current plan limits", off: "Plan monitoring off"}[plan.state];
+    line.append(node("strong", "Codex CLI · " + label));
+    for (const [minutes, percent, reset] of plan.windows || []) {
+      line.append(node("span", usagePeriod(minutes) + " · " + number(percent) + "% used · resets " + date(reset)));
+    }
+    if (plan.state === "limited" || plan.state === "unknown") {
+      line.append(node("span", "Auto can use another eligible model, including local. Pinned models stay fixed. "
+        + "Open Schedule → Preview in chat to check routes for a draft."));
+    }
+    const detail = [plan.observed_at && "Checked " + date(plan.observed_at), plan.observed_at && timezone,
+      plan.models.length + (plan.models.length === 1 ? " model" : " models")];
+    const evidence = node("span", detail.filter(Boolean).join(" · "), "reply-meta");
+    evidence.title = plan.models.join(", ");
+    line.append(evidence);
+    return line;
+  }
+
   // Use the same allowlist for local previews and dispatch observations.
   // Account identifiers, endpoint URLs and raw responses never belong here.
   function routes(options, preview = false) {
@@ -860,6 +999,11 @@ function createWorkspaceScheduler() {
         ["Quota", route.quota_known ? "Known" : unknown],
       ];
       if (route.evaluated_at) info.push(["Evaluated", date(route.evaluated_at)]);
+      if (route.plan_observed) info.push(["Codex plan checked", date(route.plan_observed)]);
+      for (const [minutes, percent, reset] of route.plan_windows || []) {
+        const period = usagePeriod(minutes);
+        info.push([period + " Codex usage", number(percent) + "% used · resets " + date(reset)]);
+      }
       if (route.wake_at) info.push(["Next route check", date(route.wake_at)]);
       card.append(summary, node("p", route.reason, "reply-meta"), definitions(info));
       for (const window of route.windows || []) card.append(quotaWindow(window));
@@ -888,8 +1032,10 @@ function createWorkspaceScheduler() {
       ["Last route decision", item.selection_reason || "No decision recorded"],
       ["Binding", item.binding || unknown], ["Sent", item.sent == null ? "Unconfirmed" : item.sent ? "Yes" : "No"],
       ["Evidence", item.evidence || unknown], ["Model attempts", count(item.attempts)],
-      ...(item.document_matches ? [["Document matches by lookup", item.document_matches.map(value =>
-        value == null ? unknown : value === 1 ? "1 match" : value + " matches").join(" → ")]] : []),
+      ...(Array.isArray(item.document_matches) ? [["Document matches by lookup",
+        item.document_matches.length ? item.document_matches.map(value =>
+          value == null ? unknown : value === 1 ? "1 match" : value + " matches").join(" → ")
+          : "No document lookup recorded"]] : []),
       ["Retries", count(item.retries)], ["Unsettled", count(item.unsettled_attempts)],
       ["Attempt failures", count(item.failures)], ["Failure rate (settled)", failureRate],
       ...("reported_tokens" in item ? [["Reported tokens", count(item.reported_tokens)]] :
@@ -921,7 +1067,9 @@ function createWorkspaceScheduler() {
         : item.target_met == null ? item.target_state || "—" : item.target_met ? "Met" : "Missed"]] : []),
       ...(item.repeat ? [["Repeat", repeatName(item) + " · " + item.timezone],
         ...(cancellationScope(item) ? [["Cancellation", cancellationScope(item)]] : []),
-        ["Occurrence", item.occurrence], ...(item.actions.length ? [["Remaining", item.remaining]] : []),
+        ["Occurrence", item.occurrence],
+        ...(item.schedule_staged ? [["Schedule change", stagedSchedule(item)]]
+          : item.actions.length ? [["Remaining", item.until_cancelled ? "Until cancelled" : item.remaining]] : []),
         ["Skipped occurrences", item.missed || 0]] : []),
     ]));
     return facts;
@@ -961,9 +1109,12 @@ function createWorkspaceScheduler() {
       panel.replaceChildren(node("p", "Direct mode · Scheduler controls are unavailable.", "observation"));
       delete panel.dataset.selection;
     } else {
-      const {items} = await api("/scheduler");
+      const {items, subscriptions = []} = await api("/scheduler");
       if (generation !== state.generation) return;
-      if (os) lastItems = items;
+      if (os) {
+        lastItems = items;
+        lastSubscriptions = subscriptions;
+      }
       renderMonitor(os, items);
     }
     refreshNotes.get(panel).hidden = true;
@@ -1036,11 +1187,19 @@ function createWorkspaceScheduler() {
     if (panel.dataset.selection !== (os ? "all" : state.run) || !panel.firstChild) {
       const header = node("div");
       header.append(heading(title));
-      if (os) header.append(monitorOptions());
+      if (os) header.append(node("div", null, "schedule-subscriptions"), monitorOptions());
       panel.replaceChildren(header);
       panel.dataset.selection = os ? "all" : state.run;
     }
     panel.querySelector("h2").textContent = title;
+    if (os) {
+      const overview = panel.querySelector(".schedule-subscriptions");
+      const signature = JSON.stringify(lastSubscriptions);
+      if (overview.dataset.plans !== signature) {
+        overview.replaceChildren(...lastSubscriptions.map(planOverview));
+        overview.dataset.plans = signature;
+      }
+    }
     const names = new Map();
     const list = os ? monitorPage(panel.firstChild, items, names) : items.filter(item => item.id === state.run);
     const current = new Map([...panel.querySelectorAll(".schedule-item")].map(card => [card.dataset.objective, card]));

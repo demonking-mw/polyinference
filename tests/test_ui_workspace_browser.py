@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 import pytest
 from test_ui_workspace import config_for, server_for
 
-from polyinference.runtime.inference import HTTPInference
+from polyinference.runtime.inference import HTTPInference, IncompleteGeneration
 from polyinference.ui_workspace import Workspace
 
 
@@ -494,6 +494,185 @@ def test_composer_remembers_mode_and_draft_and_renders_reply(tmp_path, monkeypat
         workspace.close()
 
 
+def test_monitors_follow_concurrent_slot_owners_and_agents(tmp_path, monkeypatch, browser, managed):
+    from playwright.sync_api import expect
+    from test_ui_workspace import v2, wait_for
+
+    entered = []
+    release = threading.Event()
+
+    async def generate(self, *_args, **_kwargs):
+        entered.append(self.endpoint.model)
+        assert await asyncio.to_thread(release.wait, 30)
+        return {"text": '{"final":"Done"}', "model": self.endpoint.model}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    workspace = Workspace(config_for(tmp_path).model_copy(update={"max_workers": 3}))
+    try:
+        with server_for(workspace) as (_, url):
+            for digit, binding in [("a", "local"), ("b", "local"), ("c", "cloud")]:
+                workspace.start(v2(workspace, digit, text="Same title", models={"general": binding}))
+            wait_for(lambda: len(entered) == 3)
+            first = "a" * 32
+            queued = v2(workspace, "d", text="Follower", chat_id=first, target_invocation_id=first)
+            workspace.start({**queued, "action": "queue", "expected_admission_revision": 1})
+            lanes = {lane["name"]: lane["running_processes"] for lane in workspace.inspect_os()["lanes"]}
+            assert {p["run_id"] for p in lanes["local"]} == {first, "b" * 32}
+            cloud, = lanes["cloud"]
+            assert cloud["run_id"] == "c" * 32
+            page = browser.new_page(viewport={"width": 390, "height": 844})
+
+            def latest_page(route):
+                # Simulate an older active invocation off the first page.
+                response = route.fetch()
+                index = response.json()
+                index["runs"] = [run for run in index["runs"] if run["id"] != first]
+                route.fulfill(response=response, json=index)
+
+            page.route("**/api/workspace", latest_page)
+            page.goto(url)
+            page.click('[data-view="agents"]')
+            expect(page.locator("#agent-count")).to_have_text("3 running · 1 waiting")
+            expect(page.locator("#running-agents button")).to_have_count(3)
+            pending = page.locator("#waiting-agents button")
+            expect(pending).to_contain_text("Follower")
+            expect(pending).to_contain_text("Waiting for this chat")
+            expect(pending).to_contain_text("aaaaaaaa")
+            expect(pending).not_to_contain_text("local ·")
+            for digit, binding in (("a", "local"), ("b", "local"), ("c", "cloud")):
+                task = page.locator(f'#running-agents [data-run="{digit * 32}"]')
+                expect(task).to_contain_text(binding + " ·")
+            capture(page, "running-agents")
+            pending.click()
+            expect(page.locator("#agents-run")).to_have_value("d" * 32)
+            page.get_by_role("button", name="Back to all agents").click()
+            expect(pending).to_be_focused()
+            row = page.locator(f'#running-agents [data-run="{first}"]')
+            expect(page.locator("#agents-run")).to_contain_text("Follower")
+            row.press("Enter")
+            expect(page.locator("#agents-run")).to_have_value(first)
+            expect(page.locator("#run-summary")).to_contain_text("Request running")
+            page.get_by_role("button", name="Back to all agents").click()
+            expect(row).to_be_focused()
+            assert page.locator("main").evaluate("el => el.scrollWidth <= el.clientWidth")
+            page.click('[data-view="os"]')
+            expect(page.locator(".lane .slot-owner")).to_have_count(3)
+            expect(page.locator(".lane").filter(has_text="Local binding").locator(".slot-owner")).to_have_count(2)
+            owner = page.locator(".lane").filter(has_text="Cloud binding").locator(".slot-owner")
+            expect(owner).to_contain_text("Inspect request cccccccc")
+            expect(owner).not_to_contain_text("Same title")
+            page.locator(".lanes").evaluate("el => el.scrollIntoView()")
+            capture(page, "slot-owners")
+            assert page.locator("main").evaluate("el => el.scrollWidth <= el.clientWidth")
+            page.locator(".lane").filter(has_text="Cloud binding").get_by_role(
+                "button", name="Running · Simple", exact=False).click()
+            expect(page.locator("#agents-run")).to_have_value(cloud["run_id"])
+            expect(page.locator("#process-detail")).to_contain_text(cloud["id"])
+            expect(page.locator("#process-detail")).to_be_focused()
+            page.click('[data-view="agents"]')
+            release.set()
+            expect(page.locator("#agent-count")).to_have_text("No agents running · 0 waiting", timeout=12000)
+            expect(page.locator("#running-agents button")).to_have_count(0)
+            expect(page.locator("#waiting-agents button")).to_have_count(0)
+            page.click('[data-view="os"]')
+            expect(page.locator(".lane").get_by_text("No running processes")).to_have_count(2)
+            expect(page.locator(".slot-owner")).to_have_count(0)
+            page.close()
+    finally:
+        release.set()
+        workspace.close()
+
+
+def test_agent_monitor_distinguishes_driver_wait_from_execution(tmp_path, monkeypatch, browser):
+    from playwright.sync_api import expect
+    from test_ui_workspace import v2, wait_for
+
+    monkeypatch.delenv("POLYINFERENCE_SCHEDULER", raising=False)
+    release = threading.Event()
+    entered = threading.Event()
+
+    async def generate(self, *args, **kwargs):
+        entered.set()
+        assert await asyncio.to_thread(release.wait, 20)
+        return {"text": '{"final":"Ready"}', "model": self.endpoint.model}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    workspace = Workspace(config_for(tmp_path))
+    try:
+        with server_for(workspace) as (_, url):
+            workspace.start(v2(workspace, "a", text="Route check", models={"general": "local"}))
+            wait_for(entered.is_set)
+            page = browser.new_page()
+            stalled = True
+
+            def index_snapshot(route):
+                response = route.fetch()
+                index = response.json()
+                if stalled:
+                    index["chats"][0]["scheduling"].update(
+                        status="waiting", reason="physical pool busy", provider=None)
+                route.fulfill(response=response, json=index)
+
+            page.route("**/api/workspace", index_snapshot)
+            page.goto(url)
+            page.click('[data-view="agents"]')
+            expect(page.locator("#agent-count")).to_have_text("No agents running · 1 waiting")
+            expect(page.locator("#running-agents button")).to_have_count(0)
+            waiting = page.locator("#waiting-agents button")
+            expect(waiting).to_contain_text("All provider slots are in use")
+            waiting.click()
+            expect(page.locator("#agents-run")).to_have_value("a" * 32)
+            page.get_by_role("button", name="Back to all agents").click()
+            expect(waiting).to_be_focused()
+            stalled = False
+            expect(page.locator("#agent-count")).to_have_text("1 running · 0 waiting")
+            expect(page.locator("#running-agents button")).to_be_focused()
+            expect(page.locator("#waiting-title")).to_be_hidden()
+            page.close()
+    finally:
+        release.set()
+        workspace.close()
+
+
+def test_monitor_explains_recovered_limit_in_one_request(tmp_path, monkeypatch, browser, managed):
+    from playwright.sync_api import expect
+    from test_ui_workspace import v2, wait_for
+
+    caps = []
+
+    async def generate(self, _messages, max_output, **_kwargs):
+        caps.append(max_output)
+        payload = {"text": '{"final":"finished the brief"}', "model": self.endpoint.model}
+        if len(caps) == 1:
+            raise IncompleteGeneration({**payload, "text": "private incomplete text"}, "length", max_output)
+        return payload
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    workspace = Workspace(config_for(tmp_path))
+    try:
+        with server_for(workspace) as (_, url):
+            workspace.start(v2(workspace, "a", text="Make a brief", models={"general": "local"}))
+            wait_for(lambda: workspace.chat("a" * 32)[0]["status"] in {"completed", "failed"})
+            assert len(caps) == 2 and caps[0] and caps[0] == caps[1]
+            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            page.goto(url)
+            page.locator(".chat-item").first.click()
+            page.get_by_role("button", name="View processes").click()
+            summary = page.locator("#run-summary")
+            expect(summary).to_contain_text("Request completed")
+            summary.get_by_text("Automatic retries · 1", exact=True).click()
+            expect(summary).to_contain_text("token limit")
+            expect(summary).to_contain_text("Requested a shorter response under the same limit")
+            expect(summary).to_contain_text("Recovered automatically")
+            expect(summary).not_to_contain_text("private incomplete text")
+            capture(page, "recovered-output")
+            page.set_viewport_size({"width": 360, "height": 780})
+            assert page.locator("main").evaluate("el => el.scrollWidth <= el.clientWidth")
+            page.close()
+    finally:
+        workspace.close()
+
+
 def test_monitor_explains_failure_after_successful_operations(tmp_path, monkeypatch, browser):
     from playwright.sync_api import expect
 
@@ -513,16 +692,16 @@ def test_monitor_explains_failure_after_successful_operations(tmp_path, monkeypa
             page.get_by_role("button", name="View processes").click()
             summary = page.locator("#run-summary")
             expect(summary).to_contain_text("Request failed")
-            expect(summary).to_contain_text("All 7 recorded operations succeeded")
-            expect(summary).to_contain_text("no attached files")
+            expect(summary).to_contain_text("All 2 recorded operations succeeded")
+            expect(summary).not_to_contain_text("document lookup")
             expect(summary).not_to_contain_text("Check Agent Monitoring for details")
-            expect(page.locator("#process-rows tr")).to_have_count(7)
+            expect(page.locator("#process-rows tr")).to_have_count(2)
             expect(summary.locator("details[open]")).to_have_count(0)
             capture(page, "agent-failure")
             page.set_viewport_size({"width": 375, "height": 750})
             capture(page, "agent-mobile")
             page.locator("#process-rows button").last.click()
-            expect(page.locator("#process-detail h2")).to_have_text("Answer decision 4")
+            expect(page.locator("#process-detail h2")).to_have_text("Answer decision 2")
             page.click(".return-table")
             capture(page, "processes-mobile")
             assert page.locator(".process-table").evaluate("el => el.scrollWidth <= el.clientWidth")
@@ -532,9 +711,9 @@ def test_monitor_explains_failure_after_successful_operations(tmp_path, monkeypa
             expect(summary.get_by_text("Submitted prompt")).to_be_visible()
             page.locator("#process-rows button").last.click()
             page.get_by_text("Timing, ownership and cleanup").click()
-            expect(page.locator("#process-detail")).to_contain_text("decide-3")
+            expect(page.locator("#process-detail")).to_contain_text("decide-1")
             page.get_by_role("button", name="View OS resources").click()
-            expect(page.locator("#os-data")).to_contain_text("7 succeeded")
+            expect(page.locator("#os-data")).to_contain_text("2 succeeded")
             expect(page.locator("#os-data details[open]")).to_have_count(0)
             capture(page, "os-failure")
             page.set_viewport_size({"width": 375, "height": 750})
@@ -698,11 +877,14 @@ def test_queue_during_claim_and_return_to_monitor(tmp_path, monkeypatch, browser
             expect(page.locator("#send-status")).to_be_hidden()
             page.click('[data-view="agents"]')
             expect(page.locator("#agents-run")).to_have_value(body["id"])
+            expect(page.locator("#agent-count")).to_contain_text("No agents running")
+            page.get_by_role("button", name="Open invocation").click()
             expect(page.locator(".summary-prompt")).to_have_text("Follow-up")
             page.click('[data-view="chat"]')
             page.route("**/api/workspace/invocation?*", lambda route: route.fulfill(
                 status=503, json={"error": "Records unavailable"}))
             page.click('[data-view="agents"]')
+            page.get_by_role("button", name="Open invocation").click()
             expect(page.locator("#run-summary")).to_contain_text("Process details unavailable")
             expect(page.locator(".summary-prompt")).to_have_text("Follow-up")
             page.close()

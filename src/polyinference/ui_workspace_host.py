@@ -11,7 +11,15 @@ from importlib.util import find_spec
 from .chatgpt_search import ALIAS as CHATGPT_SEARCH
 from .chatgpt_search import enrollment_path, install
 from .config import RuntimeConfig
-from .general_agents.os_v1 import V1AgentIO, _invoke, _search_selection, program_ref, validate_v1_input
+from .general_agents.graphs import SimpleDecisionError
+from .general_agents.os_v1 import (
+    ModelOutputLimit,
+    V1AgentIO,
+    _invoke,
+    _search_selection,
+    program_ref,
+    validate_v1_input,
+)
 from .primitives import canonical, digest, now
 from .runtime.kernel import KernelRuntime
 from .runtime.processes import ResidentCapacityFull
@@ -73,6 +81,9 @@ class WorkspaceHost:
         self.config_path = self.directory / "effective-config.json"
         self.state_path = self.directory / "state"
         self.tasks = {}
+        # Direct mode has no dispatcher. Track only current slot owners
+        # from the same committed events used for the request counters.
+        self.held_slots = {}
         self.runtime = None
         self.error = None
         self.search_egress = None
@@ -352,6 +363,9 @@ class WorkspaceHost:
         if events[0]["sequence"] != watermark + 1:
             items = [(key, value) for prefix in ("effect/", "inference-attempt/", "mcp/completion/")
                      for key, _, value in records.scan(prefix)]
+            if not self.managed:
+                self.held_slots.clear()
+                items.extend((key, value) for key, _, value in records.scan("reservation/"))
         else:
             items = []
             for event in events:
@@ -359,6 +373,13 @@ class WorkspaceHost:
                 items.extend(event.get("immutable_values", {}).items())
         finished = set()
         for key, value in items:
+            if not self.managed and key.startswith("reservation/"):
+                self.held_slots.pop(key, None)
+                if value and value.get("state") == "held" and value.get("process_id"):
+                    owner = records.get("workspace/process-owner/" + value["process_id"])
+                    if owner:
+                        self.held_slots[key] = (owner[1]["id"], key.split("/")[1])
+                continue
             if not (completion := completed_request(key, value, records.get)):
                 continue
             process_id, identity = completion
@@ -469,7 +490,9 @@ class WorkspaceHost:
             outcome = {"status": "completed", "answer": result["answer"], "artifact": result["artifact"]}
         except Exception as exc:
             log.warning("Workspace invocation %s failed (%s)", invocation_id, type(exc).__name__)
-            outcome = {"status": "failed", "error": str(exc) if isinstance(exc, TimeoutError) else
+            outcome = {"status": "failed", "error": ModelOutputLimit.message if isinstance(exc, ModelOutputLimit) else
+                       SimpleDecisionError.message if isinstance(exc, SimpleDecisionError) else
+                       str(exc) if isinstance(exc, TimeoutError) else
                        "The agent could not finish. Check Agent Monitoring for details."}
         finally:
             if io:

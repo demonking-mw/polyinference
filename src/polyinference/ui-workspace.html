@@ -117,44 +117,58 @@
 
     <section class="monitor-view" id="agents-view" aria-labelledby="agents-title" hidden>
       <div class="view-heading">
-        <div><h1 id="agents-title" tabindex="-1">Agent Monitoring</h1><p>Inspect processes and model attempts.</p></div>
+        <h1 id="agents-title" tabindex="-1">Agent Monitoring</h1>
+        <button type="button" id="all-agents" hidden>Back to all agents</button>
+      </div>
+      <section id="agent-list" aria-labelledby="running-title">
+        <h2 id="running-title" tabindex="-1">Running agents</h2>
+        <p id="agent-count" class="observation" role="status"></p>
+        <ul id="running-agents"></ul>
+        <h2 id="waiting-title" hidden>Waiting requests</h2>
+        <ul id="waiting-agents"></ul>
+        <button type="button" id="more-waiting" hidden></button>
+      </section>
+      <div class="invocation-picker">
         <label class="control">Invocation <select id="agents-run"></select></label>
+        <button type="button" id="inspect-run">Open invocation</button>
         <button type="button" id="older-runs" hidden>Older invocations</button>
       </div>
-      <div id="run-summary"></div>
-      <div class="monitor-toolbar">
-        <div class="filters" role="group" aria-label="Process status">
-          <button type="button" data-filter="all" aria-pressed="true">All</button>
-          <button type="button" data-filter="running" aria-pressed="false">Running</button>
-          <button type="button" data-filter="issues" aria-pressed="false">Issues</button>
-          <button type="button" data-filter="preempted" aria-pressed="false" aria-describedby="agents-observation"
-                  disabled>Preempted</button>
-          <button type="button" data-filter="waiting" aria-pressed="false">Waiting</button>
-          <button type="button" data-filter="finished" aria-pressed="false">Finished</button>
+      <div id="agent-details" hidden>
+        <div id="run-summary"></div>
+        <div class="monitor-toolbar">
+          <div class="filters" role="group" aria-label="Process status">
+            <button type="button" data-filter="all" aria-pressed="true">All</button>
+            <button type="button" data-filter="running" aria-pressed="false">Running</button>
+            <button type="button" data-filter="issues" aria-pressed="false">Issues</button>
+            <button type="button" data-filter="preempted" aria-pressed="false" aria-describedby="agents-observation"
+                    disabled>Preempted</button>
+            <button type="button" data-filter="waiting" aria-pressed="false">Waiting</button>
+            <button type="button" data-filter="finished" aria-pressed="false">Finished</button>
+          </div>
+          <div class="search-tools">
+            <label class="sr-only" for="search">Search processes</label>
+            <input type="search" id="search" placeholder="Search processes…">
+            <label class="sr-only" for="binding">Binding</label>
+            <select id="binding"><option value="">All bindings</option><option value="local">Local binding</option><option value="cloud">Cloud binding</option></select>
+          </div>
         </div>
-        <div class="search-tools">
-          <label class="sr-only" for="search">Search processes</label>
-          <input type="search" id="search" placeholder="Search processes…">
-          <label class="sr-only" for="binding">Binding</label>
-          <select id="binding"><option value="">All bindings</option><option value="local">Local binding</option><option value="cloud">Cloud binding</option></select>
+        <p class="observation" id="agents-observation"></p>
+        <div class="process-layout">
+          <div class="process-table" tabindex="0" aria-label="Process table">
+            <table>
+              <thead><tr>
+                <th scope="col"><button type="button" data-sort="name">Process</button></th>
+                <th scope="col"><button type="button" data-sort="binding">Binding</button></th>
+                <th scope="col"><button type="button" data-sort="status">Status</button></th>
+                <th scope="col"><button type="button" data-sort="started_at">Started</button></th>
+                <th scope="col">Latest detail</th>
+              </tr></thead>
+              <tbody id="process-rows"></tbody>
+            </table>
+            <p class="empty-table" id="process-empty">No invocations yet.</p>
+          </div>
+          <aside class="inspector" aria-label="Selected process" id="process-detail" tabindex="-1"></aside>
         </div>
-      </div>
-      <p class="observation" id="agents-observation"></p>
-      <div class="process-layout">
-        <div class="process-table" tabindex="0" aria-label="Process table">
-          <table>
-            <thead><tr>
-              <th scope="col"><button type="button" data-sort="name">Process</button></th>
-              <th scope="col"><button type="button" data-sort="binding">Binding</button></th>
-              <th scope="col"><button type="button" data-sort="status">Status</button></th>
-              <th scope="col"><button type="button" data-sort="started_at">Started</button></th>
-              <th scope="col">Latest detail</th>
-            </tr></thead>
-            <tbody id="process-rows"></tbody>
-          </table>
-          <p class="empty-table" id="process-empty">No invocations yet.</p>
-        </div>
-        <aside class="inspector" aria-label="Selected process" id="process-detail"></aside>
       </div>
     </section>
   </main>

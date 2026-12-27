@@ -7,7 +7,10 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from test_ui_workspace import config_for, server_for, v2, wait_for
-from test_ui_workspace_browser import browser  # noqa: F401
+from test_ui_workspace_browser import (
+    browser,  # noqa: F401
+    capture,
+)
 
 from polyinference.primitives import canonical, digest, now
 from polyinference.runtime.inference import HTTPInference
@@ -34,7 +37,8 @@ def managed(tmp_path, monkeypatch, browser):  # noqa: F811
     errors = []
     try:
         with server_for(workspace) as (_, origin):
-            page = browser.new_context(timezone_id="America/Toronto").new_page()
+            # The schedule assertions below use a 24-hour clock.
+            page = browser.new_context(timezone_id="America/Toronto", locale="en-GB").new_page()
             page.set_default_timeout(7500)
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.goto(origin)
@@ -71,6 +75,69 @@ def test_choosing_a_workspace_clears_public_search(tmp_path, browser, monkeypatc
             page.close()
     finally:
         workspace.close()
+
+
+def test_open_ended_schedule_edit_preserves_draft_and_rejects_second_tab(managed):
+    page, workspace, sent, _ = managed
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.locator("#message").fill("Shift handover")
+    page.locator("#schedule-open").click()
+    start = datetime.now(ZoneInfo("America/Toronto")) + timedelta(days=1)
+    page.locator("[name=release_at]").fill(start.strftime("%Y-%m-%dT07:15"))
+    page.locator("[name=repeat]").select_option("daily")
+    page.locator("[name=end]").select_option("until_cancelled")
+    assert not page.locator("[name=count]").is_visible()
+    page.locator("#preview-request").click()
+    preview = page.locator(".schedule-preview")
+    preview.get_by_text("Daily · Until cancelled", exact=True).wait_for()
+    assert "Last start" not in preview.inner_text()
+    assert "America/Toronto" in preview.inner_text()
+    assert "08:15" in preview.locator("dt", has_text="Next expiry").locator("+ dd").inner_text(timeout=1200)
+    assert "close the browser" in preview.inner_text()
+    assert "latest due" in preview.inner_text()
+    assert "on restart" in preview.inner_text()
+    capture(page, "ongoing-series")
+    page.get_by_role("button", name="Apply to draft").click()
+    with page.expect_response("**/api/workspace/send") as submit:
+        page.locator("#send").click()
+    chat = submit.value.json()["chat_id"]
+    page.locator("#transcript").get_by_text("Until cancelled", exact=False).wait_for()
+    assert "Cancel occurrence" in page.locator("#transcript").inner_text()
+    assert "Pause occurrence" in page.locator("#transcript").inner_text()
+    assert "until you resume" in page.locator("#transcript").inner_text()
+    capture(page, "series-actions")
+    page.locator("#message").fill("Unrelated draft")
+    other = page.context.new_page()
+    other.set_default_timeout(7500)
+    other.goto(page.url)
+    other.locator(".chat-item").first.click()
+    for tab in [page, other]:
+        tab.locator("#transcript").get_by_role("button", name="Edit schedule").click()
+        assert tab.locator("[name=end]").input_value() == "until_cancelled"
+    page.locator("[name=repeat]").select_option("interval")
+    page.get_by_label("Interval length").fill("8")
+    page.locator("[name=end]").select_option("count")
+    page.locator("[name=count]").fill("3")
+    page.locator("#preview-request").click()
+    preview.get_by_text("Every 8 hours × 3", exact=True).wait_for()
+    assert "Last start" in preview.inner_text()
+    assert "16:15" in preview.locator("dt", has_text="Next expiry").locator("+ dd").inner_text()
+    assert "00:15" in preview.locator("dt", has_text="Last expiry").locator("+ dd").inner_text()
+    capture(page, "series-edit")
+    page.get_by_role("button", name="Save schedule").click()
+    page.locator("#transcript").get_by_text("Every 8 hours · Occurrence 1", exact=False).wait_for()
+    assert page.locator("#message").input_value() == "Unrelated draft"
+    other.locator("[name=repeat]").select_option("weekly")
+    other.get_by_role("button", name="Save schedule").click()
+    other.locator("#schedule-error").get_by_text("schedule changed", exact=False).wait_for()
+    assert other.locator("[name=repeat]").input_value() == "weekly"
+    other.close()
+    page.reload()
+    page.locator("#transcript").get_by_role("button", name="Edit schedule").click()
+    assert page.get_by_label("Interval length").input_value() == "8"
+    assert page.locator("[name=count]").input_value() == "3"
+    row, = workspace.chat(chat)
+    assert row["id"] == chat and row["scheduling"]["series_revision"] == 2 and not sent
 
 
 def test_repeating_shift_preview_and_cancellation_scope(managed):
@@ -118,7 +185,7 @@ def test_repeating_shift_preview_and_cancellation_scope(managed):
     assert turn.get_by_text("Auto → Mid", exact=True).count() == 1
     assert page.locator("#transcript").evaluate("el => el.scrollWidth === el.clientWidth")
     page.once("dialog", lambda dialog: dialog.accept())
-    turn.get_by_role("button", name="Cancel", exact=True).click()
+    turn.get_by_role("button", name="Cancel occurrence", exact=True).click()
     turn.nth(1).get_by_text("Every 30 minutes · Occurrence 2", exact=False).wait_for()
     assert "Only this occurrence cancelled" in turn.first.inner_text()
     assert "Series cancelled" not in turn.first.inner_text()
@@ -179,9 +246,18 @@ def test_preview_schedule_edit_prioritize_pause_resume_and_cancel(managed):
     page.get_by_label("Corrected message").fill("Draft the revised handover")
     page.get_by_role("button", name="Apply correction").click()
     turn.get_by_text("Draft the revised handover", exact=True).wait_for()
-    turn.get_by_role("button", name="Pause", exact=True).click()
-    turn.get_by_role("button", name="Resume", exact=True).click()
-    turn.get_by_role("button", name="Pause", exact=True).wait_for()
+    with page.expect_response("**/api/workspace/scheduler") as paused:
+        turn.get_by_role("button", name="Pause occurrence", exact=True).click()
+    turn.get_by_role("button", name="Resume occurrence", exact=True).wait_for()
+    assert "Projected expiry" in turn.inner_text()
+    assert "America/Toronto" in turn.inner_text()
+    assert paused.value.json()["message"] == "Paused."
+    assert "Resume to continue" not in turn.inner_text()
+    assert "Time limits still apply" in turn.inner_text()
+    assert "later runs can proceed" in turn.inner_text()
+    capture(page, "series-paused")
+    turn.get_by_role("button", name="Resume occurrence", exact=True).click()
+    turn.get_by_role("button", name="Pause occurrence", exact=True).wait_for()
     page.locator("#chat-top").click()
     turn.locator(".top-priority").wait_for()
     page.locator("#toggle-chats").click()
@@ -302,7 +378,22 @@ def test_calendar_monitor_pages_and_filters_without_leaking_chat_titles(managed)
                   status="scheduled", routes=[], actions=[]) for i in range(4095)]
     page.route("**/api/workspace/scheduler?state_root_id=*", lambda route: route.fulfill(
         json={"enabled": True, "items": [*items, actual]}))
-    page.locator("[data-view=os]").click()
+
+    def full_calendar(route):
+        index = route.fetch().json()
+        index["chats"][0].update(queued_count=len(items), queued_invocations=[
+            dict(id=item["id"], title=item["title"], agent="simple", status="scheduled",
+                 release_at="2027-09-10T13:00:00Z") for item in items[:64]
+        ])
+        route.fulfill(json=index)
+
+    page.route("**/api/workspace", full_calendar)
+    page.locator("[data-view=agents]").click()
+    page.get_by_text("No agents running · 4,095 waiting", exact=True).wait_for()
+    waiting = page.locator("#waiting-agents button")
+    assert waiting.count() == 64
+    assert "Scheduled for" in waiting.first.inner_text()
+    page.get_by_role("button", name="4,031 more waiting · View all in OS Monitoring").click()
     panel = page.locator("#os-view .schedule-list")
     panel.get_by_text("1–75 of 4096", exact=True).wait_for()
     cards = panel.locator(".schedule-item")
@@ -341,7 +432,13 @@ def test_returning_to_a_monitor_waits_for_the_new_receipt(managed, view):
     page.get_by_role("button", name="Pause", exact=True).click()
     page.get_by_role("button", name="Resume", exact=True).wait_for()
     select = page.locator(f"[data-view={view}]")
-    select.click()
+
+    def open_monitor():
+        select.click()
+        if view == "agents":
+            page.get_by_role("button", name="Open invocation").click()
+
+    open_monitor()
     panel = page.locator(f"#{view}-view .schedule-list")
     if view == "os":
         panel.get_by_role("searchbox").fill("Simple")
@@ -354,7 +451,7 @@ def test_returning_to_a_monitor_waits_for_the_new_receipt(managed, view):
     page.route("**/api/workspace/scheduler?state_root_id=*", lambda route: held.append(route), times=1)
     try:
         with page.expect_request("**/api/workspace/scheduler?state_root_id=*"):
-            select.click()
+            open_monitor()
         page.get_by_text("Refreshing scheduler status…", exact=True).filter(visible=True).wait_for()
         assert not panel.is_visible()
     finally:
@@ -425,6 +522,7 @@ def test_top_immediately_after_send_follows_only_the_accepted_receipt(managed, r
                 held.pop().continue_()
         assert promoted.value.ok
         assert promoted.value.request.post_data_json["action"] == "top"
+        assert "1 request in this chat" in promoted.value.json()["message"]
         if receipt == "another_chat":
             assert page.locator("#scheduling").input_value() == "auto"
             page.locator(".chat-item.has-top").click()
@@ -432,6 +530,52 @@ def test_top_immediately_after_send_follows_only_the_accepted_receipt(managed, r
         release.set()
         page.get_by_text("Verified reply", exact=True).wait_for()
         assert len(sent) == len(workspace.index()["runs"]) == 1
+    finally:
+        for route in held:
+            route.abort()
+        release.set()
+
+
+def test_new_chat_waits_for_a_queue_target_before_offering_queue(managed):
+    page, workspace, sent, release = managed
+    held = []
+
+    def first_send(route):
+        # The receipt arrives before the chat appears in the next index.
+        page.route("**/api/workspace", lambda poll: held.append(poll))
+        route.continue_()
+
+    page.route("**/api/workspace/send", first_send, times=1)
+    try:
+        page.fill("#message", "Slow review")
+        with page.expect_response("**/api/workspace/send") as receipt:
+            page.press("#message", "Enter")
+        chat = receipt.value.json()["chat_id"]
+        page.fill("#message", "Follow-up")
+        send = page.locator("#send")
+        assert send.is_disabled()
+        assert send.get_attribute("data-action") == "refreshing"
+        status = page.locator("#send-status").inner_text()
+        assert "Last request accepted" in status and "Updating chat" in status
+        assert "draft is unsent" in status
+        assert page.locator("#mode").inner_text() == "No earlier replies included"
+        page.press("#message", "Enter")
+        assert page.input_value("#message") == "Follow-up"
+        assert len(workspace.chat(chat)) == 1
+        page.unroute("**/api/workspace")
+        while held:
+            held.pop().continue_()
+        page.locator("#send[data-action=queue]:enabled").wait_for()
+        with page.expect_response("**/api/workspace/send") as queued:
+            page.press("#message", "Enter")
+        assert queued.value.status == 202
+        body = queued.value.request.post_data_json
+        assert body["action"] == "queue"
+        assert body["target_invocation_id"] == receipt.value.request.post_data_json["id"]
+        assert len(workspace.chat(chat)) == 2
+        release.set()
+        page.locator(".answer").nth(1).wait_for()
+        assert len(sent) == 2
     finally:
         for route in held:
             route.abort()
@@ -465,6 +609,7 @@ def test_top_on_pending_queue_is_distinct_from_a_slow_first_receipt(managed, ear
             held.pop().continue_()
         assert promoted.value.ok, promoted.value.text()
         assert promoted.value.request.post_data_json["action"] == "top"
+        assert "2 requests in this chat" in promoted.value.json()["message"]
         chat = promoted.value.request.post_data_json["chat_id"]
         assert [r["scheduling"]["priority"] for r in workspace.chat(chat)] == ["top", "top"]
         with page.expect_response("**/api/workspace/scheduler"):
@@ -708,8 +853,8 @@ def test_future_link_shows_the_selected_occurrence_in_chat_and_monitoring(manage
     page.locator("[name=count]").fill("3")
     page.get_by_role("button", name="Apply to draft").click()
     page.locator("#send").click()
-    page.get_by_role("button", name="Pause", exact=True).click()
-    page.get_by_role("button", name="Resume", exact=True).wait_for()
+    page.get_by_role("button", name="Pause occurrence", exact=True).click()
+    page.get_by_role("button", name="Resume occurrence", exact=True).wait_for()
     page.locator("#message").fill("Divide that count by four")
     page.locator("#more-toggle").click()
     page.locator("#include-previous").check()
@@ -764,8 +909,8 @@ def test_draft_detects_a_shift_skipped_while_waiting_to_submit(managed, monkeypa
     page.locator("[name=count]").fill("7")
     page.get_by_role("button", name="Apply to draft").click()
     page.locator("#send").click()
-    page.get_by_role("button", name="Pause", exact=True).click()
-    page.get_by_role("button", name="Resume", exact=True).wait_for()
+    page.get_by_role("button", name="Pause occurrence", exact=True).click()
+    page.get_by_role("button", name="Resume occurrence", exact=True).wait_for()
     page.locator("#message").fill("Correct today's count")
     page.locator("#more-toggle").click()
     page.locator("#include-previous").check()
@@ -902,6 +1047,9 @@ def test_previous_exchange_discloses_that_files_need_reattachment(managed, queue
     assert card.get_by_text("After previous reply", exact=True).count() == int(queued)
     card.get_by_text("Document matches by lookup", exact=True).wait_for()
     card.get_by_text("1 match", exact=True).wait_for()
+    original = page.locator(".schedule-item").filter(has_not_text=request["id"][:8])
+    original.locator("summary").first.click()
+    original.get_by_text("No document lookup recorded", exact=True).wait_for()
 
 
 def test_same_model_distinguishes_prepaid_and_metered_pins(tmp_path, monkeypatch, browser):  # noqa: F811
@@ -918,7 +1066,7 @@ def test_same_model_distinguishes_prepaid_and_metered_pins(tmp_path, monkeypatch
     workspace = Workspace(config)
     try:
         with server_for(workspace) as (_, origin):
-            page = browser.new_page(viewport={"width": 390, "height": 844})
+            page = browser.new_page(viewport={"width": 390, "height": 844}, locale="en-GB")
             page.set_default_timeout(5000)
             page.goto(origin)
             page.locator("#schedule-open").wait_for()
@@ -949,6 +1097,63 @@ def test_same_model_distinguishes_prepaid_and_metered_pins(tmp_path, monkeypatch
             assert "private-" not in turn.inner_text()
     finally:
         workspace.close()
+
+
+def test_model_groups_and_live_cli_limits_before_first_send(tmp_path, monkeypatch, browser):  # noqa: F811
+    from playwright.sync_api import expect
+    from test_plan_policy import payload, subscription
+
+    from polyinference.scheduler.routing.codex_plan import parse_plan
+
+    monkeypatch.delenv("POLYINFERENCE_SCHEDULER", raising=False)
+    monkeypatch.setattr("polyinference.ui_workspace.shutil.which", lambda _: "/bin/true")
+    reads = []
+
+    async def read(command, clock):
+        reads.append(command)
+        report = payload(short=100, long=17)
+        stamp = clock()
+        for window in report["rateLimitsByLimitId"]["codex"].values():
+            window["resetsAt"] = int(stamp.timestamp()) + 3600
+        return parse_plan(report, stamp)
+
+    monkeypatch.setattr("polyinference.scheduler.routing.codex_plan.read_plan", read)
+    ws = Workspace(subscription(tmp_path).model_copy(update={"builtin_web_search": False}))
+    try:
+        with server_for(ws) as (_, origin):
+            page = browser.new_page(viewport={"width": 390, "height": 844})
+            page.set_default_timeout(5000)
+            page.goto(origin)
+            page.locator("#models-toggle").click()
+            choices = page.locator("#models select").first
+            expect(choices).to_have_value("auto")
+            assert choices.locator("optgroup").evaluate_all(
+                "groups => groups.map(g => [g.label, [...g.children].map(o => o.value)])"
+            ) == [["Frontier", ["astra"]], ["Solid worker", ["cloud"]], ["Small worker", ["local", "luna"]]]
+            assert "terra" not in choices.text_content().lower()
+            choices.select_option("astra")
+            page.keyboard.press("Escape")
+            page.locator("[data-view=os]").click()
+            group = page.locator(".schedule-subscription")
+            expect(group).to_have_count(1)
+            expect(group).to_contain_text("Plan limit blocks new calls")
+            expect(group).to_contain_text("5 h · 100% used")
+            expect(group).to_contain_text("Weekly · 17% used")
+            expect(group).to_contain_text("3 models")
+            assert "Auto" in group.inner_text() and "local" in group.inner_text()
+            assert "Schedule → Preview" in group.inner_text()
+            assert page.evaluate("Intl.DateTimeFormat().resolvedOptions().timeZone") in group.inner_text()
+            assert "paid" not in group.inner_text()
+            assert page.locator("main").evaluate("el => el.scrollWidth <= el.clientWidth")
+            group.scroll_into_view_if_needed()
+            capture(page, "simulated-plan-window")
+            page.locator("[data-view=chat]").click()
+            expect(choices).to_have_value("astra")
+            page.close()
+        assert reads == [("codex", "app-server")]
+        assert not ws.runs
+    finally:
+        ws.close()
 
 
 def test_route_evidence_and_quota_windows_are_safe_and_survive_polling(

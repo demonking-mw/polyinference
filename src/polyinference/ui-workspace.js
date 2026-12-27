@@ -363,6 +363,7 @@ function selectView(view) {
   if (state.view !== view) {
     $("workspace").scrollTop = 0;
     closePopovers();
+    if (view === "os") $("os-data").hidden = true;
   }
   state.view = view;
   state.generation++;
@@ -399,6 +400,13 @@ function openRun(id, view, binding = "", process = "") {
   $("binding").value = binding;
   selectView(view);
   $(view + "-title").focus();
+}
+
+function showAgents() {
+  const previous = state.view === "agents" && state.run;
+  openRun("", "agents");
+  const row = [...$("agent-list").querySelectorAll("button")].find(item => item.dataset.run === previous);
+  (row || $("running-title")).focus();
 }
 
 function copyButton(label, text) {
@@ -580,20 +588,92 @@ function renderChat() {
 function renderRunChoices() {
   const runs = [...new Map([...state.olderRuns, ...(state.index?.runs || [])].map(run => [run.id, run])).values()];
   runs.sort((a, b) => b.created_at.localeCompare(a.created_at));
-  if (!state.run) state.run = runs[0]?.id || "";
   if (state.run && !runs.some(run => run.id === state.run)) {
-    runs.push({id: state.run, title: state.detail?.title || "Selected invocation", agent: "", created_at: null});
+    const chat = state.index.chats.find(item => item.active_invocation_id === state.run);
+    runs.push({id: state.run, title: state.detail?.title || chat?.title || "Selected invocation",
+      status: state.detail?.status || chat?.status, agent: state.turn?.agent || chat?.executing_agent_id,
+      created_at: state.turn?.created_at});
   }
   $("older-runs").hidden = !(state.olderRuns.length ? state.runBefore : state.index?.before);
-  const key = JSON.stringify([state.run, runs]);
+  const preferred = state.run || chatSummary()?.progress_invocation_id;
+  const key = JSON.stringify([preferred, runs]);
   if (key === state.runKey) return;
   state.runKey = key;
   const select = $("agents-run");
-  select.replaceChildren(...(runs.length ? runs.map(run => option(
-    `${capital(run.status)} · ${run.id.slice(0,8)} · ${run.title} · ${capital(run.agent)} · ${date(run.created_at)}`, run.id))
+  select.replaceChildren(...(runs.length ? runs.map(run => option([capital(run.status), run.id.slice(0, 8), run.turn_title || run.title,
+    capital(run.agent), run.created_at && date(run.created_at)].filter(Boolean).join(" · "), run.id))
     : [option("No invocations", "")]));
-  select.value = state.run;
-  select.disabled = !runs.length;
+  if (runs.some(run => run.id === preferred)) select.value = preferred;
+  select.disabled = $("inspect-run").disabled = !runs.length;
+}
+
+function renderAgents() {
+  const inspecting = Boolean(state.run);
+  $("agent-list").hidden = $("inspect-run").hidden = inspecting;
+  $("all-agents").hidden = $("agent-details").hidden = !inspecting;
+  if (inspecting) return renderProcesses();
+  // Chat summaries cover every active turn, even outside the paged history.
+  const chats = state.index?.chats || [];
+  const active = chats.filter(chat => chat.active_invocation_id);
+  // An active driver can be waiting for a slot or paused between steps.
+  // Count a pending cancellation as running until its active effect stops.
+  const executing = chat => ["running", "cancelling", "pausing"].includes(chat.scheduling?.status || chat.status);
+  const running = active.filter(executing).length;
+  const waiting = chats.reduce((total, chat) => total + chat.queued_count, active.length - running);
+  const count = state.index ? (running ? number(running) + " running" : "No agents running")
+    + " · " + number(waiting) + " waiting" : "Loading agents…";
+  if ($("agent-count").textContent !== count) $("agent-count").textContent = count;
+  const list = $("running-agents");
+  const pending = chats.flatMap(chat => (chat.queued_invocations || []).map(item => {
+    const info = item.id === chat.progress_invocation_id ? chat.scheduling : null;
+    const reason = item.status === "scheduled" ? "Scheduled for " + date(item.release_at)
+      : item.status === "paused" ? "Resume to continue"
+      : item.status === "blocked" ? "Open for details"
+      : item.status === "cancelling" ? "Cancellation requested"
+      : info?.reason || (chat.active_invocation_id
+        ? "Waiting for this chat’s request " + chat.active_invocation_id.slice(0, 8)
+        : "Waiting to start");
+    return {active_invocation_id: item.id, active_title: item.title, executing_agent_id: item.agent,
+      status: item.status, scheduling: {reason}, queued: true};
+  }));
+  const more = waiting - (active.length - running) - pending.length;
+  fieldMessage("more-waiting", more > 0 && state.index?.scheduler_available
+    ? number(more) + " more waiting · View all in OS Monitoring" : "");
+  const key = JSON.stringify([state.root, active, pending]);
+  if (state.agentListKey === key) return;
+  state.agentListKey = key;
+  const focused = document.activeElement?.dataset.run;
+  const rows = [...active, ...pending].map(chat => {
+    const id = chat.active_invocation_id;
+    const agent = state.index.agents.find(item => item.id === chat.executing_agent_id);
+    const status = chat.scheduling?.status || chat.status;
+    const link = button(null, () => openRun(id, "agents"), "agent-row");
+    link.dataset.run = id;
+    link.title = "Inspect invocation " + id;
+    link.style.setProperty("--agent-color", agent?.color || "var(--accent)");
+    const title = node("span", chat.active_title || chat.title);
+    title.append(node("span", id.slice(0, 8), "mono"));
+    const info = chat.scheduling;
+    const reason = info?.reason === "physical pool busy" ? "All provider slots are in use" : info?.reason;
+    const provider = info?.provider || chat.held_bindings?.map(name => name + " · slot held").join(" / ");
+    const detail = [provider, status !== "running" || reason?.startsWith("Yielding") ||
+      reason?.startsWith("Preemption requested") ? reason : "",
+      info?.next_wait].filter(Boolean).join(" · ");
+    if (detail) title.append(node("span", detail, "agent-activity"));
+    link.append(node("strong", agent?.name || capital(chat.executing_agent_id)), title,
+      node("span", capital(status.replaceAll("_", " ")), status === "running" ? "status running" : "status waiting"),
+      node("span", chat.queued ? "View request" : number(chat.completed_requests)
+        + (chat.completed_requests === 1 ? " call completed" : " calls completed"), "reply-meta"));
+    const row = node("li");
+    row.append(link);
+    return row;
+  });
+  const isRunning = (_, i) => i < active.length && executing(active[i]);
+  list.replaceChildren(...rows.filter(isRunning));
+  $("waiting-agents").replaceChildren(...rows.filter((row, i) => !isRunning(row, i)));
+  $("waiting-title").hidden = running === rows.length;
+  if (focused) (rows.find(row => row.firstChild.dataset.run === focused)?.firstChild || $("running-title"))
+    .focus({preventScroll: true});
 }
 
 function observation(detail) {
@@ -718,6 +798,16 @@ function renderOS() {
         meter.setAttribute("aria-label", `${capital(lane.name)} reserved slots`);
         card.append(meter);
       }
+      const running = lane.running_processes || [];
+      if (!running.length) card.append(node("p", lane.held || detail.unavailable.length
+        ? "No confirmed running process" : "No running processes", "observation"));
+      for (const process of running) {
+        const link = button(null, () => openRun(process.run_id, "agents", "", process.id), "slot-owner");
+        link.append(node("strong", `Running · ${capital(process.agent)} · ${process.name}`),
+          node("span", "Inspect request " + process.run_id.slice(0, 8) + " →", "agent-activity"),
+          node("span", process.id, "mono"));
+        card.append(link);
+      }
       card.append(folded("Capacity, queues and token usage", definitions([
         ["Declared location", capital(lane.location) || "Unavailable"],
         ["Waiting for a slot", number(lane.ordinary_waiters)],
@@ -729,7 +819,6 @@ function renderOS() {
         ["Reported tokens · retained records", number(lane.reported_tokens)],
         ["Attempts missing usage", number(lane.unreported_attempts)],
       ])));
-      if (lane.latest_run) card.append(button("Latest binding processes", () => openRun(lane.latest_run, "agents", lane.name)));
       lanes.append(card);
     }
     content.push(lanes, node("p", state.index?.scheduler_available
@@ -800,6 +889,27 @@ const problem = process => process.unconfirmed || ["Paused", "Interrupted"].incl
   || /failed|cancelled/i.test(process.reason) || process.attempts.some(failedAttempt);
 
 let summaryKey = "";
+function retryHistory(attempts) {
+  const retries = attempts.filter(attempt => attempt.retry_kind);
+  if (!retries.length) return null;
+  const records = new Map(attempts.map(attempt => [attempt.id, attempt]));
+  const history = node("ol", null, "timeline");
+  for (const retry of retries) {
+    const previous = records.get(retry.retry_of);
+    const limit = previous?.output_limit;
+    const cause = retry.retry_kind === "output"
+      ? `The model reached ${limit ? "the " + number(limit) + "-token limit" : "its output limit"}.`
+      : `The earlier attempt failed${previous?.error_kind ? " (" + previous.error_kind + ")" : ""}.`;
+    const action = retry.retry_kind === "output"
+      ? "Requested a shorter response under the same limit." : "Retried the same request.";
+    const item = node("li");
+    item.append(node("strong", `${date(retry.at)} · ${retry.model || "Model"} · ${retry.state}`),
+      node("p", cause + " " + action));
+    history.append(item);
+  }
+  return folded(`Automatic retries · ${retries.length}`, history);
+}
+
 function renderOutcome(detail) {
   const area = $("run-summary");
   const turn = state.turn;
@@ -824,7 +934,15 @@ function renderOutcome(detail) {
   if (detail.chatError) items.push(node("p", "The submitted prompt could not be loaded. " + detail.chatError, "form-error"));
   const referral = "The agent could not finish. Check Agent Monitoring for details.";
   if (reason && reason !== referral) items.push(node("p", reason, "form-error"));
-  if (codes.length) items.push(node("p", "Recorded operation errors · " + codes.join(", "), "form-error"));
+  const retries = retryHistory(attempts);
+  if (retries) {
+    if (status === "completed" && attempts.some(a => a.retry_kind && a.state === "succeeded")) {
+      items.push(node("p", "Recovered automatically. Review the answer before using it.", "observation"));
+    }
+    items.push(retries);
+  }
+  if (codes.length) items.push(node("p", "Recorded operation errors · " + codes.join(", "),
+    failed ? "form-error" : "observation"));
   if (failed && !issues.length && !detail.inspectionError) {
     const successes = attempts.filter(attempt => attempt.state === "succeeded").length;
     items.push(node("p", (successes && successes === attempts.length
@@ -881,6 +999,11 @@ function renderOutcome(detail) {
   if (!detail.inspectionError) items.push(recordPanel("Bindings, reservations and holds",
     {lanes: detail.lanes, reservations: detail.reservations, holds: detail.holds}));
   replaceReport(area, detail.id, items);
+}
+
+function revealProcess() {
+  $("process-detail").focus({preventScroll: true});
+  $("process-detail").scrollIntoView({block: "start"});
 }
 
 function renderInspector(process) {
@@ -967,11 +1090,7 @@ function renderProcesses() {
     const name = button(process.name, () => {
       state.process = process.id;
       renderProcesses();
-      if (window.matchMedia("(max-width: 870px)").matches) {
-        $("process-detail").tabIndex = -1;
-        $("process-detail").focus({preventScroll: true});
-        $("process-detail").scrollIntoView({block: "start"});
-      }
+      if (window.matchMedia("(max-width: 870px)").matches) revealProcess();
     }, "process-name");
     name.dataset.process = process.id;
     name.setAttribute("aria-pressed", String(process === selected));
@@ -994,6 +1113,7 @@ function renderProcesses() {
     detail?.processes.length ? "No processes match these filters."
     : detail ? "No processes have been recorded." : state.run ? "Loading invocation…" : "No invocations yet.";
   renderInspector(selected);
+  if (selected?.id === state.process && document.activeElement === $("agents-title")) revealProcess();
 }
 
 function render() {
@@ -1003,7 +1123,7 @@ function render() {
     renderChat();
     updateComposer();
   } else if (state.view === "os") renderOS();
-  else renderProcesses();
+  else renderAgents();
 }
 
 async function refresh() {
@@ -1060,9 +1180,10 @@ async function refresh() {
       }
       state.detail = detail;
     }
-    if (state.view !== "chat") {
+    if (state.view === "os" || (state.view === "agents" && state.run)) {
       await scheduler?.monitor(generation);
       if (generation !== state.generation) return;
+      if (state.view === "os") $("os-data").hidden = false;
     }
     $("connection").textContent = index.host_error ? "Workspace unavailable" : "Connected";
     $("connection").classList.toggle("ready", !index.host_error);
@@ -1089,16 +1210,16 @@ async function refresh() {
 
 for (const item of document.querySelectorAll("[data-view]")) {
   item.addEventListener("click", () => {
+    if (item.dataset.view === "agents") return showAgents();
     if (state.view !== item.dataset.view) {
-      if (state.view === "chat" && item.dataset.view === "agents" && chatSummary()) {
-        openRun(chatSummary().progress_invocation_id, "agents");
-        return;
-      }
       state.detail = null;
       selectView(item.dataset.view);
     }
   });
 }
+$("all-agents").addEventListener("click", showAgents);
+$("more-waiting").addEventListener("click", () => selectView("os"));
+$("inspect-run").addEventListener("click", () => openRun($("agents-run").value, "agents"));
 $("agents-run").addEventListener("change", event => openRun(event.target.value, "agents"));
 $("older-runs").addEventListener("click", async () => {
   const before = state.olderRuns.length ? state.runBefore : state.index?.before;

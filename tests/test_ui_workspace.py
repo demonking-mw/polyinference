@@ -601,7 +601,12 @@ def test_workspace_http_launch_model_selection_monitors_and_restart(tmp_path, mo
             system = client.get("/api/workspace/os").json()
             assert system["active"] == first.json()["id"]
             assert system["process_counts"]["Running"] == 1
-            assert next(lane for lane in system["lanes"] if lane["name"] == "local")["held"] == 1
+            local = next(lane for lane in system["lanes"] if lane["name"] == "local")
+            assert local["held"] == 1
+            process, = view["processes"]
+            assert local["running_processes"] == [{
+                "id": process["id"], "name": process["name"], "agent": "simple", "run_id": first.json()["id"],
+            }]
             release.set()
             join(workspace)
 
@@ -625,6 +630,7 @@ def test_workspace_http_launch_model_selection_monitors_and_restart(tmp_path, mo
             system = client.get("/api/workspace/os").json()
             assert system["active"] is None and system["invocations"] == 3 and system["journals"] == 1
             assert system["process_counts"] == {"Finished": 5}
+            assert not any(lane["running_processes"] for lane in system["lanes"])
             assert system["effect_counts"] == {"succeeded": 5}
             assert {lane["name"]: lane["reported_tokens"] for lane in system["lanes"]} == {"local": 10, "cloud": 15}
             assert all(lane["held"] == lane["retained_held"] == 0 and lane["limit"] == limits[lane["name"]]
@@ -676,6 +682,7 @@ def test_workspace_authority_and_unconfirmed_restart(tmp_path):
         local = next(lane for lane in system["lanes"] if lane["name"] == "local")
         assert local["held"] == local["reserved_tokens"] == 0
         assert local["retained_held"] == 1
+        assert not local["running_processes"]
         assert system["holds"] == [{"id": "reservation/local/lost", "process_id": "p", "tokens": 48,
                                       "binding": "local", "run_id": accepted["id"], "live": False}]
         assert system["effect_counts"] == {"Unconfirmed": 1}

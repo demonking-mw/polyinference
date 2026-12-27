@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import timedelta
+from heapq import nsmallest
 
 from pydantic import ValidationError
 
@@ -18,6 +19,7 @@ from .graphs import managed_program_ref
 from .observations import after_reply, attempts_by_objective, details, document_matches, routes
 from .policy import PRIORITIES, priority_level
 from .routing import Router, RouteRequest
+from .routing.config import TIERS, model_tier
 from .timing import (
     TIMING_FIELDS,
     Schedule,
@@ -86,6 +88,10 @@ class WorkspaceControls:
                     route = routes.get(choice["id"])
                     if route:
                         choice["billing"] = route.billing
+                        choice["tier"] = TIERS.get(route.route.bracket)
+                        if model_tier(route.endpoint) == 0:
+                            choice["disabled_reason"] = "Terra excluded from managed inference"
+                options[:] = [o for o in options if o.get("disabled_reason") != "Terra excluded from managed inference"]
                 available = [o for o in options if not o.get("disabled_reason")]
                 if available:
                     options.append({"id": "auto", "model": "Auto", "location": "eligible providers",
@@ -286,9 +292,36 @@ class WorkspaceControls:
             if stop and stop < cutoff:
                 s["send_clock"] = expiry.clip(stop).fields()
 
+    @staticmethod
+    def waiting_window(rows):
+        """Keep the agent index bounded. The full calendar lives in OS Monitoring."""
+        def order(row):
+            return (1, parse_time(row["scheduling"]["release_at"])) if planned(row) else (0, None)
+
+        visible = {}
+        for row in nsmallest(MAX_WAITING, rows, key=order):
+            item = visible[row["id"]] = {"status": row["status"]}
+            settings = row.get("scheduling") or {}
+            if row["status"] == "blocked":
+                continue
+            if settings.get("cancelled"):
+                item["status"] = "cancelling"
+            elif settings.get("paused"):
+                item["status"] = "paused"
+            elif planned(row):
+                item.update(status="scheduled", release_at=settings["release_at"])
+        return visible
+
     def project_chats(self, summaries):
         series = {}
         recent = {}
+        executing = {}
+        if self.dispatcher:
+            for step in self.dispatcher.active.values():
+                if step.request and step.decision and step.started and not step.replay:
+                    route = self.dispatcher.router.nodes.get(step.decision.binding)
+                    if route:
+                        executing[step.job.id] = f"{route.name} · {route.endpoint.model}"
         for row in self.workspace.runs.values():
             settings = row.get("scheduling") or {}
             if settings.get("repeat"):
@@ -317,6 +350,15 @@ class WorkspaceControls:
                     "status", "reason", "priority", "effective_priority", "actions", "repeat", "occurrence",
                     "release_at", "interval_minutes", "revision", "input_revision",
                 )}
+                if row["id"] in executing:
+                    summary["scheduling"]["provider"] = executing[row["id"]]
+                elif item["status"] == "waiting" and (provider := item.get("provider")):
+                    summary["scheduling"]["provider"] = f"Waiting for {provider['binding']} · {provider['model']}"
+                if tail["id"] != row["id"] and tail["status"] in OPEN:
+                    if tail.get("included_run") == row["id"]:
+                        summary["scheduling"]["next_wait"] = "Follow-up needs this reply"
+                    elif planned(tail):
+                        summary["scheduling"]["next_wait"] = "Later turn has a scheduled start"
                 summary["revision"] = digest(canonical([summary["revision"], item["revision"],
                                                         item["status"], item["reason"], item["binding"]]))
 
@@ -464,6 +506,28 @@ class WorkspaceControls:
                 **_visible(settings), **view, "series_revision": settings.get("series_revision", 1),
                 "actions": actions}
 
+    def _subscription_status(self, at):
+        # A single signed-in CLI can expose several model aliases. Show
+        # its counters once and never serialize the account, command or URL.
+        groups = {}
+        if self.dispatcher:
+            for node in self.dispatcher.router.nodes.values():
+                if (node.endpoint.protocol != "codex_app_server" or node.billing != "subscription"
+                        or model_tier(node.endpoint) == 0):
+                    continue
+                account = groups.setdefault(node.account, {"models": [], "state": "off"})
+                account["models"].append(node.endpoint.model)
+                if not node.limits.codex_plan:
+                    continue
+                plan = node.plan
+                if not plan or not plan.observed <= at < plan.refresh:
+                    account["state"] = "unknown"
+                    continue
+                account.update(state="limited" if plan.blocked_until(at) else "available",
+                               observed_at=plan.observed.isoformat(),
+                               windows=[[w.minutes, w.percent, w.reset.isoformat()] for w in plan.windows])
+        return list(groups.values())
+
     def monitor(self):
         grouped = attempts_by_objective(self.dispatcher)
         at = now()
@@ -481,8 +545,9 @@ class WorkspaceControls:
                 # host and retain only counts, never the matching passages.
                 if row["id"] not in self._document_matches:
                     self._document_matches[row["id"]] = document_matches(self.runtime, row)
-                if matches := self._document_matches[row["id"]]:
-                    item["document_matches"] = list(matches)
+                # An empty sequence means no consumed lookup was recorded.
+                # Keep it distinct from [0] (a read found no matching text).
+                item["document_matches"] = list(self._document_matches[row["id"]])
             if row["status"] == "failed":
                 head = self.runtime.records.get("general-agents/invocations/" + row["id"] + "/graph/head")
                 if head and head[1].get("rejected"):
@@ -498,7 +563,8 @@ class WorkspaceControls:
             item["routes"] = routes(self.dispatcher.router, job.decision) if job else settings.get("routes", [])
             item["selection_reason"] = job.decision.reason if job and job.decision else settings.get("selection_reason")
             items.append(item)
-        return {"enabled": True, "items": items}
+        subscriptions = self._subscription_status(at)
+        return {"enabled": True, "items": items, **({"subscriptions": subscriptions} if subscriptions else {})}
 
     def _next_top(self):
         self.top_order += 1
@@ -588,7 +654,9 @@ class WorkspaceControls:
             for row in changes:
                 self._signal(row)
             self.wake.set()
-            return {"message": "Top priority set for outstanding turns. Active steps yield at a safe checkpoint."}
+            count = len(rows)
+            requests = "1 request" if count == 1 else f"{count} requests"
+            return {"message": f"Top set for {requests} in this chat. A running step may finish first."}
         id = self.workspace._message_id(data)
         row = self.workspace.runs.get(id)
         if not row or not row.get("shared"):
@@ -638,7 +706,8 @@ class WorkspaceControls:
         if s["cancelled"] and id not in self.tasks:
             self._finish(updated, "cancelled")
         self.wake.set()
-        return {"message": {"pause": "Pause requested at the next safe checkpoint.",
+        paused = action == "pause" and self.describe(updated)["status"] == "paused"
+        return {"message": {"pause": "Paused." if paused else "Pause requested at the next safe checkpoint.",
                             "resume": "Resumed.", "cancel": "Cancellation requested.",
                             "cancel_series": "Remaining occurrences cancelled.",
                             "edit": "Queued message updated.", "priority": "Priority updated."}[action],
