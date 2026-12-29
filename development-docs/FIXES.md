@@ -301,6 +301,7 @@ not cover the later provider's enclosing-repository trigger.
 | [FIX-0274](#fix-0274) | 2026-12-24 | Ignore disabled command grants when classifying MCP requests |
 | [FIX-0275](#fix-0275) | 2026-12-24 | Drain workspace turns and reconcile stopped inference offline |
 | [FIX-0276](#fix-0276) | 2026-12-24 | Release the Search account after verified setup failure |
+| [FIX-0277](#fix-0277) | 2026-12-26 | Correct an overlong Simple query before lookup |
 
 
 ## Entry template
@@ -12816,3 +12817,47 @@ rollback, deadline, disconnect, late submission, another journal and replay.
 See `docs/temporary/investigations/2026-12-24-mcp-engineering.md` for results.
 The wider proposal in `docs/temporary/proposals/2026-12-24-search-recovery.md`
 is outside this implementation.
+
+<a id="fix-0277"></a>
+
+## FIX-0277 — 2026-12-26 — Correct an overlong Simple query before lookup
+
+Status: implemented for #28. Extends the bounded correction principle from
+[FIX-0209](#fix-0209) to Simple and preserves the receipt rules in
+[FIX-0228](#fix-0228).
+
+### Symptom and owning cause
+
+Simple asked for a short query and sent any nonblank string within its
+lookup count. At 501 characters the built-in public schema rejected the
+arguments before dispatch. Reopening the invocation replayed the same
+denial. The graph had no opportunity to correct the settled decision.
+
+### Implementation and design principle
+
+The V1 adapter passes the registered public query property's direct integer
+`maxLength` to Simple. The graph states that limit and checks the exact
+query before requesting an effect. One overlong decision per invocation
+can spend an additional model operation under the same role and observation.
+The correction can answer directly or produce the query for the original
+lookup slot. The adapter resolves the actual producing step for the inputs
+and applicable cutoff. A checkpointed flag prevents later turns from
+spending the correction again. A repeated violation fails before lookup.
+
+Keep semantic correction in the graph. Preserve full schema validation,
+grants, accounting, deadlines and uncertainty handling in the runtime.
+Use fresh state for the changed source pins. Existing denied receipts
+remain historical evidence.
+
+### Checks and limits
+
+All 17 focused cases passed. Offline fixtures cover Unicode and whitespace
+at 499–501 characters, exact correction and producer identity, replay of
+success and failure, checkpoint reload, document and custom limits, final
+answers, egress, model accounting and the ChatGPT Search cutoff.
+The general-agent, built-in search, MCP transport, workspace and project
+documentation suites yielded 146 passes and three expected failures
+(two automatic provider selections and #26). The live Search case was
+deselected. Async SQLite stalled in the sandbox, so the successful runs
+used the same offline fixtures outside it. Scoped Ruff and whitespace
+checks passed. No live provider, external search or full-suite run.

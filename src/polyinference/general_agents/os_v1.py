@@ -416,6 +416,15 @@ def _validate_bindings(variant, config, simulated_local, general_role="general")
         raise ValueError("Multi-level agents require distinct endpoints explicitly declared cloud and local")
 
 
+def _simple_query_max_chars(io: V1AgentIO) -> int | None:
+    # Registered capabilities expose the public contract even when the wire schema differs.
+    capability = io.runtime.capabilities.get(io.simple_search_tool or io.lookup_capability)
+    schema = capability.descriptor()["input_schema"]
+    query = schema.get("properties", {}).get("query")
+    maximum = query.get("maxLength") if isinstance(query, dict) else None
+    return maximum if type(maximum) is int and maximum >= 0 else None
+
+
 async def _invoke(io: V1AgentIO) -> dict:
     runtime = io.runtime
     graph = BUILDERS[io.variant](runtime.checkpointer)
@@ -427,7 +436,9 @@ async def _invoke(io: V1AgentIO) -> dict:
         initial = None if saved.values else {"task": io.task, "documents": io.documents}
         # An account-backed result is project-labelled and cannot inform a second public query.
         lookup_limit = 1 if io.variant == "simple" and io.simple_search_tool == CHATGPT_SEARCH else 3
-        result = await graph.ainvoke(initial, thread, context=GraphContext(io, io.lookup_description, lookup_limit))
+        context = GraphContext(io, io.lookup_description, lookup_limit,
+                               simple_query_max_chars=_simple_query_max_chars(io) if io.variant == "simple" else None)
+        result = await graph.ainvoke(initial, thread, context=context)
     key = io.prefix + "/result/" + io.variant
     retained = runtime.records.get(key)
     if retained:

@@ -42,7 +42,8 @@ async def test_graphs_run_with_plain_langgraph(design, replies, roles):
     assert [item[0] for item in io.calls] == roles
 
 
-async def test_simple_graph_uses_v1_journal_and_replays(tmp_path, monkeypatch):
+@pytest.mark.parametrize("repair", [False, True])
+async def test_simple_graph_uses_v1_journal_and_replays(tmp_path, monkeypatch, repair):
     # Use the real OS journal. A fresh graph saver on the second invocation
     # forces receipt replay without this host's stalled async SQLite worker.
     class Connection:
@@ -55,11 +56,14 @@ async def test_simple_graph_uses_v1_journal_and_replays(tmp_path, monkeypatch):
     monkeypatch.setattr(kernel.aiosqlite, "connect", lambda *_args, **_kwargs: Connection())
     monkeypatch.setattr(kernel, "AsyncSqliteSaver", lambda _connection: InMemorySaver())
     calls = []
+    replies = ['{"lookup":"fact"}', '{"final":"answer [doc]"}']
+    if repair:
+        replies.insert(0, '{"lookup":"' + "x" * 501 + '"}')
+    script = iter(replies)
 
     async def generate(self, messages, max_output, response_schema=None, **kwargs):
         calls.append(messages)
-        text = '{"lookup":"fact"}' if len(calls) == 1 else '{"final":"answer [doc]"}'
-        return {"text": text, "model": "fixture", "usage": {"total_tokens": 5}}
+        return {"text": next(script), "model": "fixture", "usage": {"total_tokens": 5}}
 
     monkeypatch.setattr(HTTPInference, "generate", generate)
     endpoint = Endpoint(model="fixture", base_url="http://fixture/v1", protocol="chat")
@@ -69,11 +73,12 @@ async def test_simple_graph_uses_v1_journal_and_replays(tmp_path, monkeypatch):
     first = await run_v1("simple", config, "Find fact", {"doc": "fact is true"})
     second = await run_v1("simple", config, "Find fact", {"doc": "fact is true"})
     assert first == second
-    assert len(calls) == 2
+    assert len(calls) == len(replies)
+    assert "at most 500 characters" in str(calls[0])
     records = Records(config.state_path / "records.sqlite")
     try:
-        assert len(records.scan("effect/")) == 3
-        assert len(records.scan("process-spec/")) == 3
+        assert len(records.scan("effect/")) == len(replies) + 1
+        assert len(records.scan("process-spec/")) == len(replies) + 1
         assert all(row[2]["state"] == "succeeded" for row in records.scan("effect/"))
         assert not records.scan("task/")
     finally:
@@ -150,8 +155,8 @@ def test_exa_search_launch_and_replay(tmp_path, monkeypatch, capsys, mcp_extra, 
     assert not peer.requests and not answers
 
 
-@pytest.mark.parametrize("length", [500, 501])
-def test_simple_exa_query_boundary_and_replay(tmp_path, monkeypatch, capsys, mcp_extra, length):
+@pytest.mark.parametrize("length,repeat", [(499, False), (500, False), (501, False), (501, True)])
+def test_simple_exa_query_boundary_and_replay(tmp_path, monkeypatch, capsys, mcp_extra, length, repeat):
     """Keep the model deterministic and use the real CLI, journal and search adapter."""
     import json
     import sys
@@ -167,14 +172,15 @@ def test_simple_exa_query_boundary_and_replay(tmp_path, monkeypatch, capsys, mcp
     peer = search_peer()
     peer.install(monkeypatch)
     prompts = []
+    original = "字" * (length - 1) + " "
+    corrected = " zip strict "
 
     async def generate(self, messages, *_args, **_kwargs):
         prompts.append(messages)
         if "pep-0618" in str(messages):
             reply = {"final": "PEP 618"}
         else:
-            # A second decision gets a corrected query if the agent asks for one.
-            reply = {"lookup": "x" * length if len(prompts) == 1 else "zip strict"}
+            reply = {"lookup": original if len(prompts) == 1 or repeat else corrected}
         return {"text": json.dumps(reply), "model": "fixture", "usage": {"total_tokens": 5}}
 
     monkeypatch.setattr(HTTPInference, "generate", generate)
@@ -194,17 +200,128 @@ def test_simple_exa_query_boundary_and_replay(tmp_path, monkeypatch, capsys, mcp
 
     first = run()
     calls = len(prompts)
-    if length == 501 and first[0] == "error" and first[1].endswith("denied (capability_denied)"):
-        assert calls == 1 and "tools/call" not in peer.methods()
-        assert run() == first
-        assert len(prompts) == 1 and "tools/call" not in peer.methods()
-        pytest.xfail("#28 overlong Simple lookup replays a permission denial without a correction")
-    if length == 501 and first[0] == "error":
-        assert "invalid_argument" in first[1] and "tools/call" not in peer.methods()
-        return
-    assert first == ("ok", "PEP 618")
+    assert "at most 500 characters" in str(prompts[0])
+    if length > 500:
+        assert "previous query was too long" in str(prompts[1])
+    if repeat:
+        assert first == ("error", "Simple lookup exceeds 500 characters after one correction")
+        assert calls == 2 and not peer.requests
+    else:
+        assert first == ("ok", "PEP 618")
+        assert calls == (3 if length > 500 else 2)
+        posts = [json.loads(req.content) for req in peer.requests if req.method == "POST"]
+        call, = [msg for msg in posts if msg["method"] == "tools/call"]
+        assert call["params"]["arguments"]["query"] == (corrected if length > 500 else original)
+
+    peer.requests.clear()
     assert run() == first and len(prompts) == calls
-    assert peer.methods().count("tools/call") == 1
+    assert not peer.requests
+    records = Records(cfg.state_path / "records.sqlite")
+    try:
+        assert len(records.scan("budget/model-calls/")) == calls
+        assert len(records.scan("effect/")) == calls + (0 if repeat else 1)
+        if repeat:
+            assert not records.scan("mcp/call/")
+        else:
+            producer = "decide-repair-0" if length > 500 else "decide-0"
+            request = records.get("general-agents/request/ga-simple-general-" + producer)[1]
+            lookup = records.get("process-spec/ga-simple-tool-lookup-0")[1]
+            assert lookup["input_refs"] == [part["content"] for part in request["payload"]["context"]["parts"]]
+            assert records.get("process/ga-simple-tool-lookup-0")[1]["capabilities"] == ["web.search"]
+    finally:
+        records.db.close()
+
+
+@pytest.mark.parametrize("raw,turn", [
+    ("{", 0), ('{"lookup":"    "}', 0), ('{"lookup":123}', 0), ('{"lookup":"long"}', 3),
+])
+async def test_simple_other_invalid_decisions_do_not_use_correction(raw, turn):
+    io = ScriptedIO([raw])
+    with pytest.raises(ValueError):
+        await BUILDERS["simple"]().ainvoke({"task": "task", "turns": turn},
+                                            context=GraphContext(io, simple_query_max_chars=3))
+    assert io.calls == [("general", "decide", f"decide-{turn}")]
+
+
+async def test_simple_correction_allowance_survives_checkpoint():
+    saver = InMemorySaver()
+    thread = {"configurable": {"thread_id": "simple-repair"}}
+    io = ScriptedIO(['{"lookup":"long"}', '{"lookup":"ok"}', '{"lookup":"long"}'])
+    context = GraphContext(io, simple_query_max_chars=3)
+    graph = BUILDERS["simple"](saver)
+    saved = await graph.ainvoke({"task": "task"}, thread, context=context, interrupt_after=["decide"])
+    assert saved["turns"] == 1 and saved["simple_correction_used"]
+    reopened = BUILDERS["simple"](saver)
+    with pytest.raises(ValueError, match="exceeds 3 characters after one correction"):
+        await reopened.ainvoke(None, thread, context=context)
+    assert io.calls == [
+        ("general", "decide", "decide-0"),
+        ("general", "decide", "decide-repair-0"),
+        ("lookup", "ok", "lookup-0"),
+        ("general", "decide", "decide-1"),
+    ]
+
+
+@pytest.mark.parametrize("maximum,correction", [
+    (4, {"final": "done"}), (4, {"lookup": "ok"}), (1000, None), (None, None),
+])
+async def test_simple_custom_query_limit(tmp_path, monkeypatch, mcp_extra, maximum, correction):
+    import json
+    from datetime import timedelta
+
+    from test_mcp_transport import Peer, http_config
+
+    from polyinference.contracts import OperationRequest
+    from polyinference.general_agents.os_v1 import V1AgentIO, _invoke
+    from polyinference.mcp_contracts import ToolFailure
+    from polyinference.primitives import now
+
+    query = {"type": "string"}
+    if maximum is not None:
+        query["maxLength"] = maximum
+    schema = {"type": "object", "properties": {"query": query}, "required": ["query"]}
+    data = http_config(tmp_path, classification="project").model_dump(mode="json")
+    data["mcp"]["tools"]["test.echo"]["input_schema"] = schema
+    cfg = RuntimeConfig.model_validate(data)
+    peer = Peer(schema=schema)
+    peer.install(monkeypatch)
+    prompts = []
+    replies = iter([{"lookup": "fact"}, {"lookup": "x" * 501}, correction])
+
+    async def generate(self, messages, *_args, **_kwargs):
+        prompts.append(str(messages))
+        return {"text": json.dumps(next(replies)), "model": "fixture", "usage": {"total_tokens": 5}}
+
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    runtime = kernel.KernelRuntime(cfg)
+    try:
+        await runtime.open()
+        deadline = now() + timedelta(seconds=60)
+        io = V1AgentIO(runtime, "simple", "Use the fixture", {}, simple_search_tool="test.echo",
+                       task_classification="public", deadline=deadline, tool_egress={"test.echo": {
+                           "server": "fixture", "principal": "fixture-principal", "max_classification": "public"}})
+        if correction and "final" in correction:
+            result = await _invoke(io)
+            assert result["answer"] == "done" and result["artifact"]["classification"] == "project"
+            assert len(runtime.records.scan("mcp/call/")) == 1
+        else:
+            # Project-labelled evidence prevents a second public send, even after correction.
+            with pytest.raises(ToolFailure, match="egress_denied"):
+                await _invoke(io)
+        if correction:
+            assert len(prompts) == 3 and "previous query was too long" in prompts[2]
+            assert all("Echo: fixture" in prompt and "Use the fixture" in prompt for prompt in prompts[1:])
+            repair = runtime.records.get("general-agents/request/ga-simple-general-decide-repair-1")[1]
+            assert OperationRequest.model_validate(repair).deadline == deadline
+        else:
+            assert len(prompts) == 2
+        if maximum is None:
+            assert "Each lookup query" not in prompts[0]
+        else:
+            assert f"at most {maximum} characters" in prompts[0]
+        assert peer.methods().count("tools/call") == 1
+    finally:
+        await runtime.close()
 
 
 @pytest.mark.parametrize("provider", [None, "auto"])
@@ -514,7 +631,7 @@ def test_cli_research_reports_while_simple_agents_hold_other_pool(tmp_path, monk
 
 
 @pytest.mark.parametrize("mode", [
-    "fixture", "before-send", "malformed", "lost-reply", "wrong-readback", "post-service-error", "live",
+    "fixture", "repair", "before-send", "malformed", "lost-reply", "wrong-readback", "post-service-error", "live",
 ])
 def test_cli_chatgpt_search_receipts(tmp_path, monkeypatch, capsys, mcp_extra, mode):
     import json
@@ -526,6 +643,7 @@ def test_cli_chatgpt_search_receipts(tmp_path, monkeypatch, capsys, mcp_extra, m
     from polyinference import cli
     from polyinference.chatgpt_search import ALIAS, enrollment_path
     from polyinference.chatgpt_search.ledger import SearchLedger
+    from polyinference.contracts import OperationRequest
     from polyinference.primitives import digest
 
     if not sys.platform.startswith("linux"):
@@ -555,7 +673,7 @@ def test_cli_chatgpt_search_receipts(tmp_path, monkeypatch, capsys, mcp_extra, m
             "post_status": 503 if post_error else 200,
             "stream_event_count": 0 if post_error else 5,
             "after_detail_status": None if post_error else 200,
-            "posted_user_found": mode == "fixture",
+            "posted_user_found": mode in {"fixture", "repair"},
             "assistant_tail_text": "" if post_error else reply_text,
             "conversation_id": None if post_error else "fixture-conversation",
             "code": "post_request_failed" if post_error else None,
@@ -588,6 +706,8 @@ def test_cli_chatgpt_search_receipts(tmp_path, monkeypatch, capsys, mcp_extra, m
             answer = json.dumps({"questions": [queries["research"]]})
         elif "The lookup limit has been reached" in context:
             answer = '{"final":"Simple finished"}'
+        elif mode == "repair" and "previous query was too long" not in context:
+            answer = json.dumps({"lookup": "x" * 501})
         elif "Available search:" in context:
             answer = json.dumps({"lookup": queries["simple"]})
         else:
@@ -597,7 +717,7 @@ def test_cli_chatgpt_search_receipts(tmp_path, monkeypatch, capsys, mcp_extra, m
     monkeypatch.setattr(HTTPInference, "generate", generate)
     config_path, manifest_path = tmp_path / "config.json", tmp_path / "batch.json"
     config_path.write_text(cfg.model_dump_json())
-    success = mode in {"fixture", "live"}
+    success = mode in {"fixture", "repair", "live"}
     designs = ["simple", "research"] if success else ["simple"]
     manifest_path.write_text(json.dumps([
         {"id": design, "design": design, "task": queries[design], "task_classification": "public"}
@@ -626,6 +746,10 @@ def test_cli_chatgpt_search_receipts(tmp_path, monkeypatch, capsys, mcp_extra, m
             "query": queries[call["invocation"]], "write_key": call["external_write_key"],
         }) for call in calls]
         effects = [records.get("effect/" + call["operation_id"])[1]["result"] for call in calls]
+        if mode == "repair":
+            request = records.get("general-agents/invocations/simple/request/ga-simple.simple-general-decide-repair-0")[1]
+            simple_call, = [call for call in calls if call["invocation"] == "simple"]
+            assert simple_call["deadline"] == OperationRequest.model_validate(request).deadline.isoformat()
     finally:
         records.db.close()
 
@@ -663,7 +787,7 @@ def test_cli_chatgpt_search_receipts(tmp_path, monkeypatch, capsys, mcp_extra, m
         assert outcome["assistant_tail_text"]
         if mode == "live":
             assert "pep 618" in outcome["assistant_tail_text"].lower().replace("-", " ")
-    if mode == "fixture":
+    if mode in {"fixture", "repair"}:
         assert sum(reply_text in context for context in contexts) == 3
 
     contexts.clear()
