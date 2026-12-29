@@ -71,6 +71,7 @@ Reviewed and read back at `d61322e` on 2026-12-24 for MCP read replies.
 Reviewed at `d61322e` on 2026-12-24 for the Search startup investigation.
 Reviewed and read back at `28b3f41` on 2026-12-24 for HTTP MCP cancellation.
 Reviewed at `28b3f41` on 2026-12-25 for the V2 frontend and browser checks.
+Reviewed and read back at `d61322e` on 2026-12-26 for Simple query correction.
 
 ### Project knowledge to retain
 

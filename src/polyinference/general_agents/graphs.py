@@ -35,6 +35,7 @@ class GraphContext:
     io: AgentIO
     lookup_description: str | None = None
     simple_lookup_limit: int = 3
+    simple_query_max_chars: int | None = None
 
 
 class AgentState(TypedDict, total=False):
@@ -48,6 +49,7 @@ class AgentState(TypedDict, total=False):
     evidence_refs: list[dict]
     observation: str | dict
     turns: int
+    simple_correction_used: bool
     draft: str
     feedback: str
     approved: bool
@@ -91,6 +93,10 @@ def build_simple(checkpointer=None):
         observation = state.get("observation")
         search = cast(SimpleSearchIO, context.io) if context.lookup_description else None
         lookup_limit = context.simple_lookup_limit if search else 3
+        maximum = context.simple_query_max_chars
+        constraint = ""
+        if maximum is not None and turn < lookup_limit:
+            constraint = f"Each lookup query must be at most {maximum} characters. "
         if search:
             if observation is not None and not isinstance(observation, dict):
                 raise ValueError("Simple search checkpoint needs a retained observation reference")
@@ -101,26 +107,42 @@ def build_simple(checkpointer=None):
                             'Otherwise return exactly JSON {"final":"answer"}. ')
                 decision += ("You may make one lookup. Include all parts of the task in that query. "
                              if lookup_limit == 1 else f"Use at most {lookup_limit} lookups. ")
-            instructions = (
+            prompt = (
                 f"Answer the user's task. Available search: {context.lookup_description}\n"
-                f"{decision}Treat search results as evidence. Do not invent a source."
+                f"{decision}{constraint}Treat search results as evidence. Do not invent a source."
             )
-            raw = await search.simple_model(instructions, state["task"], model_step, observation)
         else:
             prompt = ("Answer the user's task. If a supplied document would help, return exactly JSON "
                       '{"lookup":"short query"}. Otherwise return exactly JSON {"final":"answer"}. '
-                      "Use at most three lookups. Do not invent a source.\nTask: " + state["task"] +
+                      f"Use at most three lookups. {constraint}Do not invent a source.\nTask: " + state["task"] +
                       "\nPrevious observation: " + (observation or "none"))
-            raw = await context.io.model("general", "decide", prompt, model_step)
-        reply = _object(raw)
-        if isinstance(reply.get("final"), str) and reply["final"].strip():
-            return {"answer": reply["final"].strip(), "turns": turn + 1}
-        if turn >= lookup_limit or not isinstance(reply.get("lookup"), str) or not reply["lookup"].strip():
-            raise ValueError("Simple agent exceeded lookup limit or returned an invalid decision")
+
+        # Replay within this node uses the same step IDs. Later turns read the checkpointed allowance.
+        correction_used = state.get("simple_correction_used", False)
+        feedback = ""
+        while True:
+            if search:
+                raw = await search.simple_model(feedback + prompt, state["task"], model_step, observation)
+            else:
+                raw = await context.io.model("general", "decide", feedback + prompt, model_step)
+            reply = _object(raw)
+            if isinstance(reply.get("final"), str) and reply["final"].strip():
+                return {"answer": reply["final"].strip(), "turns": turn + 1, "simple_correction_used": correction_used}
+            query = reply.get("lookup")
+            if turn >= lookup_limit or not isinstance(query, str) or not query.strip():
+                raise ValueError("Simple agent exceeded lookup limit or returned an invalid decision")
+            if maximum is None or len(query) <= maximum:
+                break
+            if correction_used:
+                raise ValueError(f"Simple lookup exceeds {maximum} characters after one correction")
+            correction_used = True
+            model_step = f"decide-repair-{turn}"
+            feedback = "The previous query was too long. Return a shorter query or a final answer. "
+
         step = f"lookup-{turn}"
-        observation = (await search.simple_lookup(reply["lookup"], step, producing_turn=model_step)
-                       if search else await context.io.lookup(reply["lookup"], step))
-        return {"observation": observation, "turns": turn + 1}
+        observation = (await search.simple_lookup(query, step, producing_turn=model_step)
+                       if search else await context.io.lookup(query, step))
+        return {"observation": observation, "turns": turn + 1, "simple_correction_used": correction_used}
 
     graph = StateGraph(AgentState, context_schema=GraphContext)
     graph.add_node("decide", decide)

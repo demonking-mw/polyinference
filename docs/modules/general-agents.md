@@ -89,6 +89,26 @@ Simple also uses this lookup when no external tool is selected. The corpus is li
 and 128 KB. Each query returns at most three excerpts of 2,000 characters, chosen
 to cover query terms within each selected document.
 
+### Simple lookup limits and correction
+
+Built-in Exa, ChatGPT Search and document lookups accept up to 500 characters
+per query. Simple checks the generated query, including surrounding whitespace,
+before requesting a lookup. It sends accepted text unchanged. The V1 adapter
+reads a directly declared nonnegative integer `properties.query.maxLength`
+from the registered public capability schema. For other schemas,
+`GraphContext.simple_query_max_chars` defaults to `None` and the runtime
+still enforces the full schema. Plain LangGraph callers can supply this limit.
+
+Once per invocation, an overlong query can trigger one more model decision
+with the same task, role and previous observation. For example, a corrected
+`decide-0` uses `decide-repair-0` and can return a final answer or supply
+the query for `lookup-0`. The lookup inherits the producing decision's
+inputs. The correction uses normal model accounting and deadlines. It leaves
+the lookup allowance at one for ChatGPT Search and three for other sources.
+The checkpoint records the spent correction. A repeat length violation
+ends the invocation before another lookup. Replaying a settled step reuses
+its journaled result.
+
 ## Concurrent batches
 
 `polyinference run-agents CONFIG MANIFEST [--sim-haiku]` runs a JSON array of
@@ -151,13 +171,14 @@ active top-level effect. Different chat invocations can hold separate workers.
 
 ## Verification
 
-`tests/test_general_agents.py` runs all four pure graphs with scripted replies
-and all four through the real OS journal and process boundary. The OS tests
-substitute an in-memory LangGraph saver because this host's async SQLite
-connection stalls; persistent graph checkpoint recovery is therefore unverified.
-These are shape and boundary checks, not model-quality evaluations. No local
-inference or live cloud call was made. See `development-docs/FIXES.md#fix-0192`
-for exact results and host limits.
+`tests/test_general_agents.py` exercises all four graphs with scripted replies
+and the real OS journal. The Simple document test uses a fresh in-memory
+graph saver on replay to force journal reconstruction. The correction test
+reopens a checkpoint between decisions to verify the invocation-wide limit.
+The offline Exa CLI fixture reopens SQLite state after both successful and
+failed decisions and checks provider and tool submission counts. See
+`development-docs/FIXES.md#fix-0192` for the original host limitations and
+`development-docs/FIXES.md#fix-0284` for the query correction coverage.
 
 The MCP integration suite also runs a mixed four-entry CLI batch. Three Simple
 processes hold one pool until Research extracts and reports using the other.
