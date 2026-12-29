@@ -8,6 +8,7 @@ import math
 import os
 import re
 import signal
+from enum import Enum
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -45,6 +46,18 @@ class RPCError:
 
     def __init__(self, code: int):
         self.code = code
+
+
+class InvalidToolResult:
+    """A matched synchronous tool reply. Never forward the rejected payload or SDK diagnostics."""
+
+
+class CancelOutcome(Enum):
+    """Terminal evidence for the notification alone, independent of the tool."""
+
+    ACKNOWLEDGED = "cancel_notification_acknowledged"
+    REJECTED = "cancel_notification_rejected_400"
+    NOT_SENT = "cancel_notification_connect_failed"
 
 
 def bounded_json(data: bytes):
@@ -288,6 +301,10 @@ class Session:
                 raise WireFailure("Unexpected MCP HTTP content type")
             if result is None:
                 raise WireFailure("MCP response ended before the matching reply")
+            if isinstance(result, InvalidToolResult) and (
+                response.status_code != 200 or response.headers.get("Mcp-Session-Id", self.http_id) != self.http_id
+            ):
+                raise WireFailure("Unconfirmed MCP tool response")
             if method == "initialize" and not isinstance(result, RPCError):
                 session_id = response.headers.get("Mcp-Session-Id")
                 if session_id is not None and (not 1 <= len(session_id) <= 256
@@ -316,6 +333,26 @@ class Session:
         self.child.stdin.write(body + b"\n")
         await self.child.stdin.drain()
 
+    async def http_cancel(self, body) -> CancelOutcome:
+        request = self.client.build_request("POST", self.profile.url, content=body, headers=self._headers())
+        try:
+            response = await self.client.send(request, stream=True)
+        except httpx.ConnectError:
+            # The direct, non-retrying client failed to establish the connection.
+            # Read/write failures and timeouts cannot establish non-delivery.
+            return CancelOutcome.NOT_SENT
+        try:
+            if response.headers.get("Mcp-Session-Id", self.http_id) != self.http_id:
+                raise WireFailure("MCP cancellation response has a conflicting session")
+            if response.status_code == 400:
+                await read_body(response)  # Require a complete, bounded rejection.
+                return CancelOutcome.REJECTED
+            if response.status_code == 202 and not await read_body(response):
+                return CancelOutcome.ACKNOWLEDGED
+            raise WireFailure("MCP cancellation delivery is unresolved")
+        finally:
+            await response.aclose()
+
     async def auxiliary(self, body):
         if self.child is not None:
             await self._write(body)
@@ -341,9 +378,20 @@ class Session:
             raise WireFailure("MCP reply ID does not match the admitted request")
         if isinstance(message, wire.JSONRPCError):
             return RPCError(message.error.code)
+        result = message.result
+        if method == "tools/call":
+            meta = result.get("_meta")
+            if ("task" in result or "taskId" in result or "inputRequests" in result
+                    or (isinstance(meta, dict) and "io.modelcontextprotocol/related-task" in meta)):
+                raise WireFailure("Asynchronous MCP tool replies are unsupported")
         try:
-            return RESULTS[method].model_validate(message.result, strict=True)
+            return RESULTS[method].model_validate(result, strict=True)
         except ValidationError as exc:
+            # A different method's result or a continuation cannot prove that
+            # the admitted tool finished. Only recognize the synchronous shape.
+            if (method == "tools/call" and "content" in result
+                    and result.keys() <= {"content", "structuredContent", "isError", "_meta"}):
+                return InvalidToolResult()
             raise WireFailure("MCP result did not match the expected method") from exc
 
     async def delete(self):

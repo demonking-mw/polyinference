@@ -14,7 +14,16 @@ The default bindings are:
 | `specialist` | Initial setup and senior development tasks | `cloud` / Codex |
 
 All three bindings must be present in a custom configuration. They are pinned
-for a run. To change models, providers or bindings, start a fresh state directory.
+for a coding run. To change the launch configuration, start a fresh state directory.
+
+In V2 Chat you can choose a different model on an existing binding for a new
+turn. Each workspace server launch requests model metadata from the eligible
+endpoints. HTTP providers use the configured base URL with `/models` appended.
+Codex uses the signed-in account and app-server `model/list`. This uses the
+same provider credentials as generation. No prompt or document is submitted
+for discovery. The original data policy, token limits, cost settings and
+generation protocol still apply. Check provider compatibility and pricing
+when choosing a model. Discovery cannot test every generation capability.
 
 One system.local_token_limits input/output pair configures the local lane,
 including API stand-ins and Strata startup preparation. Cloud agents own their

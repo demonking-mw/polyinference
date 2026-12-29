@@ -275,7 +275,13 @@ For a matched `JSONRPCResponse`, call the expected result class's
 `model_validate(reply.result)`. Handle `JSONRPCError` separately from a
 successful envelope containing `CallToolResult.isError`. In either case the
 broker applies the durable settlement and external-write evidence rules below.
-A decoder/validation exception after send follows that same certainty path.
+Distinguish a lost exchange from a rejected result. An exact, complete,
+synchronous read response with a recognizable tool result and invalid content
+establishes termination. Return a bounded invalid-result outcome to the broker
+without the payload. The broker verifies the session generation and wire ID,
+then settles the read and releases its slot in the same transaction. Preserve
+uncertainty for malformed envelopes, partial streams, task handles, conflicting
+session or request identities, and invalid external-write results.
 Use plain asyncio subprocess pipes for stdio. For HTTP construct one
 `httpx.AsyncClient(trust_env=False, follow_redirects=False)` per session
 owner, using httpx's default zero transport retries. POST with
@@ -368,6 +374,8 @@ Store `mcp/call/<operation_id>` in the kernel's existing SQLite record store. In
 | Receipt → delivery | Deliver only to the live authorized continuation under its current eligibility. A replay returns the same receipt. Cancellation fences future delivery even if terminal evidence arrives later. A stale owner cannot publish a result. |
 
 Use the existing `OperationResult` fields. Pre-send denial/expiry maps to denied/failed or cancelled with `not_started/none`. A valid synchronous read reply establishes `confirmed_stopped/none`, including a reported tool error. A successful synchronous external write with contracted completion evidence maps to `confirmed_stopped/known`. A write error or malformed reply can leave partial effects. Record confirmed termination only with terminal evidence and keep `state=uncertain` while effects are unknown. On a lost response retain the physical endpoint hold, conflict protection and existing strict unknown-effect barrier. A cancellation acknowledgement, deadline or lease expiry cannot release these holds. A matched terminal response can release physical capacity while retaining an unresolved mutation conflict. Keep receipt, cancellation and delivery eligibility separate.
+
+An HTTP cancellation owns a separate control when capacity permits. Settle that control alone on an empty 202, a complete bounded 400 rejection without a session mismatch, or a direct connection failure before send. Preserve the control on ambiguous delivery, including timeouts, interrupted bodies and 5xx responses. A tool receipt cannot settle the notification. Do not infer old control outcomes on restart.
 
 On reopen fence the old owner and reconstruct all tool and control holds before admission. Resolve saved terminal receipts locally. Register a trusted reconciliation handler per tool alias and a control-evidence verifier per server profile. Give either the retained owner record, original principal, request fingerprint and any remote reference. For a write also supply its stored external key. Only evidence identifying that exact exchange and establishing the relevant termination or effects can settle its holds. A verified signed callback, a previously recorded matching terminal reply or an operator-imported provider receipt verified by the pinned adapter can settle offline. A timeout, expired session, missing remote record or operator assertion cannot.
 

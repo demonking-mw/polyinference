@@ -178,7 +178,7 @@ reopens a checkpoint between decisions to verify the invocation-wide limit.
 The offline Exa CLI fixture reopens SQLite state after both successful and
 failed decisions and checks provider and tool submission counts. See
 `development-docs/FIXES.md#fix-0192` for the original host limitations and
-`development-docs/FIXES.md#fix-0277` for the query correction coverage.
+`development-docs/FIXES.md#fix-0284` for the query correction coverage.
 
 The MCP integration suite also runs a mixed four-entry CLI batch. Three Simple
 processes hold one pool until Research extracts and reports using the other.

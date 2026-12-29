@@ -7,7 +7,9 @@ cloud endpoint with `protocol: "codex_app_server"` and
 `command: ["codex", "app-server"]`. Sign in to Codex with ChatGPT inside
 the environment running PolyInference and check `codex login status`.
 The workspace verifies the app-server account type before submission and
-rejects API-key authentication.
+rejects API-key authentication. On each V2 server start the picker requests
+the visible subscription models. Choosing a different model for a new chat
+turn keeps the same login and model verification.
 
 | Agent | Cloud role |
 | --- | --- |

@@ -145,6 +145,13 @@ reference = observation.as_observation_ref()
 `list()` returns the caller's usable descriptors. `status(step)` and
 `wait(step)` inspect the same step. `cancel(step)` withdraws unsent work or
 fences delivery for a possible send. Stable step keys replay retained outcomes.
+With spare HTTP capacity, cancellation uses a separate slot. An empty 202,
+a complete bounded 400 rejection or a connection establishment failure
+releases only that slot. The tool still needs its own terminal evidence.
+Ambiguous cancellation delivery (including a 503 or lost reply) blocks new
+dispatch through restart pending verified recovery. A full pool skips the
+notification and still fences delivery.
+
 `bind_mcp_tools` exposes the same calls as in-process `list_tools` and `call_tool`
 with a host-provided step. Local file, command, output and notification calls
 reuse their existing process and workspace grants. Artifact chunks are scoped
@@ -224,6 +231,21 @@ the queue and setup. The broker and trusted Search worker use one elapsed
 deadline and enforce the original absolute authority deadline independently.
 A queued call can expire unsent. A sent call with unknown termination retains
 its slot and blocks new kernel dispatch pending reconciliation.
+
+For a synchronous read, a complete `tools/call` response can establish
+termination even if the SDK rejects a content block. The transport requires
+the exact integer ID, a recognized tool result with `content`, and a complete
+frame. For HTTP this path requires HTTP 200 and no conflicting session ID.
+The broker checks the owning session and journaled dispatch. It records
+`failed/confirmed_stopped/none` with `result_unverified` or, for built-in Exa,
+`search_result_invalid`. Cancellation still fences delivery. Replaying the
+same step returns its receipt. Invalid SDK payloads produce no artifact.
+
+Malformed writes, task handles, unrecognized result shapes, wrong IDs,
+partial events and invalid envelopes lack this evidence. Preserve their
+holds and use the usual reconciliation path. This change applies to newly
+observed replies. It cannot reconstruct a dropped reply from an older journal.
+The transport tests cover stdio, JSON, SSE, cancellation and replay across restart.
 
 On restart, queued calls reuse their monotonic deadline when the saved clock
 domain can be verified. A queued call with a mismatched domain expires

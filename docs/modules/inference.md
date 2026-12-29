@@ -11,8 +11,24 @@ Raw inference and native tool-using jobs have different wire/effect behavior and
 | [src/polyinference/runtime/inference.py](../../src/polyinference/runtime/inference.py) | Size-aware admission and durable reservations, prepared HTTP payloads, provider normalization, input counting and completion/usage/error facts. |
 | [src/polyinference/runtime/inference_stream.py](../../src/polyinference/runtime/inference_stream.py) | Incremental UTF-8/SSE framing, provider terminal assembly and meaningful-progress facts without delivering partial output. |
 | [src/polyinference/runtime/codex.py](../../src/polyinference/runtime/codex.py) | Native app-server stdio jobs, broker callbacks, read-only input verification, bounded telemetry and optional query proxy. |
+| [src/polyinference/runtime/model_catalog.py](../../src/polyinference/runtime/model_catalog.py) | Read-only API and subscription model discovery, paging, normalization and bounded failure notices. |
 
 ## Interface and ownership
+
+`model_catalog.PROVIDERS` maps a generation protocol to a display label
+and async query returning a `Catalog`. For another HTTP format register
+`partial(_http, parse=parser, path=...)`. The parser returns model IDs
+and next-page parameters. HTTPInference supplies credentials and transport.
+Chat and Responses read OpenAI-style data, Anthropic uses after_id and
+Gemini filters for generateContent. For a subscription, supply a query
+that owns the login handshake, paging and cleanup. Codex checks the ChatGPT
+account before model/list and never opens a thread during discovery.
+
+Queries have independent eight-second deadlines, up to 20 pages and 1,000
+distinct IDs per binding. HTTP pages have a two-million-byte ceiling.
+The UI receives normalized names and fixed notices. Provider errors and
+credentials stay server-side. Discovery alone cannot enable a new transport.
+See `tests/test_ui_workspace.py` for scripted HTTP and app-server tests.
 
 HTTPInference supports chat/Responses/Anthropic/Gemini protocols. CodexAppServer
 uses registered application schemas/instructions and explicit brokered tools;

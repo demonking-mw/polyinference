@@ -509,6 +509,7 @@
                         "doc": "docs/modules/inference.md",
                         "files": [
                           "src/polyinference/runtime/inference.py",
+                          "src/polyinference/runtime/model_catalog.py",
                           "src/polyinference/runtime/codex.py",
                           "src/polyinference/runtime/inference_stream.py"
                         ],
@@ -1271,6 +1272,18 @@
                 "id": "search-recovery-20261224",
                 "title": "Search recovery across workspaces",
                 "doc": "docs/temporary/proposals/2026-12-24-search-recovery.md",
+                "files": []
+              },
+              {
+                "id": "mcp-reply-evidence-20261224",
+                "title": "MCP reply evidence across restarts",
+                "doc": "docs/temporary/proposals/2026-12-24-mcp-reply-evidence.md",
+                "files": []
+              },
+              {
+                "id": "mcp-cancellation-recovery-20261224",
+                "title": "MCP cancellation recovery across restarts",
+                "doc": "docs/temporary/proposals/2026-12-24-mcp-cancellation-recovery.md",
                 "files": []
               },
               {

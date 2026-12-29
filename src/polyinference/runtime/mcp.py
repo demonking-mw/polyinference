@@ -27,6 +27,7 @@ from ..ports import RecordConflict
 from ..primitives import canonical, digest, now
 from .mcp_deadline import POLL_SECONDS, MCPDeadline
 from .mcp_transport import (
+    InvalidToolResult,
     RPCError,
     Session,
     SessionExpired,
@@ -697,6 +698,11 @@ class MCPBroker:
         try:
             response = await deadline.wait(
                 session.exchange("tools/call", wire_id, body, lambda data: self._auxiliary(key, data)))
+            if isinstance(response, InvalidToolResult):
+                row = self.records.get(key)[1]
+                if (request.payload.effect_class != "read" or self.sessions.get(owner) is not session
+                        or row["session_generation"] != session.generation or row["wire_id"] != wire_id):
+                    raise WireFailure("Invalid result cannot settle this MCP operation")
         except SessionExpired:
             self._finish(request, "failed", "not_started", "none", "session_expired")
             await self._retire(owner, session)
@@ -709,6 +715,9 @@ class MCPBroker:
             self.live.pop(request.operation_id, None)
         write = request.payload.effect_class == "external_write"
         builtin = request.payload.capability_id in self.adapter_pins
+        if isinstance(response, InvalidToolResult):
+            return self._finish(request, "failed", "confirmed_stopped", "none",
+                                "search_result_invalid" if builtin else "result_unverified")
         ownership = self._write_ownership(self.records.get(key)[1])
         raw_ref = None
         if builtin and not isinstance(response, RPCError):
@@ -1020,11 +1029,11 @@ class MCPBroker:
             self._update_row(control, state="dispatch_intent", stage="notifications/cancelled",
                              wire_id=wire_id, outbound_fingerprint=digest(frame))
             try:
-                await session.auxiliary(frame)
+                outcome = await session.http_cancel(frame)
             except (Exception, asyncio.CancelledError):
                 self._control_interrupted(control)
             else:
-                self._control_terminal(control, "cancel_notification_acknowledged")
+                self._control_terminal(control, outcome.value)
 
         try:
             await deadline.wait(send())

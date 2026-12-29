@@ -385,6 +385,12 @@ class WorkspaceHost:
 
     async def start_process(self, invocation_id, process_id, perform):
         row = self.workspace.runs[invocation_id]
+        # Accepted turns keep their model even if discovery changes across restarts.
+        role = self.runtime.records.get("process/" + process_id)[1]["role"]
+        for name, choice in row["models"].items():
+            binding = choice["binding"]
+            if role == role_alias(name, binding) and choice["model"] != getattr(self.config, binding).model:
+                self.runtime.model_fallback.pin_primary(process_id, binding, choice["model"])
         cutoff = datetime.fromisoformat(row["cutoff"])
         while now() < cutoff:
             self.capacity_changed.clear()

@@ -68,6 +68,12 @@ counts and linked intents are durable per binding and share original authority,
 admission, accounts and deadlines. This separate availability attempt does not
 refill ordinary retries. See policy/configuration (`docs/guides/model-fallback.md`).
 
+For multi-model bindings the trusted host can pin a primary model for
+an individual process before dispatch. The primary's availability window
+is scoped to its model and binding. Endpoint authority, provider protocol,
+admission, cost settings and original deadlines remain shared. The model
+list is a launch-time observation and cannot revise an accepted choice.
+
 Terminal app-server model failure may retain a trusted same-thread continuation,
 including completed tool results. The OS can resume that thread on the alternate,
 deduplicating old callback IDs; it cannot blindly replay effectful work or infer

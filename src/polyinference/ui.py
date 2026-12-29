@@ -852,6 +852,7 @@ def serve_workspace(config_path, port=8765, *, sim_haiku=False, web_search_provi
     workspace = Workspace(config, sim_haiku=sim_haiku)
     previous = None
     try:
+        asyncio.run(workspace.discover_models())
         with make_server(None, port, workspace=workspace) as server:
             print(f"PolyInference workspace: http://localhost:{server.server_port}", flush=True)
             try:

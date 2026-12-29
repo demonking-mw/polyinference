@@ -55,6 +55,212 @@ def payload(digit, agent="simple", models=None, **updates):
             "text": "Summarize the notes", **updates}
 
 
+@pytest.mark.parametrize(("protocol", "header", "method"), [
+    ("chat", "authorization", "after"),
+    ("responses", "authorization", "after"),
+    ("anthropic", "x-api-key", "after_id"),
+    ("gemini", "x-goog-api-key", "pageToken"),
+])
+def test_provider_model_discovery(tmp_path, monkeypatch, protocol, header, method):
+    from polyinference.runtime.model_catalog import discover
+
+    monkeypatch.setenv("PI_LIST_KEY", "fixture-secret")
+    cfg = config_for(tmp_path)
+    endpoint = cfg.cloud.model_copy(update={"protocol": protocol, "api_key_env": "PI_LIST_KEY"})
+    calls = []
+
+    def reply(request):
+        assert request.method == "GET" and request.url.path == "/v1/models"
+        assert request.headers[header] == ("Bearer " if header == "authorization" else "") + "fixture-secret"
+        assert "fixture-secret" not in str(request.url)
+        if protocol == "anthropic":
+            assert request.headers["anthropic-version"]
+        second = bool(calls)
+        assert dict(request.url.params) == ({method: "first"} if second else {})
+        calls.append(request)
+        if protocol == "gemini":
+            page = {"models": [{"name": "models/first", "supportedGenerationMethods": ["generateContent"]},
+                               {"name": "models/embed", "supportedGenerationMethods": ["embedContent"]}],
+                    "nextPageToken": "first"}
+            if second:
+                page = {"models": [{"name": "models/second", "supportedGenerationMethods": ["generateContent"]}]}
+        else:
+            page = {"data": [{"id": "first"}], "has_more": True, "last_id": "first"}
+            if second:
+                page = {"data": [{"id": "first"}, {"id": "second"}]}
+                if protocol != "anthropic":
+                    page["data"].append({"id": "text-embedding-3-small"})
+        return httpx.Response(200, json=page)
+
+    monkeypatch.setattr(httpx.AsyncClient, "_transport_for_url", lambda self, url: httpx.MockTransport(reply))
+    result = asyncio.run(discover(endpoint, cfg.tuning))
+    assert result.models == ("first", "second") and len(calls) == 2
+
+
+def test_subscription_catalog_and_turn(tmp_path, monkeypatch):
+    script = """
+import sys, json, os
+assert "OPENAI_API_KEY" not in os.environ
+for line in sys.stdin:
+    msg = json.loads(line)
+    method = msg["method"]
+    if method == "initialized":
+        continue
+    if method == "initialize":
+        result = {}
+    elif method == "account/read":
+        result = {"account": {"type": "chatgpt"}}
+    elif method == "model/list":
+        if msg["params"].get("cursor") == "next":
+            result = {"data": [{"id":"new-model"}]}
+        else:
+            result = {"data": [{"id":"item", "model":"other"}, {"id":"hidden", "hidden":True}], "nextCursor":"next"}
+    else:
+        raise ValueError(method)
+    print(json.dumps({"id":msg["id"], "result":result}), flush=True)
+"""
+    monkeypatch.setenv("OPENAI_API_KEY", "unused")
+    cloud = codex_subscription_endpoint().model_copy(update={"command": [sys.executable, "-c", script]})
+    config = config_for(tmp_path).model_copy(update={"cloud": cloud})
+    dispatched = []
+
+    async def generate_job(self, messages, snapshot, schema, **options):
+        assert options["require_subscription"]
+        dispatched.append(self.endpoint.model)
+        return {"text": json.dumps({"text": '{"final":"done"}'}), "model": self.endpoint.model,
+                "session_id": "fixture-session", "usage": {"total_tokens": 5}}
+
+    def failed(request):
+        return httpx.Response(403, json={"error": "secret-failure-text"})
+
+    monkeypatch.setattr(httpx.AsyncClient, "_transport_for_url", lambda self, url: httpx.MockTransport(failed))
+    monkeypatch.setattr(CodexAppServer, "generate_job", generate_job)
+    workspace = Workspace(config)
+    try:
+        asyncio.run(workspace.discover_models())
+        assert workspace.model_catalog["cloud"].models == ("new-model", "other")
+        assert "unavailable" in workspace.model_catalog["local"].notice
+        assert "secret-failure-text" not in json.dumps(workspace.index())
+        with pytest.raises(ValueError, match="Model unavailable"):
+            workspace.start(v2(workspace, "b", models={"general": "cloud:hidden"}))
+        accepted = workspace.start(v2(workspace, "a", models={"general": "cloud:new-model"}))
+        join(workspace)
+        assert dispatched == ["new-model"]
+        assert workspace.inspect(accepted["id"])["processes"][0]["model"] == "new-model"
+        assert workspace.config.cloud.model == cloud.model
+    finally:
+        workspace.close()
+
+
+def test_workspace_launcher_discovers_once_per_start(tmp_path, monkeypatch):
+    from polyinference import ui
+    from polyinference.runtime.model_catalog import Catalog
+
+    calls = []
+    snapshots = []
+
+    async def discover(endpoint, tuning):
+        calls.append(endpoint.model)
+        return Catalog((endpoint.model + str(len(calls)),))
+
+    @contextmanager
+    def server(_, port, *, workspace):
+        from types import SimpleNamespace
+
+        snapshots.append(workspace.index()["model_catalog"])
+        assert snapshots[-1] == workspace.index()["model_catalog"]
+        yield SimpleNamespace(server_port=0, serve_forever=lambda: None)
+
+    monkeypatch.setattr(ui, "load_runtime_config", lambda path: config_for(tmp_path))
+    monkeypatch.setattr(ui, "make_server", server)
+    monkeypatch.setattr("polyinference.ui_workspace.discover", discover)
+    ui.serve_workspace("test")
+    ui.serve_workspace("test")
+    assert sorted(calls) == ["hosted", "hosted", "on-device", "on-device"]
+    assert snapshots[0]["cloud"] != snapshots[1]["cloud"]
+
+
+def test_catalog_refreshed_at_startup_preserves_accepted_models(tmp_path, monkeypatch):
+    from polyinference.runtime.model_catalog import Catalog
+
+    calls = []
+    version = "v1"
+    entered = threading.Event()
+    release = threading.Event()
+
+    async def models(endpoint, tuning):
+        calls.append(endpoint.model)
+        return Catalog((endpoint.model + ":" + version,))
+
+    async def generate(self, *_args, **_kwargs):
+        if self.endpoint.model == "hosted:v1":
+            entered.set()
+            assert await asyncio.to_thread(release.wait, 8)
+        return {"text": json.dumps({"final": self.endpoint.model}), "model": self.endpoint.model}
+
+    monkeypatch.setattr("polyinference.ui_workspace.discover", models)
+    monkeypatch.setattr(HTTPInference, "generate", generate)
+    cfg = config_for(tmp_path)
+    cfg = cfg.model_copy(update={"max_workers": 2, "cloud": cfg.cloud.model_copy(update={"max_inflight": 2})})
+    workspace = Workspace(cfg)
+    try:
+        asyncio.run(workspace.discover_models())
+        msg = v2(workspace, "a", models={"general": "cloud:hosted:v1"})
+        ack = workspace.start(msg)
+        assert entered.wait(5)
+        workspace.start(v2(workspace, "b", models={"general": "cloud"}))
+        wait_for(lambda: workspace.chat("b" * 32)[0]["answer"] == "hosted")
+        release.set()
+        join(workspace)
+        assert workspace.chat(ack["chat_id"])[0]["answer"] == "hosted:v1"
+        assert workspace.chat("b" * 32)[0]["answer"] == "hosted"
+        assert len(calls) == 2
+    finally:
+        release.set()
+        workspace.close()
+    version = "v2"
+    workspace = Workspace(cfg)
+    try:
+        asyncio.run(workspace.discover_models())
+        assert len(calls) == 4
+        assert workspace.start(msg) == ack
+        with pytest.raises(ValueError, match="Model unavailable"):
+            workspace.start(v2(workspace, "c", models={"general": "cloud:hosted:v1"}))
+        assert workspace.chat(ack["chat_id"])[0]["models"]["general"]["model"] == "hosted:v1"
+        assert workspace.model_catalog["cloud"].models == ("hosted:v2",)
+    finally:
+        workspace.close()
+
+
+def test_discovered_model_fallback_window_isolated(tmp_path, monkeypatch):
+    from polyinference.config import RetryModel
+    from polyinference.runtime.model_catalog import Catalog
+
+    calls = []
+
+    def handler(request):
+        model = json.loads(request.content)["model"]
+        calls.append(model)
+        if model == "busy":
+            return httpx.Response(503, json={"error": {"code": "model_unavailable", "message": "model unavailable"}})
+        message = {"role": "assistant", "content": '{"final":"done"}'}
+        return httpx.Response(200, json={"model": model, "choices": [{"message": message, "finish_reason": "stop"}]})
+
+    monkeypatch.setattr(httpx.AsyncClient, "_transport_for_url", lambda self, url: httpx.MockTransport(handler))
+    cfg = config_for(tmp_path)
+    cloud = cfg.cloud.model_copy(update={"retry_model": RetryModel(model="alternate")})
+    workspace = Workspace(cfg.model_copy(update={"cloud": cloud, "model_call_retries": 0}))
+    try:
+        workspace.model_catalog = {"cloud": Catalog(("busy", "alternate"))}
+        for digit, choice in zip("abcd", ["cloud:busy", "cloud", "cloud:busy", "cloud:alternate"]):
+            workspace.start(v2(workspace, digit, models={"general": choice}))
+            join(workspace)
+            assert workspace.chat(digit * 32)[0]["answer"] == "done"
+        assert calls == ["busy", "alternate", "hosted", "alternate", "alternate"]
+    finally:
+        workspace.close()
+
+
 def join(workspace):
     if workspace.host:
         deadline = monotonic() + 8

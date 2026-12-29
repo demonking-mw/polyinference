@@ -25,12 +25,13 @@ const endpointLabel = entry => {
   return `${entry.model} · ${capital(entry.location) || "Location unavailable"}`;
 };
 const freshDraft = () => ({text: "", agent: "", models: {}, documents: {}, previous: false, publicSearch: false,
-  workspace: "", pending: null, sending: false, notice: "", error: ""});
+  workspace: "", preferences: {}, pending: null, sending: false, notice: "", error: "", fileError: ""});
 const newDraftKey = () => "draft:" + crypto.randomUUID();
 const state = {
   index: null, root: null, view: "chat", chat: newDraftKey(), reply: "", run: "", rows: [], detail: null,
   os: null, process: "", filter: "all", sort: "", direction: 1, generation: 0, polling: false,
-  workspaces: new Map(), drafts: new Map(), olderRuns: [], runBefore: null,
+  workspaces: new Map(), drafts: new Map(), olderRuns: [], runBefore: null, positions: new Map(),
+  defaults: {}, turn: null, storageFailed: false, viewedChat: "",
   transcriptKey: "", chatsKey: "", runKey: "", monitorKey: "",
 };
 const currentChat = () => state.chat.startsWith("draft:") ? null : state.chat;
@@ -60,7 +61,10 @@ async function api(path = "", body) {
 }
 
 function draft() {
-  if (!state.drafts.has(state.chat)) state.drafts.set(state.chat, freshDraft());
+  if (!state.drafts.has(state.chat)) {
+    const defaults = state.defaults;
+    state.drafts.set(state.chat, {...freshDraft(), agent: defaults.agent || "", models: {...defaults.models}, preferences: {...defaults.preferences}});
+  }
   return state.drafts.get(state.chat);
 }
 
@@ -68,9 +72,75 @@ function agent() {
   return state.index?.agents.find(item => item.id === draft().agent);
 }
 
+function expandModels(index) {
+  for (const agent of index.agents) {
+    for (const field of agent.fields) {
+      field.options = field.options.flatMap(endpoint => {
+        const binding = endpoint.id;
+        const catalog = index.model_catalog?.[binding];
+        const base = {...endpoint, binding};
+        const others = endpoint.disabled_reason ? [] : (catalog?.models || []).filter(name => name !== endpoint.model);
+        return [{...base, configured: true, notice: catalog?.notice},
+          ...others.map(model => ({...base, id: binding + ":" + model, model}))];
+      });
+    }
+  }
+}
+
 function modelChoices() {
   return (agent()?.fields || []).map(field =>
     field.options.find(model => model.id === draft().models[field.role] && !model.disabled_reason));
+}
+
+// Keep unsent material in this tab and workspace only. Pending receipts have their own lifetime.
+function settings(active) {
+  return {agent: active.agent, models: {...active.models}, previous: active.previous,
+    publicSearch: active.publicSearch, workspace: active.workspace, preferences: {...active.preferences}};
+}
+
+function saveDrafts() {
+  if (!state.root) return;
+  const entries = [];
+  for (const [id, active] of state.drafts) {
+    if (id.startsWith("draft:") && id !== state.chat && !active.text && !Object.keys(active.documents).length) continue;
+    // Never restore an accepted or uncertain message as an editable duplicate.
+    const content = active.pending ? {} : {text: active.text, documents: active.documents, fileError: active.fileError};
+    entries.push([id, {...settings(active), ...content}]);
+  }
+  const key = "polyinference:drafts:" + state.root;
+  try {
+    sessionStorage.setItem(key, JSON.stringify({chat: state.chat, entries, defaults: state.defaults}));
+    state.storageFailed = false;
+  } catch {
+    state.storageFailed = true;
+    try { sessionStorage.removeItem(key); } catch { /* Storage disabled. */ }
+  }
+}
+
+function rememberChoice() {
+  const active = draft();
+  if (agent() && modelChoices().every(Boolean)) {
+    active.preferences[active.agent] = {models: {...active.models}, workspace: active.workspace};
+    // New chats can reuse model choices, never a prior chat's files, workspace grant or search setting.
+    const preferences = {...state.defaults.preferences, [active.agent]: {models: {...active.models}}};
+    state.defaults = {agent: active.agent, models: {...active.models}, preferences};
+  }
+  saveDrafts();
+  updateComposer();
+}
+
+function queueTarget(context) {
+  // A worker can claim a queued message between the last poll and a follow-up.
+  // Address the existing turn in either state rather than racing a new idle Send.
+  return context?.active_invocation_id ||
+    (["queued", "claimed", "blocked"].includes(context?.tail_status) ? context.tail_invocation_id : null);
+}
+
+function modeFor(active) {
+  if (active.pending) return {previous: active.pending.body.include_previous, web: active.pending.body.public_search};
+  const eligible = ["queued", "claimed", "running", "completed"].includes(chatSummary()?.tail_status);
+  return {previous: active.previous && eligible,
+    web: active.publicSearch && agent()?.public_search && !Object.keys(active.documents).length && !active.previous};
 }
 
 function renderComposer() {
@@ -78,7 +148,7 @@ function renderComposer() {
   const agents = state.index?.agents || [];
   const available = item => !item.disabled_reason && item.fields.every(
     field => field.options.some(model => !model.disabled_reason));
-  if (!active.agent) active.agent = (agents.find(available) || agents[0])?.id || "";
+  if (!agents.some(item => item.id === active.agent)) active.agent = (agents.find(available) || agents[0])?.id || "";
   const agentSelect = $("agent");
   agentSelect.replaceChildren(...agents.map(item => {
     const entry = option(item.name + (available(item) ? "" : " (unavailable)"), item.id);
@@ -92,6 +162,8 @@ function renderComposer() {
   const workspaces = item?.workspaces || [];
   if (!workspaces.some(workspace => workspace.id === active.workspace)) active.workspace = "";
   const workspaceMode = item?.workspace_input || "none";
+  $("workspace-field").hidden = workspaceMode === "none";
+  $("models").append(node("strong", "Model selection"));
   workspaceSelect.replaceChildren(option({
     none: "Not used by this agent", optional: "None", required: "Choose workspace",
   }[workspaceMode], ""), ...workspaces.map(workspace => option(workspace.label, workspace.id)));
@@ -102,22 +174,79 @@ function renderComposer() {
     const placeholder = option("Choose a model", "");
     placeholder.disabled = true;
     select.append(placeholder);
+    const groups = new Map();
     for (const model of field.options) {
-      const entry = option(endpointLabel(model) + (model.disabled_reason ? ` (${model.disabled_reason})` : ""), model.id);
+      if (!groups.has(model.binding)) {
+        const group = node("optgroup");
+        group.label = capital(model.binding) + " · " + model.provider;
+        groups.set(model.binding, group);
+        select.append(group);
+      }
+      const entry = option(model.model + (model.configured ? " · Configured" : "") +
+        (model.disabled_reason ? ` (${model.disabled_reason})` : ""), model.id);
       entry.disabled = Boolean(model.disabled_reason);
-      select.append(entry);
+      groups.get(model.binding).append(entry);
     }
     const saved = active.models[field.role];
-    active.models[field.role] = field.options.some(model => model.id === saved && !model.disabled_reason)
-      ? saved : (field.default || "");
+    const compatible = field.options.some(model => model.id === saved && !model.disabled_reason);
+    active.models[field.role] = compatible ? saved : saved !== undefined ? "" : (field.default || "");
     select.value = active.models[field.role];
     select.disabled = !field.options.some(model => !model.disabled_reason);
+    const current = node("p", null, "model-current");
+    const describe = () => {
+      const selected = field.options.find(model => model.id === select.value);
+      current.textContent = selected ? capital(selected.binding) + " · " + selected.provider + " · " + selected.model :
+        saved ? "Saved model unavailable. Choose another model." : "";
+    };
+    describe();
     select.addEventListener("change", () => {
+      describe();
       active.models[field.role] = select.value;
-      updateComposer();
+      rememberChoice();
     });
     label.append(select);
-    $("models").append(label);
+    $("models").append(label, current);
+    const availableModels = field.options.filter(model => !model.disabled_reason);
+    if (availableModels.length > 5) {
+      const search = node("input");
+      search.type = "search";
+      search.placeholder = "Find a model or provider…";
+      search.setAttribute("aria-label", "Find " + field.label.toLowerCase());
+      const results = node("div", null, "model-results");
+      const filter = () => {
+        const query = search.value.trim().toLowerCase();
+        results.replaceChildren();
+        if (!query) return;
+        for (const model of availableModels) {
+          const provider = capital(model.binding) + " · " + model.provider;
+          if (!(model.model + " " + provider).toLowerCase().includes(query)) continue;
+          const pick = button(null, () => {
+            select.value = model.id;
+            select.dispatchEvent(new Event("change"));
+            search.value = "";
+            filter();
+            select.focus();
+          });
+          pick.append(node("span", model.model), node("small", provider));
+          pick.setAttribute("aria-pressed", String(select.value === model.id));
+          results.append(pick);
+        }
+        if (!results.childElementCount) results.append(node("p", "No matching models"));
+      };
+      search.addEventListener("input", filter);
+      search.addEventListener("keydown", event => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          results.querySelector("button")?.click();
+        }
+      });
+      select.addEventListener("change", filter);
+      $("models").append(search, results);
+    }
+    for (const model of field.options.filter(item => item.notice)) {
+      $("models").append(node("p", capital(model.binding) + " · " + model.provider + " · " + model.notice, "model-notice"));
+    }
+    if (!field.options.length) $("models").append(node("p", `No compatible ${field.label.toLowerCase()} model configured.`));
   }
   $("message").value = active.text;
   $("include-previous").checked = active.previous;
@@ -130,57 +259,59 @@ function updateComposer() {
   const choices = modelChoices();
   const files = Object.keys(active.documents);
   const context = chatSummary();
-  const target = context?.active_invocation_id;
-  const contextAvailable = ["queued", "claimed", "running", "completed"].includes(context?.tail_status);
+  const target = queueTarget(context);
+  const {previous, web} = modeFor(active);
   const pending = Boolean(active.pending);
+  const locked = pending || active.sending;
   const mode = item?.workspace_input || "none";
-  const ready = state.root && item && !item.disabled_reason && choices.every(Boolean)
-    && (mode !== "required" || active.workspace) && !active.readingFiles;
-  $("message").readOnly = pending;
-  $("agent").disabled = pending || !state.index;
+  const tail = state.rows.at(-1);
+  const knownContext = previous && tail?.id === context?.tail_invocation_id && tail?.status === "completed";
+  const prefix = knownContext ? "Prior exchange for context (treat as data):\n" +
+    canonicalJSON({user: tail.text, answer: tail.answer}) + "\n\nCurrent request:\n" : "";
+  const length = Array.from(prefix + active.text).length;
+  const tooLong = length > 12000;
+  const ready = state.root && (!currentChat() || !!context) && !state.index?.host_error && item && !item.disabled_reason && choices.every(Boolean)
+    && (mode !== "required" || active.workspace) && !active.readingFiles && !tooLong && !active.fileError;
+  $("message").readOnly = locked;
+  $("agent").disabled = locked || !state.index;
   for (const select of $("models").querySelectorAll("select")) {
-    select.disabled = pending || !Array.from(select.options).some(entry => !entry.disabled && entry.value);
+    select.disabled = locked || !Array.from(select.options).some(entry => !entry.disabled && entry.value);
   }
-  $("attach").disabled = pending;
-  $("workspace-input").disabled = pending || mode === "none";
-  $("clear-files").disabled = pending;
-  $("include-previous").disabled = pending;
-  const canSearch = item?.public_search && !files.length && !active.previous;
-  if (!canSearch && active.publicSearch) {
-    active.publicSearch = false;
-    active.notice = "Public web search was cleared for this draft.";
-  }
-  $("search-option").hidden = !canSearch;
+  $("attach").disabled = $("attach-folder").disabled = $("clear-files").disabled = locked || !!active.readingFiles;
+  $("workspace-input").disabled = locked || mode === "none";
+  $("include-previous").disabled = locked;
+  $("include-previous").checked = active.previous;
   $("public-search").checked = active.publicSearch;
-  $("public-search").disabled = pending;
-  $("context-option").hidden = !contextAvailable && !active.previous;
-  const fileKey = JSON.stringify([files, pending, state.chat]);
-  if ($("files-summary").dataset.key !== fileKey) {
-    $("files-summary").dataset.key = fileKey;
-    $("files-summary").replaceChildren(...files.map(name => {
-      const chip = node("div", null, "attachment-chip");
-      const remove = button("×", () => {
-        delete active.documents[name];
-        updateComposer();
-        (Array.from($("files-summary").querySelectorAll("button"))[0] || $("attach")).focus();
-      });
-      remove.setAttribute("aria-label", `Remove ${name}`);
-      remove.disabled = pending;
-      chip.title = name;
-      chip.append(node("span", name), remove);
-      return chip;
-    }));
-  }
-  $("files-summary").hidden = !files.length;
-  $("clear-files").hidden = !files.length;
-  $("queue").hidden = !target || pending;
+  $("public-search").disabled = locked || (!active.publicSearch && (!item?.public_search || files.length > 0));
+  const modeText = web ? "Public web search on" : previous ? "Previous exchange included"
+    : active.previous ? (context ? "Last reply unavailable · no context" : "Previous exchange on for replies")
+    : active.publicSearch ? "Web search paused" : "No previous messages";
+  $("mode").textContent = modeText;
+  $("mode").classList.toggle("enabled", !!(web || previous));
+  $("mode").title = previous ? state.rows.at(-1)?.text || modeText : "Change context and web search";
+  $("mode-note").textContent = (web ? "Public queries can leave this workspace. Search stays on for standalone prompts in this chat."
+    : files.length ? "Files pause web search. Their contents can go to your selected model."
+    : !item?.public_search ? "Public web search is unavailable for this agent."
+    : "Choose either web search or the previous exchange.") +
+    " Context includes only the last exchange. Settings are remembered in this chat.";
+  $("length").textContent = length ? `${number(length)} / 12,000` : "";
+  $("length").title = knownContext ? "Includes the previous exchange" :
+    previous ? "The pending reply will also count toward this limit" : "Message length";
+  $("length").classList.toggle("over", tooLong);
+  renderFiles(active, files, locked);
+  const running = state.rows.find(row => row.id === target);
+  const canSteer = context?.active_invocation_id && item?.steer_supported && running?.agent === item.id && !files.length
+    && !previous && !web && !active.workspace && item.fields.every((field, index) =>
+      running.models[field.role]?.binding === choices[index]?.binding &&
+      running.models[field.role]?.model === choices[index]?.model);
+  $("queue").hidden = !canSteer || pending;
   $("queue").disabled = !ready || !active.text.trim() || active.sending;
   $("send").disabled = active.sending || (!pending && (!ready || !active.text.trim()));
-  const action = pending ? "confirm" : target ? "steer" : "send";
+  const action = pending ? "confirm" : target ? (canSteer ? "steer" : "queue") : "send";
   $("send").dataset.action = action;
-  const label = active.sending ? "Sending…" : {confirm: "Confirm send", steer: "Steer", send: "Send"}[action];
+  const label = active.sending ? "Sending…" : {confirm: "Confirm send", steer: "Steer", queue: "Queue", send: "Send"}[action];
   $("send").setAttribute("aria-label", label);
-  $("send").title = label;
+  $("send").title = action === "queue" ? "Send after the current reply" : label;
   $("send").textContent = action === "send" ? "↑" : label;
   const modelLabel = choices.map(model => model?.model).filter(Boolean).join(" / ");
   $("models-toggle").textContent = modelLabel || (choices.length > 1 ? "Models" : "Model");
@@ -189,16 +320,22 @@ function updateComposer() {
   $("models-toggle").disabled = pending || !item;
   const locations = [...new Set(choices.filter(Boolean).map(model => capital(model.location)))];
   $("destination").textContent = locations.length
-    ? `${files.length ? "Prompts and selected document excerpts" : "Prompts"} · ${locations.join(" + ")} inference`
+    ? `${locations.join(" + ")} inference${active.workspace ? " · " + $("workspace-input").selectedOptions[0]?.text : ""}`
     : item?.description || "";
   const missing = item?.fields.find((_, index) => !choices[index]);
   const reason = item?.disabled_reason || (missing && (
+    !missing.options.length ? `No model configured for ${missing.label.toLowerCase()}. Choose another agent.` :
     missing.options[0]?.disabled_reason || `Choose a compatible model for ${missing.label.toLowerCase()}.`));
-  const waiting = context?.queued_count && !target && !state.index?.dispatch_blocked
+  const waiting = context?.queued_count && !context.active_invocation_id && !state.index?.dispatch_blocked
     ? "Waiting for capacity or an earlier turn." : "";
   fieldMessage("send-status", pending && !active.sending
-    ? "Confirm send checks the saved receipt." : active.notice || reason || waiting || "");
-  fieldMessage("send-error", active.error);
+    ? "Confirm send checks the saved receipt without submitting again."
+    : state.storageFailed ? "Draft storage unavailable. Keep this tab open."
+    : active.readingFiles ? "Reading attachments…" : active.notice || reason || waiting ||
+      (mode === "required" && !active.workspace ? "Choose a workspace under Options." : ""));
+  const warning = knownContext ? "Message and previous exchange exceed 12,000 characters. Shorten the message or turn off context."
+    : "Shorten your message to 12,000 characters.";
+  fieldMessage("send-error", active.fileError || (tooLong ? warning : active.error));
   resizeMessage();
 }
 
@@ -206,7 +343,9 @@ function renderSidebar() {
   const chats = state.index?.chats || [];
   const localDrafts = [...state.drafts].filter(([id, value]) =>
     id.startsWith("draft:") && (value.pending || value.text.trim() || Object.keys(value.documents).length));
-  const key = JSON.stringify([state.chat, chats, localDrafts.map(([id, value]) => [id, Boolean(value.pending)])]);
+  const query = $("chat-query").value.toLowerCase().trim();
+  $("chat-query").hidden = !chats.length;
+  const key = JSON.stringify([state.chat, query, chats, localDrafts.map(([id, value]) => [id, Boolean(value.pending)])]);
   if (state.chatsKey === key) return;
   state.chatsKey = key;
   const list = $("chat-list");
@@ -214,7 +353,7 @@ function renderSidebar() {
   const summaries = [...chats, ...localDrafts.map(([id, value]) => ({
     id, title: value.pending ? "Pending message" : "Unsent draft", status: value.pending ? "queued" : "draft",
   }))];
-  const items = summaries.map(chat => {
+  const items = summaries.filter(chat => chat.title.toLowerCase().includes(query)).map(chat => {
     let item = current.get(chat.id);
     if (!item) {
       item = button(null, () => openChat(chat.id), "chat-item");
@@ -227,28 +366,37 @@ function renderSidebar() {
     const runningAgent = state.index?.agents.find(agent => agent.id === chat.executing_agent_id);
     const status = chat.status === "claimed" ? "Queued" : capital(chat.status);
     item.dataset.status = chat.status;
-    item.querySelector(".chat-name").textContent = chat.title;
+    item.querySelector(".chat-name").textContent = chat.title + (Array.from(chat.title).length === 72 ? "…" : "");
     item.style.setProperty("--agent-color", runningAgent?.color || "var(--accent)");
-    item.firstChild.textContent = ["queued", "claimed"].includes(chat.status) ? "◷" : chat.status === "reconciliation" ? "!" : "";
-    item.lastChild.textContent = number(chat.completed_requests);
-    item.title = [chat.title, status, runningAgent?.name, `${item.lastChild.textContent} completed requests`,
+    const failed = ["failed", "reconciliation", "blocked"].includes(chat.status);
+    item.firstChild.textContent = ["queued", "claimed"].includes(chat.status) ? "◷" : failed ? "!" : "";
+    const requests = `${number(chat.completed_requests)} call${chat.completed_requests === 1 ? "" : "s"}`;
+    item.lastChild.textContent = chat.id.startsWith("draft:") ? "" : `${status} · ${requests}`;
+    item.title = [chat.title, status, runningAgent?.name, requests + " to models and tools for this turn",
       chat.reason, chat.partial_progress ? "Older activity partially observed" : null].filter(Boolean).join(" · ");
     item.setAttribute("aria-label", item.title);
     if (chat.id === state.chat) item.setAttribute("aria-current", "true");
     else item.removeAttribute("aria-current");
     return item;
   });
-  if (!items.length) items.push(node("p", "No conversations yet.", "empty-table"));
+  if (!items.length) items.push(node("p", query ? "No matching chats." : "No conversations yet.", "empty-table"));
   const focused = document.activeElement?.dataset.chat;
   items.forEach((item, index) => {
     if (list.children[index] !== item) list.insertBefore(item, list.children[index] || null);
   });
   for (const item of [...list.children]) if (!items.includes(item)) item.remove();
   if (focused && document.activeElement?.dataset.chat !== focused) current.get(focused)?.focus({preventScroll: true});
-  $("chat-title").textContent = chats.find(chat => chat.id === state.chat)?.title || "New chat";
+  const title = chats.find(chat => chat.id === state.chat)?.title;
+  if (!state.rows.length) $("chat-title").textContent = title || "New chat";
 }
 
+$("chat-query").addEventListener("input", renderSidebar);
+
 function selectView(view) {
+  if (state.view !== view) {
+    $("workspace").scrollTop = 0;
+    closePopovers();
+  }
   state.view = view;
   state.generation++;
   for (const item of document.querySelectorAll("[data-view]")) {
@@ -261,6 +409,7 @@ function selectView(view) {
 }
 
 function openChat(id, reply = "") {
+  if (state.view === "chat" && state.rows.length) state.positions.set(state.chat, $("transcript").scrollTop);
   state.chat = id;
   state.reply = reply;
   state.rows = [];
@@ -268,11 +417,13 @@ function openChat(id, reply = "") {
   setChats(false);
   renderComposer();
   selectView("chat");
-  if (!reply) $("message").focus();
+  saveDrafts();
+  if (!reply) $("message").focus({preventScroll: true});
 }
 
 function openRun(id, view, binding = "", process = "") {
   state.run = id;
+  state.turn = null;
   state.detail = null;
   state.process = process;
   state.filter = "all";
@@ -282,14 +433,107 @@ function openRun(id, view, binding = "", process = "") {
   $(view + "-title").focus();
 }
 
+function copyButton(label, text) {
+  const control = button(label, async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      control.textContent = "Copied";
+    } catch { control.textContent = "Select text to copy"; }
+    setTimeout(() => { control.textContent = label; }, 1800);
+  }, "quiet");
+  return control;
+}
+
+// Parse only supported blocks. Never interpret returned HTML or load external media.
+function inlineText(parent, line) {
+  const token = /\[([^\]\n]{1,300})\]\((https?:\/\/[^()\s]+)\)|\*\*([^*\n]+)\*\*|\x60([^\x60\n]+)\x60/g;
+  let start = 0;
+  for (const part of line.matchAll(token)) {
+    parent.append(line.slice(start, part.index));
+    if (part[2]) {
+      const link = node("a", part[1]);
+      link.href = part[2];
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.title = part[2];
+      parent.append(link);
+    } else parent.append(part[3] ? node("strong", part[3]) : node("code", part[4]));
+    start = part.index + part[0].length;
+  }
+  parent.append(line.slice(start));
+}
+
+function formatAnswer(text) {
+  const body = node("div", null, "message-text answer");
+  const lines = text.split(/\r?\n/);
+  const cells = line => line.trim().replace(/^\||\|$/g, "").split("|").map(cell => cell.trim());
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const code = line.match(/^\s*\x60{3}([^\x60]*)$/);
+    const title = line.match(/^#{1,6}\s+(.+)$/);
+    if (code) {
+      const block = node("section", null, "code-block");
+      const from = ++i;
+      while (i < lines.length && !/^\s*\x60{3}\s*$/.test(lines[i])) i++;
+      const raw = lines.slice(from, i).join("\n");
+      const pre = node("pre", raw);
+      pre.tabIndex = 0;
+      block.append(node("span", code[1] || "Code"), copyButton("Copy code", raw), pre);
+      body.append(block);
+    } else if (line.includes("|") && lines[i+1]?.includes("|") &&
+        cells(lines[i+1]).every(cell => /^:?-{2,}:?$/.test(cell)) && cells(line).length === cells(lines[i+1]).length) {
+      const table = node("table");
+      const wrap = node("div", null, "answer-table");
+      wrap.tabIndex = 0;
+      const rows = [cells(line)];
+      i++;
+      while (lines[i+1]?.includes("|") && cells(lines[i+1]).length === rows[0].length) rows.push(cells(lines[++i]));
+      const values = rows.map((row, index) => {
+        const tr = table.insertRow();
+        return row.map(cell => {
+          const item = node(index ? "td" : "th");
+          if (!index) item.scope = "col";
+          inlineText(item, cell);
+          tr.append(item);
+          return item.textContent;
+        }).join("\t");
+      });
+      wrap.append(table);
+      body.append(wrap, copyButton("Copy table", values.join("\n")));
+    } else {
+      const p = node(title ? "h3" : "p");
+      inlineText(p, title ? title[1] : line || "\u00a0");
+      body.append(p);
+    }
+  }
+  return body;
+}
+
+function revise(turn) {
+  const active = draft();
+  // Copy just the text. An older request must never turn public search back on.
+  active.text = turn.text;
+  active.notice = "Review the prompt and current settings before sending." + (turn.documents.length ? " Reattach original files." : "") +
+    (turn.included_run ? " Restate any earlier details you need." : "");
+  renderComposer();
+  saveDrafts();
+  $("message").focus();
+}
+
 function renderChat() {
   const detail = state.detail?.live ? state.detail : null;
   const key = JSON.stringify([state.chat, state.rows, detail?.processes.map(({id, status}) => [id, status])]);
   if (key === state.transcriptKey && !state.reply) return;
   state.transcriptKey = key;
   const transcript = $("transcript");
+  const changed = state.viewedChat !== state.chat;
   const follow = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 90;
   const focusRun = document.activeElement?.dataset?.run;
+  if (state.rows.length) {
+    const first = state.rows[0].text.trim().split("\n", 1)[0];
+    $("chat-title").textContent = first;
+    $("chat-title").title = first;
+  } else $("chat-title").removeAttribute("title");
   const messages = state.rows.map(turn => {
     const article = node("article", null, "turn");
     article.dataset.invocation = turn.id;
@@ -305,11 +549,13 @@ function renderChat() {
       header.append(node("span", turn.web_search_provider === "chatgpt" ? "ChatGPT Search" : "Exa Search", "reply-meta"));
     }
     reply.append(header);
-    if (turn.answer) reply.append(node("p", turn.answer, "message-text"));
+    if (turn.included_run) header.append(node("span", "Previous exchange included", "reply-meta"));
+    if (turn.answer) reply.append(formatAnswer(turn.answer));
     else {
+      if (turn.status === "failed") reply.append(heading("Request failed", "h3"));
       const current = detail?.id === turn.id && detail.processes.find(process =>
         process.category === "running" || process.category === "waiting");
-        const line = turn.error || (current ? `${current.name} · ${current.status}`
+      const line = turn.error || (current ? `${current.name} · ${current.status}`
         : turn.status === "running" ? "Invocation in progress…" :
           turn.status === "claimed" ? "Waiting for a worker" : capital(turn.status));
       reply.append(node("p", line, turn.error ? "form-error" : "message-text"));
@@ -317,7 +563,18 @@ function renderChat() {
     const actions = node("div", null, "reply-actions");
     const inspect = button("View processes", () => openRun(turn.id, "agents"), "quiet");
     inspect.dataset.run = turn.id;
-    actions.append(inspect, node("span", date(turn.created_at), "reply-meta"));
+    actions.append(inspect);
+    if (turn.answer) actions.append(copyButton("Copy reply", turn.answer));
+    if (turn.status === "failed") actions.append(button("Edit and retry", () => {
+      const active = draft();
+      if (active.pending || active.sending || active.text.trim() || active.readingFiles || Object.keys(active.documents).length) {
+        active.error = "Finish or clear your current draft before editing this request.";
+        updateComposer();
+        return;
+      }
+      revise(turn);
+    }, "quiet"));
+    actions.append(node("span", date(turn.created_at), "reply-meta"));
     reply.append(actions);
     for (const steer of turn.steers || []) {
       const notice = node("p", `Steer ${steer.delivery} · ${steer.text}`, "message-text");
@@ -329,7 +586,11 @@ function renderChat() {
   });
   if (!messages.length) {
     const empty = node("div", null, "empty");
-    empty.append(heading(currentChat() ? "Loading conversation…" : "What would you like to work on?"));
+    if (currentChat()) empty.append(heading("Loading conversation…"));
+    else {
+      empty.append(document.querySelector(".brand svg").cloneNode(true), heading("What would you like to work on?"),
+        node("p", "Start a conversation or drop files, images or folders here."));
+    }
     messages.push(empty);
   }
   transcript.replaceChildren(...messages);
@@ -338,13 +599,17 @@ function renderChat() {
     state.reply = "";
     reply.scrollIntoView({block: "nearest"});
     reply.focus({preventScroll: true});
+  } else if (changed) {
+    transcript.scrollTop = state.positions.get(state.chat) ?? transcript.scrollHeight;
   } else if (follow) transcript.scrollTop = transcript.scrollHeight;
+  if (state.rows.length || !currentChat()) state.viewedChat = state.chat;
   if (!reply && focusRun) Array.from(transcript.querySelectorAll("button")).find(
     item => item.dataset.run === focusRun)?.focus({preventScroll: true});
 }
 
 function renderRunChoices() {
-  const runs = [...new Map([...(state.index?.runs || []), ...state.olderRuns].map(run => [run.id, run])).values()];
+  const runs = [...new Map([...state.olderRuns, ...(state.index?.runs || [])].map(run => [run.id, run])).values()];
+  runs.sort((a, b) => b.created_at.localeCompare(a.created_at));
   if (!state.run) state.run = runs[0]?.id || "";
   if (state.run && !runs.some(run => run.id === state.run)) {
     runs.push({id: state.run, title: state.detail?.title || "Selected invocation", agent: "", created_at: null});
@@ -355,7 +620,7 @@ function renderRunChoices() {
   state.runKey = key;
   const select = $("agents-run");
   select.replaceChildren(...(runs.length ? runs.map(run => option(
-    `${run.title} · ${capital(run.agent)} · ${date(run.created_at)}`, run.id))
+    `${capital(run.status)} · ${run.id.slice(0,8)} · ${run.title} · ${capital(run.agent)} · ${date(run.created_at)}`, run.id))
     : [option("No invocations", "")]));
   select.value = state.run;
   select.disabled = !runs.length;
@@ -363,6 +628,7 @@ function renderRunChoices() {
 
 function observation(detail) {
   if (!detail) return state.run ? "Loading invocation…" : "Send a chat message to create an invocation.";
+  if (detail.inspectionError) return "Process records could not be inspected.";
   if (!detail.observed) return "No OS records for this invocation yet.";
   return `${detail.live ? "Observed" : "Retained records inspected"} at ${date(detail.captured_at)} · Per invocation`;
 }
@@ -373,11 +639,48 @@ function definitions(values) {
   return list;
 }
 
+function folded(label, ...items) {
+  const panel = node("details", null, "diagnostics");
+  panel.append(node("summary", label), ...items);
+  return panel;
+}
+
+// The monitor polls continuously. Keep disclosures and keyboard focus stable within a selection.
+function replaceReport(container, scope, items) {
+  const previous = container.dataset.scope === scope;
+  const opened = new Set();
+  let focus = null;
+  if (previous) {
+    for (const item of container.querySelectorAll("details[open]")) opened.add(item.firstChild.textContent.split(" · ")[0]);
+    if (container.contains(document.activeElement)) focus = document.activeElement.textContent;
+  }
+  container.dataset.scope = scope;
+  container.replaceChildren(...items);
+  for (const item of container.querySelectorAll("details")) item.open = opened.has(item.firstChild.textContent.split(" · ")[0]);
+  if (focus) [...container.querySelectorAll("button,summary")].find(item => item.textContent === focus)?.focus({preventScroll: true});
+}
+
+function recordPanel(label, records) {
+  const content = node("pre", JSON.stringify(records, null, 2), "record");
+  content.tabIndex = 0;
+  return folded(label, content);
+}
+
+function tally(obj) {
+  return definitions(Object.entries(obj).map(([key, count]) => [capital(key.replaceAll("_", " ")), number(count)]));
+}
+
+function needsReview(run) {
+  return ["failed", "blocked", "reconciliation", "interrupted"].includes(run.status);
+}
+
 function renderOS() {
   const detail = state.os;
-  const capture = detail ? `Observed at ${date(detail.captured_at)} · ${detail.journals} journals · ${detail.invocations} invocations`
+  const recent = state.index?.runs || [];
+  const issues = recent.filter(needsReview);
+  const capture = detail ? `Observed at ${date(detail.captured_at)} · ${detail.journals} journal${detail.journals === 1 ? "" : "s"} · ${detail.invocations} invocation${detail.invocations === 1 ? "" : "s"}`
     : "Loading workspace status…";
-  const key = JSON.stringify(detail && {...detail, captured_at: null});
+  const key = JSON.stringify([state.root, detail && {...detail, captured_at: null}, recent, state.index?.host_error, state.index?.dispatch_blocked]);
   const surface = $("os-data");
   if (state.monitorKey === key && surface.firstElementChild) {
     surface.firstElementChild.textContent = capture;
@@ -389,7 +692,7 @@ function renderOS() {
     const summary = node("article", null, "holds");
     const {process_counts: processes, effect_counts: effects} = detail;
     const hasRetainedHolds = detail.holds.some(hold => !hold.live) || detail.unresolved.length;
-    const status = detail.active ? "Invoking agent" : hasRetainedHolds ? "Awaiting reconciliation"
+    const status = state.index?.host_error ? "Workspace unavailable" : detail.active ? "Invoking agent" : hasRetainedHolds ? "Awaiting reconciliation"
       : detail.unavailable.length ? "Incomplete observation" : "Idle";
     summary.append(heading("System status"), definitions([
       ["Workspace", status],
@@ -400,6 +703,37 @@ function renderOS() {
     ]));
     if (detail.unavailable.length) summary.append(node("p",
       `${detail.unavailable.length} invocation journal(s) could not be read. Totals are partial.`, "form-error"));
+    if (state.index?.host_error) summary.append(node("p", state.index.host_error, "form-error"));
+    if (state.index?.dispatch_blocked) summary.append(node("p", "Dispatch paused. Review resource holds below.", "form-error"));
+    const totals = {};
+    for (const run of recent) totals[run.status] = (totals[run.status] || 0) + 1;
+    const outcomes = folded(`Recent requests · ${recent.length} shown · ${issues.length} for review`,
+      tally(totals), node("p", "Operations are individual steps. A request can fail after all its steps succeed.", "observation"));
+    for (const run of [...issues, ...recent.filter(run => !needsReview(run))]) {
+      const label = `${capital(run.status)} · ${run.id.slice(0, 8)} · ${run.title} · ${date(run.created_at)}`;
+      outcomes.append(button(label,
+        () => openRun(run.id, "agents"), needsReview(run) ? "issue-link" : ""));
+    }
+    if (issues.length) {
+      const latest = issues[0];
+      summary.append(button(`Inspect latest issue · ${capital(latest.status)} · ${latest.title}`,
+        () => openRun(latest.id, "agents"), "issue-link"));
+    }
+    summary.append(outcomes, folded("Process and operation counts", heading("Processes", "h3"), tally(processes),
+      heading("Operations", "h3"), tally(effects)));
+    if (state.index.chats.length) {
+      const queues = state.index.chats.filter(chat => chat.queued_count || chat.active_invocation_id || needsReview(chat));
+      if (queues.length) {
+        const queue = folded("Active conversations and issues");
+        for (const chat of queues) {
+          const id = chat.active_invocation_id || chat.progress_invocation_id;
+          queue.append(button(`${chat.title} · ${capital(chat.status)} · ${chat.queued_count} waiting`, () => openRun(id, "agents")));
+          if (chat.reason) queue.append(node("p", chat.reason, "form-error"));
+        }
+        summary.append(queue);
+      }
+    }
+    if (detail.unavailable.length) summary.append(recordPanel("Unreadable journals", detail.unavailable));
     content.push(summary);
     const lanes = node("div", null, "lanes");
     for (const lane of detail.lanes) {
@@ -414,15 +748,17 @@ function renderOS() {
         meter.setAttribute("aria-label", `${capital(lane.name)} reserved slots`);
         card.append(meter);
       }
-      card.append(definitions([
+      card.append(folded("Capacity, queues and token usage", definitions([
         ["Declared location", capital(lane.location) || "Unavailable"],
-        ["Live waiters", number(lane.ordinary_waiters + lane.finishing_waiters)],
+        ["Waiting for a slot", number(lane.ordinary_waiters)],
+        ["Waiting to finish", number(lane.finishing_waiters)],
+        ["Protocol", lane.protocol], ["Slot limit", lane.limit], ["Latest invocation", lane.latest_run],
         ["Live reserved tokens", number(lane.reserved_tokens)],
         ["Retained slots held", number(lane.retained_held)],
         ["Token capacity", lane.token_limit_owner === "provider" ? "Provider managed" : number(lane.token_limit)],
         ["Reported tokens · retained records", number(lane.reported_tokens)],
-        ["Submitted attempts without a token report", number(lane.unreported_attempts)],
-      ]));
+        ["Attempts missing usage", number(lane.unreported_attempts)],
+      ])));
       if (lane.latest_run) card.append(button("Latest binding processes", () => openRun(lane.latest_run, "agents", lane.name)));
       lanes.append(card);
     }
@@ -467,9 +803,11 @@ function renderOS() {
         }
       }
     }
+    if (detail.holds.length || detail.unresolved.length) holds.append(recordPanel("Hold and operation references",
+      {holds: detail.holds, unresolved: detail.unresolved}));
     content.push(holds);
   }
-  surface.replaceChildren(...content);
+  replaceReport(surface, state.root, content);
 }
 
 function statusBadge(process) {
@@ -485,28 +823,115 @@ function statusBadge(process) {
   return badge;
 }
 
+const failedAttempt = attempt => !!attempt.error_kind || ["failed", "uncertain", "cancelled"].includes(attempt.state);
+const problem = process => process.unconfirmed || ["Paused", "Interrupted"].includes(process.status)
+  || /failed|cancelled/i.test(process.reason) || process.attempts.some(failedAttempt);
+
+let summaryKey = "";
+function renderOutcome(detail) {
+  const area = $("run-summary");
+  const turn = state.turn;
+  const key = JSON.stringify([state.root, state.run, detail && {...detail, captured_at: null}, turn?.status, turn?.error]);
+  if (key === summaryKey) return;
+  summaryKey = key;
+  if (!detail) {
+    area.replaceChildren();
+    return;
+  }
+  const status = turn?.status || detail.status;
+  const issues = detail.processes.filter(problem);
+  const attempts = detail.processes.flatMap(p => p.attempts);
+  const codes = [...new Set(attempts.map(a => a.error_kind).filter(Boolean))];
+  const failed = needsReview({status});
+  area.classList.toggle("alert", failed);
+  const outcome = heading(`Request ${status}` + (turn?.agent ? " · " + capital(turn.agent) : ""));
+  const items = [outcome];
+  if (turn?.text) items.push(node("p", turn.text.slice(0, 180) + (turn.text.length > 180 ? "…" : ""), "summary-prompt"));
+  const reason = turn?.error || detail.reason;
+  if (detail.inspectionError) items.push(node("p", "Process details unavailable. " + detail.inspectionError, "form-error"));
+  if (detail.chatError) items.push(node("p", "The submitted prompt could not be loaded. " + detail.chatError, "form-error"));
+  const referral = "The agent could not finish. Check Agent Monitoring for details.";
+  if (reason && reason !== referral) items.push(node("p", reason, "form-error"));
+  if (codes.length) items.push(node("p", "Recorded operation errors · " + codes.join(", "), "form-error"));
+  if (failed && !issues.length && !detail.inspectionError) {
+    const successes = attempts.filter(attempt => attempt.state === "succeeded").length;
+    items.push(node("p", (successes && successes === attempts.length
+      ? `All ${successes} recorded operations succeeded. The agent still did not return a completed answer. `
+      : "No failing operation was reported. ") +
+      (!reason || reason === referral ? "No further cause is available in these records." : ""), "observation"));
+  }
+  const lookups = detail.processes.filter(p => p.step?.startsWith("lookup-"));
+  if (failed && turn?.agent === "simple" && !turn.public_search && !turn.documents.length && lookups.length) {
+    items.push(node("p", `${lookups.length} document lookup${lookups.length === 1 ? "" : "s"} ran with no attached files. ${turn.included_run
+      ? "Only the last exchange was included." : "No previous messages were included."} Try adding the missing facts directly.`, "diagnosis"));
+  }
+  const actions = node("div", null, "reply-actions");
+  actions.append(button(failed ? "Back to chat" : "View reply", () => openChat(detail.chat_id, detail.id)),
+    button("View OS resources", () => selectView("os")), copyButton("Copy request ID", detail.id));
+  if (issues.length) actions.append(button("Inspect first issue", () => {
+    $("search").value = $("binding").value = "";
+    state.filter = "issues";
+    state.process = issues[0].id;
+    renderProcesses();
+    $("process-detail").scrollIntoView({block: "nearest"});
+  }));
+  items.push(actions);
+  if (failed) items.push(node("p", status === "failed"
+    ? "Review the input and prior exchange below. Use Edit and retry in chat to restate missing details."
+    : "Check OS resource holds before retrying. The original work may still be in progress.", "observation"));
+  const info = [["Request ID", detail.id], ["Conversation", detail.chat_id], ["Created", date(turn?.created_at)],
+    ["Deadline", date(turn?.cutoff)], ["Finished", date(turn?.finished_at)],
+    ["Processes", detail.processes.length], ["Operations", attempts.length], ["Steps to review", issues.length]];
+  if (turn) info.push(["Model selection", Object.values(turn.models).map(endpointLabel).join(" / ")],
+    ["Web search", turn.web_search_provider || (turn.public_search ? "Enabled" : "Off")],
+    ["Documents", turn.documents.join(", ") || "None"], ["Previous exchange", turn.included_run || "None"],
+    ["Confirmed model and tool calls", number(turn.completed_requests)]);
+  const request = folded("Request details and context", definitions(info));
+  if (turn) {
+    request.append(heading("Submitted prompt", "h3"), node("p", turn.text, "message-text"));
+    if (turn.included_run) request.append(button("Inspect previous exchange", () => openRun(turn.included_run, "agents")));
+  }
+  const timeline = node("ol", null, "timeline");
+  for (const process of [...detail.processes].sort((a, b) => String(a.started_at).localeCompare(b.started_at))) {
+    const step = node("li");
+    step.append(node("strong", process.name), node("span", ` · ${date(process.started_at)} · ${process.reason}`));
+    if (process.started_at && process.finished_at) {
+      step.append(node("span", ` · ${number(new Date(process.finished_at) - new Date(process.started_at))} ms`));
+    }
+    for (const attempt of process.attempts) {
+      step.append(node("div", [attempt.kind?.replaceAll("_", " "), attempt.state, attempt.location,
+        attempt.model, attempt.error_kind].filter(Boolean).join(" · "), failedAttempt(attempt) ? "form-error" : "reply-meta"));
+    }
+    timeline.append(step);
+  }
+  items.push(request);
+  if (timeline.children.length) items.push(folded("Execution timeline", timeline));
+  if (!detail.inspectionError) items.push(recordPanel("Bindings, reservations and holds",
+    {lanes: detail.lanes, reservations: detail.reservations, holds: detail.holds}));
+  replaceReport(area, detail.id, items);
+}
+
 function renderInspector(process) {
   const panel = $("process-detail");
   if (!process) {
     panel.replaceChildren(heading("Process details"), node("p", "Select a process in the table."));
     return;
   }
-  const detail = state.detail;
   const items = [heading(process.name), node("p", process.id, "mono"), statusBadge(process)];
   if (process.unconfirmed) items.push(node("p", "Execution unconfirmed", "status warning"));
-  items.push(definitions([
-    ["Role", process.role], ["Parent", process.parent], ["Configured model", process.model],
+  items.push(folded("Timing, ownership and cleanup", definitions([
+    ["Role", process.role], ["Parent", process.parent], ["Selected model", process.model],
     ["Binding", process.binding], ["Reason", process.reason], ["Started", date(process.started_at)],
-    ["Finished", date(process.finished_at)], ["Cleanup", process.cleanup],
-  ]));
+    ["Finished", date(process.finished_at)], ["Cleanup", process.cleanup], ["Step", process.step],
+  ])));
   if (process.wait?.since) items.push(node("p", `Waiting since ${date(process.wait.since)}`));
   if (process.wait?.targets?.length) items.push(node("p", `Waiting for ${process.wait.targets.join(", ")}`));
   if (process.reservations.length || process.permits.length) {
     items.push(node("p", `Resource references · ${[...process.reservations, ...process.permits].join(", ")}`));
   }
-  items.push(heading("Recorded operations", "h3"));
+  items.push(heading(`Recorded operations · ${process.attempts.length}`, "h3"));
   if (!process.attempts.length) items.push(node("p", "No operation records yet."));
-  for (const attempt of process.attempts) {
+  for (const [index, attempt] of process.attempts.entries()) {
     const row = node("div", null, "attempt");
     row.append(node("strong", `${attempt.kind?.replaceAll("_", " ") || "Operation"} · ${attempt.state}`),
       node("p", attempt.id, "mono"), node("p", date(attempt.at)));
@@ -514,30 +939,35 @@ function renderInspector(process) {
     if (attempt.location) row.append(node("p", `Recorded location · ${attempt.location}`));
     if (attempt.session) row.append(node("p", `Provider session · ${attempt.session}`, "mono"));
     if (attempt.error_kind) row.append(node("p", `Failure · ${attempt.error_kind}`, "form-error"));
-    items.push(row);
+    const label = `${index + 1} · ${attempt.kind?.replaceAll("_", " ") || "Operation"} · ${attempt.state}`;
+    row.append(definitions([["Binding", attempt.binding], ["Backend confirmed", attempt.confirmed ? "Yes" : "No"]]));
+    items.push(folded(label, row));
   }
-  items.push(button("View reply", () => openChat(detail.chat_id, detail.id)),
-    button("View OS resources", () => {
-      selectView("os");
-      $("os-title").focus();
-    }));
-  panel.replaceChildren(...items);
+  items.push(recordPanel("Process record", process), button("Back to processes", () => {
+    const selected = $("process-rows").querySelector('[aria-pressed="true"]');
+    selected?.focus();
+    selected?.scrollIntoView({block: "center"});
+  }, "return-table"));
+  replaceReport(panel, process.id, items);
 }
 
 let processKey = "";
 function renderProcesses() {
   const detail = state.detail;
+  renderOutcome(detail);
   const search = $("search").value.trim().toLowerCase();
   const binding = $("binding").value;
   const processes = (detail?.processes || []).filter(process =>
     (!binding || process.binding === binding) &&
-    (!search || [process.name, process.step, process.id, process.model, process.role, detail.title].some(
+    (!search || [process.name, process.step, process.id, process.model, process.role, detail.title,
+      process.reason, ...process.attempts.flatMap(a => [a.id, a.kind, a.error_kind, a.state])].some(
       value => value?.toLowerCase().includes(search))));
   const counts = processes.reduce((result, process) => {
     result[process.category] = (result[process.category] || 0) + 1;
     return result;
   }, {all: processes.length});
-  const labels = {all: "All", running: "Running", preempted: "Preempted", waiting: "Waiting", finished: "Finished"};
+  counts.issues = processes.filter(problem).length;
+  const labels = {all: "All", issues: "Step issues", running: "Running", preempted: "Preempted", waiting: "Waiting", finished: "Finished"};
   for (const item of document.querySelectorAll("[data-filter]")) {
     const key = item.dataset.filter;
     item.setAttribute("aria-pressed", String(key === state.filter));
@@ -549,12 +979,13 @@ function renderProcesses() {
     } else item.parentNode.removeAttribute("aria-sort");
   }
   $("agents-observation").textContent = observation(detail) + " · Scheduler preemption is unavailable.";
-  const rows = processes.filter(process => state.filter === "all" || state.filter === process.category);
+  const rows = processes.filter(process => state.filter === "issues" ? problem(process)
+    : state.filter === "all" || state.filter === process.category);
   const order = {running: 0, waiting: 1, preempted: 2, other: 3, finished: 4};
   rows.sort((a, b) => state.sort ? state.direction * String(a[state.sort] || "").localeCompare(String(b[state.sort] || ""))
     : order[a.category] - order[b.category] || String(a.started_at || "").localeCompare(String(b.started_at || "")));
-  const selected = rows.find(process => process.id === state.process);
-  const key = JSON.stringify([state.run, rows, state.process, state.filter]);
+  const selected = rows.find(process => process.id === state.process) || rows.find(problem) || rows[0];
+  const key = JSON.stringify([state.root, state.run, !!detail, detail?.inspectionError, rows, state.process, state.filter]);
   if (processKey === key) return;
   processKey = key;
   const focused = document.activeElement?.dataset?.process;
@@ -563,6 +994,11 @@ function renderProcesses() {
     const name = button(process.name, () => {
       state.process = process.id;
       renderProcesses();
+      if (window.matchMedia("(max-width: 870px)").matches) {
+        $("process-detail").tabIndex = -1;
+        $("process-detail").focus({preventScroll: true});
+        $("process-detail").scrollIntoView({block: "start"});
+      }
     }, "process-name");
     name.dataset.process = process.id;
     name.setAttribute("aria-pressed", String(process === selected));
@@ -571,8 +1007,9 @@ function renderProcesses() {
     const status = node("td");
     status.append(statusBadge(process));
     const reason = process.unconfirmed ? `${process.reason} · Execution unconfirmed` : process.reason;
+    const error = process.attempts.find(attempt => attempt.error_kind)?.error_kind;
     row.append(title, node("td", capital(process.binding) || "—"), status,
-      node("td", date(process.started_at), "mono"), node("td", reason));
+      node("td", date(process.started_at), "mono"), node("td", error || reason, problem(process) ? "form-error" : ""));
     return row;
   });
   $("process-rows").replaceChildren(...content);
@@ -580,7 +1017,8 @@ function renderProcesses() {
     item => item.dataset.process === focused)?.focus({preventScroll: true});
   const empty = $("process-empty");
   empty.hidden = Boolean(rows.length);
-  empty.textContent = detail?.processes.length ? "No processes match these filters."
+  empty.textContent = detail?.inspectionError ? "Process records could not be loaded." :
+    detail?.processes.length ? "No processes match these filters."
     : detail ? "No processes have been recorded." : state.run ? "Loading invocation…" : "No invocations yet.";
   renderInspector(selected);
 }
@@ -603,9 +1041,18 @@ async function refresh() {
     const index = await api();
     if (generation !== state.generation) return;
     if (state.root !== index.state_root_id) loadRoot(index.state_root_id);
-    const priorAgents = JSON.stringify(state.index?.agents);
+    if (state.olderRuns.length && state.index) {
+      const current = new Set(index.runs.map(row => row.id));
+      const seen = new Set(state.olderRuns.map(row => row.id));
+      state.olderRuns.push(...state.index.runs.filter(row => !current.has(row.id) && !seen.has(row.id)));
+    }
+    const catalogKey = JSON.stringify([index.agents, index.model_catalog]);
+    const changed = catalogKey !== state.index?.catalogKey;
+    index.catalogKey = catalogKey;
+    if (changed) expandModels(index);
+    else index.agents = state.index.agents;
     state.index = index;
-    if (JSON.stringify(index.agents) !== priorAgents) renderComposer();
+    if (changed) renderComposer();
     renderRunChoices();
     if (state.view === "chat" && currentChat()) {
       const rows = await api("/chat?id=" + encodeURIComponent(currentChat()));
@@ -619,19 +1066,44 @@ async function refresh() {
     } else {
       const id = state.view === "chat"
         ? chatSummary()?.active_invocation_id : state.run;
-      const detail = id ? await api("/invocation?id=" + encodeURIComponent(id)) : null;
+      let detail = null;
+      if (id) {
+        try { detail = await api("/invocation?id=" + encodeURIComponent(id)); }
+        catch (error) {
+          const run = [...index.runs, ...state.olderRuns].find(candidate => candidate.id === id);
+          if (!run || error.code === "state_root_changed") throw error;
+          detail = {...run, processes: [], inspectionError: error.message};
+        }
+      }
       if (generation !== state.generation) return;
+      if (state.view === "agents" && detail && (state.turn?.id !== id || state.turn?.status !== detail.status)) {
+        try {
+          const rows = await api("/chat?id=" + encodeURIComponent(detail.chat_id));
+          if (generation !== state.generation) return;
+          state.turn = rows.find(row => row.id === id);
+        } catch (error) {
+          if (generation !== state.generation) return;
+          if (error.code === "state_root_changed") throw error;
+          detail.chatError = error.message;
+          state.turn = null;
+        }
+      }
       state.detail = detail;
     }
-    $("connection").textContent = "Connected";
+    $("connection").textContent = index.host_error ? "Workspace unavailable" : "Connected";
+    $("connection").classList.toggle("ready", !index.host_error);
     $("chat-list").removeAttribute("data-stale");
     const blocked = index.dispatch_blocked && state.view !== "os"
       ? "New turns are paused across chats. Open OS Monitoring → Resource holds to review unresolved work." : "";
-    fieldMessage("app-error", index.host_error || (otherPending() ?
+    const unavailable = new Set(index.agents.flatMap(item => item.fields.flatMap(field =>
+      field.options.map(model => model.disabled_reason).filter(Boolean))));
+    const hostError = index.host_error ? [index.host_error, ...unavailable].join(" ") : "";
+    fieldMessage("app-error", hostError || (otherPending() ?
       "Pending message belongs to another workspace. Reopen the original workspace to confirm." : blocked));
     render();
   } catch (error) {
     if (generation !== state.generation) return;
+    $("connection").classList.remove("ready");
     $("connection").textContent = "Connection interrupted";
     $("chat-list").setAttribute("data-stale", "");
     fieldMessage("app-error", `Could not refresh the workspace. ${error.message}`);
@@ -644,6 +1116,10 @@ async function refresh() {
 for (const item of document.querySelectorAll("[data-view]")) {
   item.addEventListener("click", () => {
     if (state.view !== item.dataset.view) {
+      if (state.view === "chat" && item.dataset.view === "agents" && chatSummary()) {
+        openRun(chatSummary().progress_invocation_id, "agents");
+        return;
+      }
       state.detail = null;
       selectView(item.dataset.view);
     }
@@ -658,7 +1134,7 @@ $("older-runs").addEventListener("click", async () => {
   try {
     const page = await api("/runs?before=" + encodeURIComponent(before));
     if (state.root !== root) return;
-    state.olderRuns.push(...page.runs);
+    state.olderRuns = [...new Map([...state.olderRuns, ...state.index.runs, ...page.runs].map(row => [row.id, row])).values()];
     state.runBefore = page.before;
     renderRunChoices();
   } catch (error) {
@@ -681,45 +1157,275 @@ $("search").addEventListener("input", renderProcesses);
 $("binding").addEventListener("change", renderProcesses);
 $("new-chat").addEventListener("click", () => openChat(newDraftKey()));
 $("agent").addEventListener("change", event => {
-  draft().agent = event.target.value;
-  draft().models = {};
-  draft().workspace = "";
-  renderComposer();
-});
-$("message").addEventListener("input", event => { draft().text = event.target.value; updateComposer(); });
-$("workspace-input").addEventListener("change", event => { draft().workspace = event.target.value; updateComposer(); });
-$("include-previous").addEventListener("change", event => { draft().previous = event.target.checked; updateComposer(); });
-$("public-search").addEventListener("change", event => { draft().publicSearch = event.target.checked; });
-$("attach").addEventListener("click", () => $("files").click());
-$("clear-files").addEventListener("click", () => { draft().documents = {}; updateComposer(); });
-$("files").addEventListener("change", async event => {
   const active = draft();
-  const fileRead = Symbol();
-  const files = [...event.target.files];
-  event.target.value = "";
-  if (!files.length) return;
-  active.readingFiles = fileRead;
+  active.preferences[active.agent] = {models: {...active.models}, workspace: active.workspace};
+  active.agent = event.target.value;
+  const saved = active.preferences[active.agent] || state.defaults.preferences?.[active.agent];
+  active.models = {...saved?.models};
+  active.workspace = saved?.workspace || "";
+  renderComposer();
+  rememberChoice();
+});
+$("message").addEventListener("input", event => {
+  const active = draft();
+  active.text = event.target.value;
+  active.error = active.notice = "";
+  saveDrafts();
+  updateComposer();
+  renderSidebar();
+});
+$("workspace-input").addEventListener("change", event => {
+  draft().workspace = event.target.value;
+  rememberChoice();
+});
+$("include-previous").addEventListener("change", event => {
+  draft().previous = event.target.checked;
+  if (draft().previous) draft().publicSearch = false;
+  rememberChoice();
+});
+$("public-search").addEventListener("change", event => {
+  draft().publicSearch = event.target.checked;
+  if (draft().publicSearch) draft().previous = false;
+  rememberChoice();
+});
+$("mode").addEventListener("click", () => $("more-toggle").click());
+const bytes = text => new TextEncoder().encode(text).length;
+const documentBytes = documents => Object.values(documents).reduce((size, text) => size + bytes(text), 0);
+const imageHeader = "Image attachment · ";
+const imageURL = text => text.startsWith(imageHeader) && text.match(/\n(data:image\/jpeg;base64,[A-Za-z0-9+/=]+)$/)?.[1];
+
+function previewFile(name, text) {
+  const url = imageURL(text);
+  $("preview-name").textContent = name;
+  $("preview-image").hidden = !url;
+  if (url) $("preview-image").src = url;
+  else $("preview-image").removeAttribute("src");
+  $("preview-note").textContent = url
+    ? "The agent can look up a text document with image details, a brightness map and this JPEG preview. Native vision is unavailable."
+    : "The agent can look up excerpts of this document.";
+  $("preview-text").textContent = url ? text.slice(0, -url.length) : text;
+  $("preview").showModal();
+}
+$("close-preview").onclick = () => $("preview").close();
+$("preview").addEventListener("close", () => {
+  $("preview-image").removeAttribute("src");
+  $("preview-text").textContent = "";
+});
+
+function renderFiles(active, names, locked) {
+  const frozen = locked || !!active.readingFiles;
+  const container = $("files-summary");
+  if (container.documents === active.documents && container.frozen === frozen && container.issue === active.fileError) return;
+  container.documents = active.documents;
+  container.frozen = frozen;
+  container.issue = active.fileError;
+  let images = 0;
+  container.replaceChildren(...names.map(name => {
+    const text = active.documents[name];
+    const url = imageURL(text);
+    const chip = node("div", null, "attachment-chip");
+    const preview = button(null, () => previewFile(name, text));
+    preview.title = "Preview " + name;
+    preview.setAttribute("aria-label", preview.title);
+    if (url) {
+      images++;
+      const thumb = node("img");
+      thumb.alt = "";
+      thumb.src = url;
+      preview.append(thumb);
+    }
+    preview.append(node("span", name));
+    const remove = button("×", () => {
+      const next = {...active.documents};
+      delete next[name];
+      active.documents = next;
+      active.fileError = "";
+      filesChanged();
+      (container.querySelector("button") || $("attach")).focus();
+    });
+    remove.setAttribute("aria-label", "Remove " + name);
+    remove.disabled = frozen;
+    chip.append(preview, remove);
+    return chip;
+  }));
+  container.hidden = !names.length;
+  $("file-caption").hidden = !names.length && !active.fileError;
+  $("file-total").textContent = names.length
+    ? `${names.length} / 64 files · ${number(documentBytes(active.documents))} / 128,000 bytes${images ? " · Images sent as text with JPEG previews" : ""}`
+    : "No files added";
+  $("clear-files").textContent = names.length ? "Clear all" : "Dismiss";
+}
+
+function filesChanged() {
+  saveDrafts();
+  updateComposer();
+  renderSidebar();
+}
+
+// The workspace accepts UTF-8 documents only. Keep a real, bounded thumbnail
+// with a human-readable representation at the start of the first excerpt.
+async function imageDocument(file, name) {
+  if (file.size > 20_000_000) throw new Error(name + " exceeds the 20 MB image input limit.");
+  const bitmap = await createImageBitmap(file);
+  try {
+    const {width, height} = bitmap;
+    const canvas = node("canvas");
+    const ctx = canvas.getContext("2d", {willReadFrequently: true});
+    function draw(scale) {
+      canvas.width = Math.max(1, Math.round(width * scale));
+      canvas.height = Math.max(1, Math.round(height * scale));
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    }
+    draw(Math.min(32 / width, 24 / height, 1));
+    const colors = new Map();
+    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    let grid = "";
+    for (let i = 0; i < pixels.length; i += 4) {
+      const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+      const color = "#" + [r, g, b].map(c => c.toString(16).padStart(2, "0")).join("");
+      colors.set(color, (colors.get(color) || 0) + 1);
+      if (i % (4 * canvas.width) === 0) grid += "\n";
+      grid += "@%#*+=-:. "[Math.round((r * .299 + g * .587 + b * .114) * 9 / 255)];
+    }
+    const palette = [...colors].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([color]) => color).join(", ");
+    const info = imageHeader + name + " · " + width + " × " + height +
+      "\nSampled colors: " + palette + "\nBrightness map (dark to light):" + grid;
+    for (const side of [768, 512, 320, 192]) {
+      draw(Math.min(1, side / Math.max(width, height)));
+      const result = info + "\nJPEG thumbnail:\n" + canvas.toDataURL("image/jpeg", .78);
+      if (bytes(result) <= 64000) return result;
+    }
+    throw new Error("Preview too large.");
+  } finally { bitmap.close(); }
+}
+
+function selectedFiles(list) {
+  return [...list].map(file => ({file, name: file.webkitRelativePath || file.name}));
+}
+
+// Read entries synchronously during drop, before the browser protects the data store.
+function droppedFiles(transfer) {
+  const items = [...(transfer.items || [])].filter(item => item.kind === "file");
+  if (!items.length) return selectedFiles(transfer.files);
+  return items.map(item => {
+    const entry = item.webkitGetAsEntry?.();
+    if (entry) return {entry, name: entry.name};
+    const file = item.getAsFile();
+    return {file, name: file?.name || "Dropped item"};
+  });
+}
+
+async function collectFiles(sources) {
+  const files = [];
+  let skipped = 0, visited = 0;
+  async function walk({entry, file, name}) {
+    if (++visited > 1024) throw new Error("Choose a smaller folder.");
+    if (name.split("/").some(part => part.startsWith(".") || part === "node_modules")) {
+      skipped++;
+      return;
+    }
+    if (Array.from(name).length > 128) throw new Error("File paths must fit in 128 characters. Choose a subfolder.");
+    if (entry?.isDirectory) {
+      const reader = entry.createReader();
+      while (true) {
+        const batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+        if (!batch.length) break;
+        for (const child of batch) await walk({entry: child, name: name + "/" + child.name});
+      }
+    } else {
+      if (files.length >= 64) throw new Error("Choose up to 64 documents.");
+      if (entry) file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+      if (!file) throw new Error("Cannot read " + name + ". Try Attach folder under Options.");
+      files.push({file, name});
+    }
+  }
+  for (const source of sources) await walk(source);
+  if (!files.length) throw new Error("No readable files. Hidden items and node_modules are excluded.");
+  return {files, skipped};
+}
+
+async function attachSources(sources) {
+  const active = draft();
+  if (active.pending || active.sending || active.readingFiles || !sources.length) return;
+  active.readingFiles = true;
+  active.notice = active.error = active.fileError = "";
   updateComposer();
   try {
-    if (files.length > 64 || files.some(file => file.name.length > 128)
-        || files.reduce((sum, file) => sum + file.size, 0) > 128000) {
-      throw new Error("Choose up to 64 text documents totaling at most 128 KB, with names up to 128 characters.");
+    const {files, skipped} = await collectFiles(sources);
+    const next = new Map(Object.entries(active.documents));
+    const incoming = new Set();
+    let total = documentBytes(active.documents);
+    let replaced = false;
+    for (const {name, file} of files) {
+      if (incoming.has(name)) throw new Error("Duplicate path " + name + ". Choose distinct files.");
+      incoming.add(name);
+      if (next.has(name)) {
+        total -= bytes(next.get(name));
+        replaced = true;
+      } else if (next.size >= 64) throw new Error("Choose up to 64 documents.");
+      let text;
+      if (/^image\/(png|jpeg|webp|gif|avif|bmp)$/i.test(file.type) || /\.(png|jpe?g|webp|gif|avif|bmp)$/i.test(name)) {
+        try { text = await imageDocument(file, name); }
+        catch { throw new Error("Cannot preview " + name + ". Choose a valid raster image up to 20 MB."); }
+      } else {
+        if (file.size > 128000) throw new Error(name + " exceeds the 128 KB text limit.");
+        try {
+          text = new TextDecoder("utf-8", {fatal: true}).decode(await file.arrayBuffer());
+          if (text.includes("\0") || /^%PDF-/.test(text)) throw new Error();
+        } catch { throw new Error("Cannot read " + name + ". Choose UTF-8 text or raster images."); }
+      }
+      total += bytes(text);
+      if (total > 128000) throw new Error("Attachments exceed 128 KB in total. Choose fewer files.");
+      next.set(name, text);
     }
-    const contents = await Promise.all(files.map(async file => [
-      file.name, new TextDecoder("utf-8", {fatal: true}).decode(await file.arrayBuffer()),
-    ]));
-    if (new Set(contents.map(([name]) => name)).size !== contents.length) {
-      throw new Error("Use distinct names for the attached documents.");
-    }
-    if (active.pending || active.readingFiles !== fileRead) return;
-    active.documents = Object.fromEntries(contents);
-    active.error = "";
+    active.documents = Object.fromEntries(next);
+    active.notice = [skipped ? "Skipped hidden items or node_modules." : "", replaced ? "Replaced matching files." : ""].filter(Boolean).join(" ");
   } catch (error) {
-    if (active.readingFiles === fileRead) active.error = error.message;
+    active.fileError = error.message + (Object.keys(active.documents).length
+      ? " Existing files unchanged. Clear or reselect before sending." : "");
   } finally {
-    if (active.readingFiles === fileRead) active.readingFiles = null;
-    if (active === draft()) updateComposer();
+    active.readingFiles = false;
+    if (active === draft()) filesChanged();
+    else saveDrafts();
   }
+}
+
+$("attach").addEventListener("click", () => $("files").click());
+$("attach-folder").addEventListener("click", () => {
+  closePopovers();
+  $("folder").click();
+});
+$("clear-files").addEventListener("click", () => {
+  draft().documents = {};
+  draft().fileError = draft().notice = "";
+  filesChanged();
+});
+for (const input of [$("files"), $("folder")]) input.addEventListener("change", () => {
+  const files = selectedFiles(input.files);
+  input.value = "";
+  void attachSources(files);
+});
+for (const type of ["dragenter", "dragover", "drop"]) document.addEventListener(type, event => {
+  if (!event.dataTransfer.types.includes("Files")) return;
+  event.preventDefault();
+  const inside = $("conversation").contains(event.target) && state.view === "chat";
+  const allowed = inside && state.root && !$("attach").disabled;
+  event.dataTransfer.dropEffect = allowed ? "copy" : "none";
+  $("drop-target").hidden = !allowed || type === "drop";
+  if (allowed && type === "drop") {
+    closePopovers();
+    void attachSources(droppedFiles(event.dataTransfer));
+  }
+});
+document.addEventListener("dragleave", event => {
+  if (!$("conversation").contains(event.relatedTarget)) $("drop-target").hidden = true;
+});
+$("message").addEventListener("paste", event => {
+  if (!event.clipboardData.files.length) return;
+  event.preventDefault();
+  void attachSources(selectedFiles(event.clipboardData.files));
 });
 
 const pendingPrefix = "polyinference:pending:";
@@ -738,13 +1444,19 @@ function otherPending() {
 }
 
 function loadRoot(root) {
-  if (state.root) state.workspaces.set(state.root, {drafts: state.drafts, chat: state.chat});
+  if (state.root) state.workspaces.set(state.root, {drafts: state.drafts, chat: state.chat, defaults: state.defaults});
   const saved = state.workspaces.get(root);
   state.root = root;
   state.drafts = saved?.drafts || new Map();
   state.chat = saved?.chat || newDraftKey();
   state.rows = [];
-  state.detail = null;
+  state.positions.clear();
+  state.turn = state.detail = null;
+  state.defaults = saved?.defaults || {};
+  state.viewedChat = state.transcriptKey = state.chatsKey = "";
+  state.storageFailed = false;
+  $("chat-query").value = "";
+  $("preview").close();
   state.os = null;
   state.run = "";
   state.olderRuns = [];
@@ -753,12 +1465,23 @@ function loadRoot(root) {
   state.index = null;
   closePopovers();
   if (root && !saved) {
+    try {
+      const savedTab = JSON.parse(sessionStorage.getItem("polyinference:drafts:" + root));
+      if (savedTab) {
+        state.chat = savedTab.chat;
+        state.defaults = savedTab.defaults;
+        for (const [id, value] of savedTab.entries) state.drafts.set(id, {...freshDraft(), ...value});
+      }
+    } catch { /* Pending submissions must still be recovered if draft storage fails. */ }
     for (const envelope of storedPending()) {
       const body = envelope?.body;
       if (body?.state_root_id !== root) continue;
       const key = body.chat_id || envelope.key;
+      // The receipt records what was sent. A paused choice can still be on for the next prompt.
+      const savedChoice = state.drafts.get(key);
       state.drafts.set(key, {...freshDraft(), text: body.text, agent: body.agent, models: body.models,
-        documents: body.documents || {}, previous: body.include_previous, publicSearch: Boolean(body.public_search),
+        documents: body.documents || {}, previous: savedChoice?.previous ?? body.include_previous,
+        publicSearch: savedChoice?.publicSearch ?? Boolean(body.public_search), preferences: savedChoice?.preferences || {},
         workspace: body.workspace_ref || "", pending: envelope});
       state.chat = key;
     }
@@ -790,14 +1513,15 @@ async function submit(action) {
   const confirming = Boolean(active.pending);
   const context = chatSummary();
   const selected = () => state.root === sourceRoot && state.chat === sourceKey;
+  const {previous, web} = modeFor(active);
   const body = active.pending?.body || {
     api_version: 2, state_root_id: sourceRoot, action, id: crypto.randomUUID().replaceAll("-", ""),
     chat_id: currentChat(), text: active.text, agent: active.agent, models: {...active.models},
-    ...(active.publicSearch ? {public_search: true} : {documents: {...active.documents}}),
-    include_previous: active.previous,
-    ...(active.previous ? {expected_tail_id: context?.tail_invocation_id || null} : {}),
+    ...(web ? {public_search: true} : {documents: {...active.documents}}),
+    include_previous: previous,
+    ...(previous ? {expected_tail_id: context?.tail_invocation_id || null} : {}),
     ...(action === "send" ? {expected_admission_revision: context?.admission_revision || 0}
-      : {target_invocation_id: context?.active_invocation_id || null}),
+      : {target_invocation_id: queueTarget(context)}),
     ...(active.workspace ? {workspace_ref: active.workspace} : {}),
   };
   const storageKey = pendingPrefix + sourceRoot + ":" + body.id;
@@ -808,6 +1532,7 @@ async function submit(action) {
     const envelope = active.pending || {body, key: sourceKey, fingerprint: await fingerprint(body)};
     active.pending = envelope;
     if (selected()) updateComposer();
+    if (state.root === sourceRoot) saveDrafts();
     try { sessionStorage.setItem(storageKey, JSON.stringify(envelope)); }
     catch { active.notice = "Pending message " + body.id + " is retained in this open tab."; }
     const index = await api();
@@ -821,13 +1546,14 @@ async function submit(action) {
       active.notice = "The message was not accepted. Send the restored draft when ready.";
       return;
     }
-    const notice = ack.reason === "steer_unsupported" ? "The running agent does not support steering. Message queued."
-      : ack.disposition === "queued" ? "Message queued." : ack.disposition === "steered" ? "Steer pending." : "";
     if (drafts.get(sourceKey) === active) {
       drafts.delete(sourceKey);
-      drafts.set(ack.chat_id, {...freshDraft(), agent: active.agent, models: active.models, workspace: active.workspace, notice});
+      drafts.set(ack.chat_id, {...freshDraft(), ...settings(active)});
     }
-    if (selected()) openChat(ack.chat_id);
+    if (selected()) {
+      openChat(ack.chat_id, ack.id);
+      $("message").focus();
+    }
   } catch (error) {
     if (error.rejected && !confirming && error.code !== "state_root_changed") {
       active.pending = null;
@@ -836,6 +1562,7 @@ async function submit(action) {
     active.error = error.message;
   } finally {
     active.sending = false;
+    if (state.root === sourceRoot) saveDrafts();
     updateComposer();
     void refresh();
   }
@@ -847,7 +1574,7 @@ $("composer").addEventListener("submit", event => {
 });
 $("queue").addEventListener("click", () => { if (!$("queue").disabled) void submit("queue"); });
 $("message").addEventListener("keydown", event => {
-  if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing) {
+  if (event.key === "Enter" && !event.shiftKey && !event.altKey && !event.isComposing && event.keyCode !== 229) {
     event.preventDefault();
     $("composer").requestSubmit($("send"));
   }
@@ -869,16 +1596,16 @@ for (const [trigger, panel] of popovers) {
     if (!open) return;
     $(panel).hidden = false;
     $(trigger).setAttribute("aria-expanded", "true");
-    $(panel).querySelector("select:not(:disabled), label:not([hidden]) input, button:not([hidden])")?.focus();
+    $(panel).querySelector("select:not(:disabled), label:not([hidden]) input:not(:disabled), button:not([hidden])")?.focus();
   });
 }
 document.addEventListener("pointerdown", event => {
-  if (!popovers.some(([trigger, panel]) => $(trigger).contains(event.target) || $(panel).contains(event.target))) closePopovers();
+  if (event.target.id !== "mode" && !popovers.some(([trigger, panel]) => $(trigger).contains(event.target) || $(panel).contains(event.target))) closePopovers();
   if (!$("chat-sidebar").contains(event.target) && !$("toggle-chats").contains(event.target)) setChats(false);
 });
 document.addEventListener("focusin", event => {
   const open = popovers.find(([, panel]) => !$(panel).hidden);
-  if (open && !open.some(id => $(id).contains(event.target))) closePopovers();
+  if (event.target.id !== "mode" && open && !open.some(id => $(id).contains(event.target))) closePopovers();
   if ($("chat-sidebar").hasAttribute("data-open") && !$("chat-sidebar").contains(event.target)
     && event.target !== $("toggle-chats")) setChats(false);
 });

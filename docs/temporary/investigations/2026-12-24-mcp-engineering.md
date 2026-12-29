@@ -140,6 +140,30 @@ The broader proposal is in `docs/temporary/proposals/2026-12-24-search-recovery.
 
 ## [#25](https://github.com/demonking-mw/polyinference/issues/25) · A matched read reply loses its completion evidence
 
+**#25 implemented · 24 December, before testing.** A matched, final read reply with invalid content now fails that read and releases its slot. Unverified writes, task handles and incomplete or mismatched replies retain their holds. Earlier findings below predate the fix.
+
+The broader proposal is in `docs/temporary/proposals/2026-12-24-mcp-reply-evidence.md`.
+
+**#25 implementation checks**
+- GitHub reproduction on d61322e confirmed one stuck slot and a denied local write for the widget. The image control released capacity.
+- Focused suite passed 26 cases. The existing #26 cancellation rejection remains an expected failure.
+- Stdio, HTTP JSON and SSE released malformed reads. Restart replayed the failure without resending.
+- Wrong IDs, conflicting sessions, partial streams, task handles and malformed writes kept holds. Accepted cancellation stayed cancelled.
+- GitHub reproduction on the patch passed. Both replies failed with confirmed termination, zero holds and a successful local write.
+- Both independent Everything checks passed. Stdio and HTTP each sent a successful Echo request only once.
+- Ruff, whitespace and project checklist checks passed.
+- Documentation generation, navigation, graph and whitespace checks passed. Guide length advisories remain.
+- First live harness run stopped before launch. The test reused the Strata profile variable for the Search descriptor.
+- Live Chromium retest passed. Sol (13,755 tokens) received a malformed fixture reply. Strata answered 9 (280 tokens). Zero holds or resends across restart.
+- Loopback SSE passed. Missing text failed cleanly, the next Search succeeded, and reload and restart sent no duplicates.
+- Chromium negative controls passed. Wrong ID and truncated SSE each kept one hold, one queued chat and one wire request through restart.
+- MCP, workspace and documentation suites passed 152 cases. Four existing expected failures and one skipped signed-in Search test.
+- Concurrent UI check passed. Two malformed reads shared one slot in order and a third valid search succeeded without duplicate requests.
+- Chromium suite passed 27 cases. Four known expected failures cover attachment replacement, paging, Search cleanup attribution and busy-ledger contention.
+- Legacy journal check passed. An existing uncertain read retained its hold without opening another session. No retroactive recovery.
+- Final report sync, documentation, graph and whitespace checks passed. Source and tests remained unchanged during UI QA.
+
+
 **Experiment.** A real stdio child returned the same request ID with different content. Valid text succeeded. A schema-valid image failed with `result_unverified` and released capacity. An unknown widget and a text block missing its text both produced `uncertain/unknown/reply_unresolved`, one retained tool slot and denial of another process's local `artifacts.put`. A wrong ID also retained a slot. The fixture had no installed verifier. On loopback HTTP a matched JSON-RPC error and image both allowed another read. The widget blocked that read and remained blocking after reopen.
 
 **Why these tests.** Valid text verifies the peer. An image is valid on the wire but unsupported by the broker. A widget and text without a value break SDK validation in different ways. Changing just the ID tests the safety boundary for unrelated responses. An independent local artifact write has no need for the remote pool, so its denial isolates the global barrier. The HTTP server and reopen check exclude a stdio-only parsing problem and a transient in-memory lock. A matched JSON-RPC error provides the reference failure path.
@@ -153,6 +177,49 @@ The broader proposal is in `docs/temporary/proposals/2026-12-24-search-recovery.
 **Acceptance.** Exercise stdio, HTTP JSON and SSE, including truncated replies, cancellation races and restart. Require zero holds and a working unrelated call only for proven terminal reads. Replay must return the original failure without another wire request.
 
 ## [#26](https://github.com/demonking-mw/polyinference/issues/26) · Rejected HTTP cancellation leaves a separate hold
+
+**#26 implemented · 24 December, before testing.** A complete HTTP 400 rejection or failed connection now releases only the cancellation slot. The original tool still needs a terminal reply. Uncertain delivery and historical holds remain protected.
+
+The broader recovery plan is proposed only in `docs/temporary/proposals/2026-12-24-mcp-cancellation-recovery.md`.
+
+**#26 implementation checks**
+
+- 15 focused cases passed. Both reply orders, one or two slots, repeat cancel, lost tool replies and uncertain notifications preserved the expected owners across restart.
+- Issue script with async IPC enabled after two sandbox stalls reproduced the block on 28b3f41. The patch left zero holds and B succeeded.
+- Chromium with a two-slot loopback peer and SDK cancellation passed HTTP 400. Only A stayed held until its reply. The UI marked A failed, and fresh chats completed before and after restart without replay.
+- Live Chromium 400 passed. Sol initiated search (13,746 tokens). Strata answered 7 before and after restart (291 and 270 tokens). One lookup, one cancel, no holds.
+- Browser suite passed 27 with four existing expected failures in quotes, history, Search cleanup and account contention.
+- Chromium 202 passed with no residual hold. The one-slot control skipped the notification and completed both follow-up chats.
+- Real TCP refusal in Chromium passed. The server received no cancellation, the tool kept its slot until completion and both follow-ups ran.
+- Wider suite passed 139. Three expected failures cover #28 and Search defaults. Signed-in Search was skipped.
+- First 503 browser check timed out expecting Failed. The UI correctly showed Needs reconciliation and retained just the cancellation.
+- 503 rerun and dropped-response Chromium checks passed. Both retained one cancellation and queued the next chat through restart without resending.
+- Fresh-process Resume passed without replay after new 400 and refusal cases. B ran again. A 28b3f41 journal stayed blocked because the rejection evidence was already lost.
+- Concurrent Chromium test passed. Eight cancel attempts sent one notification. A second search finished while A still held its slot. No replay after restart.
+- Lost write reply with HTTP 400 cancel passed. The original write retained its slot and conflict permit across restart, with no duplicate write or cancel hold.
+- 26 documentation tests, navigation, Obsidian graph, Ruff, whitespace and retained checklist passed. Guide length advisories remain.
+- Final comparison passed after correcting a quoting error in the comparison script. Both test logs match. Source and tests stayed unchanged during QA.
+
+**How to interpret the checks.** `Session.http_cancel` classifies only the
+direct HTTP notification. `request_cancel` passes the reason to the existing
+fenced `_control_terminal` transaction. The transport regression
+`test_http_cancel_and_read_settle_independently` compares the held owner,
+wire ID, session generation and final delivery while varying the two responses
+independently. An interrupted 400 body, conflicting session, nonempty 202,
+read or write loss and timeout must stay uncertain. This guards against
+accidentally freeing a slot on status alone. The write probe checks the
+separate conflict permit because reads alone cannot expose a lost mutation.
+
+Chromium drove Simple chats and inspected the OS view in fresh workspaces.
+The UI has no per-tool cancel button. A test harness called the bound SDK's
+`cancel(step)` on the workspace event loop. An in-memory Exa catalog override
+pointed at a loopback HTTP server with two slots to allow cancellation, or
+one to match the default. Holding the first reply while sending another
+search verified actual slot reuse. Restarting with the same journal and
+counting POSTs distinguished recovery from retry. Only the live 400 run
+used real inference. The MCP peer was controlled throughout.
+
+**Original investigation before the fix**
 
 **Experiment.** Delay read A, request cancellation, then allow its matched reply. Start B from another process and reopen the kernel. In a two-slot loopback HTTP pool A ended `cancelled/confirmed_stopped/none` for both empty 202 and 400. With 202, B ran and no hold survived. With 400, B was denied before any second tool POST. Only a `cancel` control survived restart. The committed Resume test also reported unresolved `notifications/cancelled`. A one-slot mock pool skipped the separate cancellation and B ran. Simulated 503, connection refusal and lost response all took the same blocking path as 400.
 

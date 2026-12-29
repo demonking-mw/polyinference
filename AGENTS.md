@@ -67,6 +67,10 @@ Read back against `docs/project-memory.md` at the same HEAD on 2026-11-24.
 Reviewed against `docs/project-memory.md` at `f89f403` on 2026-12-24.
 Reviewed and read back at `7d96981` on 2026-12-24 for workspace recovery.
 Reviewed and read back at `7336384` on 2026-12-24 for Search recovery.
+Reviewed and read back at `d61322e` on 2026-12-24 for MCP read replies.
+Reviewed at `d61322e` on 2026-12-24 for the Search startup investigation.
+Reviewed and read back at `28b3f41` on 2026-12-24 for HTTP MCP cancellation.
+Reviewed at `28b3f41` on 2026-12-25 for the V2 frontend and browser checks.
 Reviewed and read back at `d61322e` on 2026-12-26 for Simple query correction.
 
 ### Project knowledge to retain

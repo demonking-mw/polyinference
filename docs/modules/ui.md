@@ -41,12 +41,38 @@ preset with two slots. The model picker and pinned invocation identify it as a c
 stand-in. The adapter preserves the other role and narrows the original data
 policy to the authorized destination for each simulated step.
 
-The composer offers the configured public search provider for standalone Simple
-and Research messages when the profile is available. The bundled launcher
-defaults to ChatGPT Search MCP. The server validates the same choice,
-pins it to the message ID. A hold can keep accepted work waiting for OS
-dispatch. OS Monitoring identifies the pool, stage
-and owning process for each live or retained MCP hold.
+The workspace composer stores unsent text, documents and chat preferences
+in tab session storage keyed by state root. Pending receipts stay separate
+from editable drafts. Acknowledgement clears the sent content and preserves
+preferences. New chats inherit agent and model defaults only. Editing a
+failed request restores just the prompt and leaves current options intact.
+The browser shows a warning if it cannot save the draft.
+
+`serve_workspace` calls `Workspace.discover_models` once per server start
+before serving the UI. The index returns this snapshot per binding. The
+composer groups and filters it for each eligible role. Bare binding IDs
+keep their configured defaults. A `binding:model` selection must match the
+current catalog for that binding. Acceptance stores the role, binding and
+exact model. Existing receipts resolve before new selection validation.
+The host pins each nondefault primary on its process before dispatch, so
+the discovery snapshot never changes the shared runtime configuration.
+
+The options menu offers the configured public search provider for standalone
+Simple and Research messages. The bundled launcher defaults to ChatGPT Search
+MCP. Search and previous context are exclusive choices per chat. Documents
+pause search. The browser displays the actual mode and the server validates
+and pins the choice to the message ID. A hold can keep accepted work waiting
+for OS dispatch. OS Monitoring identifies the pool, stage and owning process
+for each live or retained MCP hold.
+
+Attachment pickers, file drops, recursive directory entries and clipboard
+files use the same validation and preview path. A failed batch leaves the
+previous selection intact and blocks submission until reviewed. The browser
+converts raster images into bounded UTF-8 documents with sampled colors,
+a brightness map and an encoded JPEG thumbnail. No image transport, native
+vision, new endpoint or filesystem grant is involved. The workspace accepts
+up to 64 documents totaling 128,000 bytes. The reply renderer builds text
+nodes, tables, code blocks and HTTP(S) links without interpreting raw HTML.
 
 The workspace runs independent chats concurrently up to the OS bounds and
 serializes turns within a chat. The application permits 64 waiting turns
@@ -62,6 +88,9 @@ confirmed stopped turn without regenerating it once its holds have cleared.
 
 `tests/test_ui_workspace.py` exercises HTTP ordering and fixture recovery.
 `tests/test_ui_workspace_browser.py` drives the real browser workspace.
+It checks draft isolation, acknowledgement recovery, mode persistence,
+mixed attachments, queue transitions, reply formatting, narrow screens and
+failure inspection with scripted providers.
 `GET /api/workspace/os` reads the workspace-wide observation independently
 of the selected reply or invocation. Agent Monitoring keeps the per-invocation
 process view and displays the scheduler capability as unavailable.
